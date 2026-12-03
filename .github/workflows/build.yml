@@ -270,10 +270,11 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           TARGET_JDK: ${{ steps.jdk_target.outputs.path }}
         run: |
-          $argsList = @('-Arch', '${{ matrix.arch }}', '-RedisExe', 'dist/redis-win/redis-server.exe',
-                        '-Version', $env:VERSION, '-Jdk', $env:JAVA_HOME, '-SkipBackendBuild')
-          if ($env:TARGET_JDK) { $argsList += @('-JmodsJdk', $env:TARGET_JDK) }   # 交叉打包
-          & scripts/package-desktop-win.ps1 @argsList
+          # 用哈希表 splat（按参数名绑定）；数组 splat 会把 '-Arch' 当成位置参数的值
+          $p = @{ Arch = '${{ matrix.arch }}'; RedisExe = 'dist/redis-win/redis-server.exe'
+                  Version = $env:VERSION; Jdk = $env:JAVA_HOME; SkipBackendBuild = $true }
+          if ($env:TARGET_JDK) { $p.JmodsJdk = $env:TARGET_JDK }   # 交叉打包
+          & scripts/package-desktop-win.ps1 @p
           # 统一命名并放到 dist/
           Get-ChildItem dist -Filter 'CallFans-Lite-*-win-*.exe'
 
