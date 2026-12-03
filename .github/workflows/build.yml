@@ -40,6 +40,8 @@ concurrency:
 env:
   # 前端用公网 npm 源（frontend/.npmrc 里写的是 npmmirror；环境变量优先于 .npmrc）
   npm_config_registry: https://registry.npmjs.org
+  # Maven Central 偶发 "Connection reset"：加重试、关闭连接池复用
+  MAVEN_OPTS: -Dmaven.wagon.http.retryHandler.count=6 -Dmaven.wagon.http.retryHandler.requestSentEnabled=true -Dmaven.wagon.http.pool=false -Dhttp.keepAlive=false
 
 jobs:
   # ------------------------------------------------------------------ 版本号
@@ -106,7 +108,7 @@ jobs:
 
       - name: 构建后端（跳过测试）
         working-directory: backend
-        run: mvn -B -ntp -s ../.github/maven-settings.xml -DskipTests -pl admin -am package
+        run: mvn -B -ntp -T 1C -s ../.github/maven-settings.xml -DskipTests -pl admin -am package
 
       - name: 检查 jar（含前端、不含 tools-oss 与写死的凭据文件）
         run: |
