@@ -285,15 +285,28 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-ChildItem dist -Filter "CallFans-Lite-$env:VERSION-win-${{ matrix.arch }}.exe" | Select-Object -First 1
-          $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "安装程序退出码 $($p.ExitCode)" }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\CallFans Lite'
-          if (-not (Test-Path $dir)) { throw "未找到安装目录 $dir" }
-          foreach ($f in 'resources\backend\runtime\bin\java.exe', 'resources\backend\callfans-lite.jar', 'resources\backend\redis-server.exe', 'CallFans Lite.exe') {
-            if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
+          Write-Host "安装包：$($exe.FullName)  大小：$([math]::Round($exe.Length/1MB,1)) MB"
+          try {
+            # /D= 必须放最后且不加引号；固定安装目录，便于排查
+            $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+            Write-Host "安装程序退出码：$($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { throw "安装程序退出码 $($p.ExitCode)" }
+            if (-not (Test-Path $dir)) { throw "未找到安装目录 $dir" }
+            foreach ($f in 'resources\backend\runtime\bin\java.exe', 'resources\backend\callfans-lite.jar', 'resources\backend\redis-server.exe', 'CallFans Lite.exe') {
+              if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
+            }
+            & (Join-Path $dir 'resources\backend\runtime\bin\java.exe') -version
+            if ($LASTEXITCODE -ne 0) { throw "内置 java 无法运行" }
+          } finally {
+            # 失败排查信息：安装目录内容、Defender 的拦截记录、近期应用崩溃事件
+            Write-Host "---- 安装目录（顶层）"
+            if (Test-Path $dir) { Get-ChildItem $dir | Format-Table Name, Length -AutoSize | Out-String | Write-Host } else { Write-Host "不存在：$dir" }
+            Write-Host "---- Defender 威胁记录"
+            try { Get-MpThreatDetection | Select-Object -First 10 | Format-List ThreatID, Resources, ActionSuccess | Out-String | Write-Host } catch { Write-Host "无法读取：$_" }
+            Write-Host "---- 近期应用崩溃事件"
+            try { Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1001} -MaxEvents 5 -ErrorAction Stop | Format-List TimeCreated, Message | Out-String | Write-Host } catch { Write-Host "无记录" }
           }
-          & (Join-Path $dir 'resources\backend\runtime\bin\java.exe') -version
-          if ($LASTEXITCODE -ne 0) { throw "内置 java 无法运行" }
 
       # ============================ 上传 ============================
       - name: 计算 SHA256
