@@ -8,7 +8,7 @@
 # 流程：version -> core（前端+后端，只构建一次）-> package（四个平台各打包一次）-> release（仅 tag）。
 #
 # Runner 说明：
-#  - mac-arm64：macos-14（Apple 芯片）。
+#  - mac-arm64：macos-15（Apple 芯片；macos-14 在本仓库报 "configuration macos-14-arm64-us-default is not supported"）。
 #  - mac-x64：macos-13 已被 GitHub 停用（2025-12 下线），所以用最后一代 Intel runner `macos-15-intel`。
 #    如何确认标签仍可用：看 https://github.com/actions/runner-images 的 README「Available Images」表，
 #    或在本仓库「Actions → 新建 workflow run」后看 job 是否一直排队；不可用时改下面 matrix 里的 runner 即可。
@@ -135,7 +135,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: mac-arm64, family: mac, arch: arm64, runner: macos-14 }
+          - { id: mac-arm64, family: mac, arch: arm64, runner: macos-15 }
           - { id: mac-x64,   family: mac, arch: x64,   runner: macos-15-intel }
           - { id: win-x64,   family: win, arch: x64,   runner: windows-latest }
           - { id: win-arm64, family: win, arch: arm64, runner: "${{ vars.WIN_ARM64_RUNNER || 'windows-11-arm' }}" }

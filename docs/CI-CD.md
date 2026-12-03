@@ -32,7 +32,7 @@ core ─────┘
 
 | id | runner | 说明 |
 |---|---|---|
-| mac-arm64 | `macos-14` | Apple 芯片原生 |
+| mac-arm64 | `macos-15` | Apple 芯片原生 |
 | mac-x64 | `macos-15-intel` | `macos-13` 已被 GitHub 停用（2025-12），所以用最后一代 Intel runner。确认方法见 build.yml 顶部注释；标签失效时改 matrix 里的 `runner` |
 | win-x64 | `windows-latest` | |
 | win-arm64 | `windows-11-arm`（可用仓库变量 `WIN_ARM64_RUNNER` 覆盖） | 见第 6 节 |
