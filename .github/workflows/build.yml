@@ -69,7 +69,18 @@ jobs:
   core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # 本仓库是 SHA-256 对象格式，actions/checkout 按 SHA-1 初始化，会报 "couldn't find remote ref"，所以手动拉取
+      - name: checkout（SHA-256 仓库）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --force FETCH_HEAD
 
       - uses: actions/setup-node@v4
         with:
@@ -134,7 +145,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      # 本仓库是 SHA-256 对象格式，actions/checkout 按 SHA-1 初始化，会报 "couldn't find remote ref"，所以手动拉取
+      - name: checkout（SHA-256 仓库）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --force FETCH_HEAD
 
       - uses: actions/download-artifact@v4
         with:
