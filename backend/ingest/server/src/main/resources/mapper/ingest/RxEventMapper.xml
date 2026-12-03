@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.ingest.server.dao.mapper.RxEventMapper">
+
+    <!-- 分批删除过期事件（每次最多 limit 条，避免大事务锁表）。SQLite 不支持 DELETE ... LIMIT -->
+    <delete id="deleteExpired" databaseId="sqlite">
+        DELETE FROM rx_event WHERE rowid IN (
+            SELECT rowid FROM rx_event WHERE created_at &lt; #{cutoff} LIMIT #{limit}
+        )
+    </delete>
+    <delete id="deleteExpired">
+        DELETE FROM rx_event WHERE created_at &lt; #{cutoff} LIMIT #{limit}
+    </delete>
+
+</mapper>

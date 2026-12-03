@@ -1,0 +1,48 @@
+# 项目相关配置
+guyuan:
+  # 名称
+  name: callfans
+  # 版本
+  version: ${APP_VERSION:3.5.0}
+  # 版权年份
+  copyrightYear: 2024
+  # 文件路径 示例（ Windows配置D:/callfans/uploadPath，Linux配置 /home/callfans/uploadPath）
+  profile: ${UPLOAD_PATH:/home/callfans/uploadPath}
+  # 获取ip地址开关
+  addressEnabled: false
+  # 验证码类型 math 数字计算 char 字符验证
+  captchaType: math
+
+
+# 用户配置
+user:
+  password:
+    # 密码最大错误次数
+    maxRetryCount: 5
+    # 密码锁定时间（默认10分钟）
+    lockTime: 10
+
+# spring.* 公共配置（mvc / messages / servlet / datasource / data.redis）均已上移到 application.yaml，
+# 这里不再重复配置，避免多个 profile 写同名键互相覆盖。
+
+# token配置
+token:
+  # 令牌自定义标识
+  header: Authorization
+  # 令牌密钥 (至少256位, 建议32字符以上)
+  secret: ${TOKEN_SECRET:}
+  # 令牌有效期（默认30分钟）
+  expireTime: 1440
+
+# PageHelper分页插件
+pagehelper:
+  helperDialect: mysql
+  supportMethodsArguments: true
+  params: count=countSql
+
+# 防止XSS攻击
+xss:
+  # 过滤开关
+  enabled: true
+  # 排除链接（多个用逗号分隔）
+  excludes: /system/notice,/v1/**

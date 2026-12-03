@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.mobile.server.impl.device.mapper.DeviceOrgMapper">
+
+
+    <select id="getPhoneUserIdsByDeviceId" resultType="java.lang.String">
+        select user_id from mobile_device_org
+        where device_id =#{deviceId,jdbcType=BIGINT}
+    </select>
+    <select id="getUserInfoByDeviceId" resultType="cn.callfans.mobile.api.service.device.dto.UserInfoVO">
+--         resultType="cn.callfans.mcc.content.openapi.service.device.dto.UserInfoVO">
+        select su.user_id as userId, su.user_name as userName, su.nick_name as nickName, su.status as status
+        from mobile_device_org do
+                 left join <choose><when test="_databaseId == 'sqlite'">sys_user</when><otherwise>gy_gateway.sys_user</otherwise></choose> su
+                           on do.user_id = su.user_id
+        where do.device_id = #{deviceId}
+          AND su.del_flag = '0'
+    </select>
+    <select id="selectSuiteNamesByDeviceIds" resultType="java.util.Map">
+        SELECT mso.device_id, ms.suite_name
+        FROM social_mobile_suite_org mso
+        INNER JOIN social_mobile_suite ms ON mso.suite_id = ms.id AND ms.deleted = 0
+        WHERE mso.device_id IN
+        <foreach collection="deviceIds" item="deviceId" open="(" separator="," close=")">
+            #{deviceId}
+        </foreach>
+        AND mso.deleted = 0
+    </select>
+
+    <select id="selectDeviceByUserIdAndNodeIp" resultType="cn.callfans.mobile.api.entities.DeviceOrg">
+        select mdo.* from mobile_device_org mdo
+        inner join mobile_device md on md.id = mdo.device_id
+        inner join mobile_arm_node man on man.id = md.node_id
+        <where>
+            <if test="userId != null" >
+                and mdo.user_id = #{userId}
+            </if>
+            <if test="nodeIp != null" >
+                AND man.`node_address` LIKE CONCAT('%', '${ nodeIp }', '%')
+            </if>
+        </where>
+    </select>
+
+</mapper>

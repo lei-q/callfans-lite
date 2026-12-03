@@ -1,0 +1,38 @@
+{
+  "mobileDeviceModels": [
+    {
+      "brand": "google",
+      "title": "google",
+      "categories": [
+        {
+          "model": "google_Pixel7",
+          "deice_name": "google_Pixel7"
+        },
+        {
+          "model": "google_Pixel5",
+          "deice_name": "google_Pixel5"
+        }
+      ]
+    },
+    {
+      "brand": "Redmi",
+      "title": "红米",
+      "categories": [
+        {
+          "model": "Redmi_22041216C",
+          "deice_name": "Redmi_22041216C"
+        }
+      ]
+    },
+    {
+      "brand": "OPPO",
+      "title": "OPPO",
+      "categories": [
+        {
+          "model": "OPPO_PGGM10",
+          "deice_name": "OPPO_PGGM10"
+        }
+      ]
+    }
+  ]
+}

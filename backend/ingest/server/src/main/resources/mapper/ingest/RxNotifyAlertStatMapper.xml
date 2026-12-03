@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.ingest.server.dao.mapper.RxNotifyAlertStatMapper">
+
+    <!--
+      按 (device_id, app_package) 累加增量。唯一键 uk_device_app。
+      acked_count 不参与更新，保证「已消除的数不会被新消息冲掉」；unread_count 与 total_count 同步加 delta，恒等式始终成立。
+      SQLite 用 ON CONFLICT ... DO UPDATE，VALUES(col) 对应 excluded.col。
+    -->
+    <insert id="upsertDelta" databaseId="sqlite">
+        INSERT INTO rx_notify_alert_stat
+            (device_id, app_package, app_name, app_category, device_ip,
+             total_count, acked_count, unread_count, revision, last_event_at, last_summary)
+        VALUES (#{deviceId}, #{appPackage}, #{appName}, #{appCategory}, #{deviceIp},
+                #{delta}, 0, #{delta}, 1, #{lastEventAt}, #{lastSummary})
+        ON CONFLICT (device_id, app_package) DO UPDATE SET
+            total_count   = total_count + excluded.total_count,
+            unread_count  = unread_count + excluded.unread_count,
+            revision      = revision + 1,
+            app_name      = IFNULL(excluded.app_name, app_name),
+            app_category  = IFNULL(excluded.app_category, app_category),
+            device_ip     = IFNULL(excluded.device_ip, device_ip),
+            last_summary  = IFNULL(excluded.last_summary, last_summary),
+            last_event_at = CASE WHEN last_event_at IS NULL OR excluded.last_event_at &gt; last_event_at
+                                 THEN excluded.last_event_at ELSE last_event_at END
+    </insert>
+    <insert id="upsertDelta">
+        INSERT INTO rx_notify_alert_stat
+            (device_id, app_package, app_name, app_category, device_ip,
+             total_count, acked_count, unread_count, revision, last_event_at, last_summary)
+        VALUES (#{deviceId}, #{appPackage}, #{appName}, #{appCategory}, #{deviceIp},
+                #{delta}, 0, #{delta}, 1, #{lastEventAt}, #{lastSummary})
+        ON DUPLICATE KEY UPDATE
+            total_count   = total_count + VALUES(total_count),
+            unread_count  = unread_count + VALUES(unread_count),
+            revision      = revision + 1,
+            app_name      = IFNULL(VALUES(app_name), app_name),
+            app_category  = IFNULL(VALUES(app_category), app_category),
+            device_ip     = IFNULL(VALUES(device_ip), device_ip),
+            last_summary  = IFNULL(VALUES(last_summary), last_summary),
+            last_event_at = IF(last_event_at IS NULL OR VALUES(last_event_at) &gt; last_event_at,
+                               VALUES(last_event_at), last_event_at)
+    </insert>
+
+</mapper>

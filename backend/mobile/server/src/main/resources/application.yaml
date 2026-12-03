@@ -1,0 +1,68 @@
+#spring:
+#  application:
+#    name: mobile-service
+#  profiles:
+#    active: local
+#  main:
+#    allow-circular-references: true # 允许循环依赖，因为项目是三层架构，无法避免这个情况。
+#    allow-bean-definition-overriding: true # 允许 Bean 覆盖，例如说 dubbo 等会存在重复定义的服务
+#  # Servlet 配置
+#  servlet:
+#    # 文件上传相关配置项
+#    multipart:
+#      max-file-size: 500MB # 单个文件大小
+#      max-request-size: 500MB # 设置总上传的文件大小
+#  # Spring Data Redis 配置
+#  data:
+#    redis:
+#      repositories:
+#        enabled: false # 项目未使用到 Spring Data Redis 的 Repository，所以直接禁用，保证启动速度
+#  # Cache 配置项
+#  cache:
+#    type: REDIS
+#    redis:
+#      time-to-live: 1h # 设置过期时间为 1 小时
+#
+## VO 转换（数据翻译）相关
+#easy-trans:
+#  is-enable-global: true # 启用全局翻译（拦截所有 SpringMVC ResponseBody 进行自动翻译 )。如果对于性能要求很高可关闭此配置，或通过 @IgnoreTrans 忽略某个接口
+#  is-enable-cloud: false # 禁用 TransType.RPC 微服务模式
+#
+#springdoc:
+#  api-docs:
+#    enabled: true # 1. 是否开启 Swagger 接文档的元数据
+#    path: /v3/api-docs
+#  swagger-ui:
+#    enabled: true # 2.1 是否开启 Swagger 文档的官方 UI 界面
+#    path: /swagger-ui.html
+#  default-flat-param-object: true # 参见 https://doc.xiaominfo.com/docs/faq/v4/knife4j-parameterobject-flat-param 文档
+#knife4j:
+#  enable: true # 2.2 是否开启 Swagger 文档的 Knife4j UI 界面
+#  setting:
+#    language: zh_cn
+#
+#mybatis-plus:
+#  configuration:
+#    map-underscore-to-camel-case: true # 虽然默认为 true ，但是还是显示去指定下。
+#    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+#  type-aliases-package: ${mobile.api.base-package}.bussiness.entities
+#  mapper-locations: classpath:mapper/*.xml
+#  global-config:
+#    banner: false # 关闭控制台的 Banner 打印
+#    db-config:
+#      id-type: NONE # “智能”模式，基于 IdTypeEnvironmentPostProcessor + 数据源的类型，自动适配成 AUTO、INPUT 模式。
+#      logic-delete-value: 1
+#      logic-not-delete-value: 0 # 逻辑未删除值(默认为 0)
+##    db-config:
+##      table-prefix: t_
+#mybatis-plus-join:
+#  banner: false # 关闭控制台的 Banner 打印
+#
+#logging:
+#  config: classpath:config/logback.xml
+#debug: true
+#
+#callfans:
+#  web:
+#    adminUi:
+#      url: localhost

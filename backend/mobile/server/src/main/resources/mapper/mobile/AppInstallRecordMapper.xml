@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.mobile.server.impl.app.mapper.AppInstallRecordMapper">
+
+    <resultMap type="cn.callfans.mobile.api.service.app.dto.PageInstallRecordDTO" id="InstallRecordPageMap">
+        <result column="recordId" property="recordId" jdbcType="BIGINT"/>
+        <result column="device_id" property="deviceId" jdbcType="BIGINT"/>
+        <result column="app_name" property="appName" jdbcType="VARCHAR"/>
+        <result column="package_name" property="packageName" jdbcType="VARCHAR"/>
+        <result column="app_version" property="appVersion" jdbcType="VARCHAR"/>
+        <result column="app_id" property="appId" jdbcType="BIGINT"/>
+        <result column="install_result" property="installResult" jdbcType="INTEGER"/>
+        <result column="adb_msg" property="adbMsg" jdbcType="VARCHAR"/>
+        <result column="install_type" property="installType" jdbcType="VARCHAR"/>
+        <result column="install_time" property="installTime" jdbcType="TIMESTAMP"/>
+        <result column="unload_time" property="unloadTime" jdbcType="TIMESTAMP"/>
+        <result column="package_size" property="packageSize" jdbcType="VARCHAR"/>
+        <result column="appIcon" property="appIcon" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <select id="selectInstallRecordPage" resultMap="InstallRecordPageMap">
+        SELECT
+            a.`id` as recordId,
+            a.`app_name`,
+            a.`package_name`,
+            a.`app_version`,
+            a.`app_id`,
+            a.`install_result`,
+            a.`adb_msg`,
+            a.`install_type`,
+            a.`install_time`,
+            a.`unload_time`,
+            a.`device_id`,
+            b.`app_picture` AS appIcon,
+            b.`package_size`
+        FROM
+        mobile_install_record a INNER JOIN mobile_often_app b  ON a.`app_id` = b.`id`
+            <where>
+                1=1 AND a.install_result = '1' AND a.deleted <![CDATA[<>]]> 1
+                <if test="null != ew.appName and '' != ew.appName">
+                    AND a.`app_name` LIKE CONCAT('%', '${ ew.appName }', '%')
+                </if>
+                <if test="null != ew.packageName and '' != ew.packageName">
+                    AND a.`package_name` LIKE CONCAT('%', '${ ew.packageName }', '%')
+                </if>
+                <if test="null != ew.deviceIds and '' != ew.deviceIds">
+                    AND a.`device_id` in
+                    <foreach collection="ew.deviceIds" item="deviceId" open="(" separator="," close=")">
+                        #{deviceId}
+                    </foreach>
+                </if>
+            </where>
+        UNION
+        SELECT
+            a.`id` as recordId,
+            a.`app_name`,
+            a.`package_name`,
+            a.`app_version`,
+            a.`app_id`,
+            a.`install_result`,
+            a.`adb_msg`,
+            a.`install_type`,
+            a.`install_time`,
+            a.`unload_time`,
+            a.`device_id`,
+            b.`app_icon` AS appIcon,
+            b.`package_size`
+        FROM
+        mobile_install_record a INNER JOIN mobile_apk_upload_record b  ON a.`app_id` = b.`id`
+        <where>
+            1=1 AND a.install_result = '1' AND a.deleted <![CDATA[<>]]> 1
+            <if test="null != ew.appName and '' != ew.appName">
+                AND a.`app_name` LIKE CONCAT('%', '${ ew.appName }', '%')
+            </if>
+            <if test="null != ew.packageName and '' != ew.packageName">
+                AND a.`package_name` LIKE CONCAT('%', '${ ew.packageName }', '%')
+            </if>
+            <if test="null != ew.deviceIds and '' != ew.deviceIds">
+                AND a.`device_id` in
+                <foreach collection="ew.deviceIds" item="deviceId" open="(" separator="," close=")">
+                    #{deviceId}
+                </foreach>
+            </if>
+        </where>
+<!--            ${ew.customSqlSegment}-->
+    </select>
+</mapper>

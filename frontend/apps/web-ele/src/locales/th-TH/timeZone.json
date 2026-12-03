@@ -1,0 +1,13 @@
+{
+  "timeZone": {
+    "title": "สลับเขตเวลา",
+    "groups": {
+      "americas": "อเมริกา",
+      "europeWestCentral": "ยุโรป (ตะวันตก/กลาง)",
+      "europeSouthNorthEast": "ยุโรป (ใต้/เหนือ/ตะวันออก)",
+      "africa": "แอฟริกา",
+      "middleEast": "ตะวันออกกลาง",
+      "asiaPacific": "เอเชียและอื่นๆ"
+    }
+  }
+}

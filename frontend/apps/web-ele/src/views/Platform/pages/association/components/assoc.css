@@ -1,0 +1,50 @@
+.ac-board { display:flex; flex-direction:column; height:100%; }
+.ac-filter { display:flex; flex-wrap:wrap; gap:8px 12px; margin-bottom:10px; align-items:center; }
+.ac-filter .ac-item { display:flex; align-items:center; gap:6px; }
+.ac-filter .ac-label { font-size:12px; color:var(--el-text-color-secondary); white-space:nowrap; }
+.ac-filter .ac-input { width:150px; }
+.ac-summary { font-size:12px; color:var(--el-color-primary); }
+.ac-content { flex:1; min-height:260px; max-height:360px; overflow-y:auto; position:relative; }
+.ac-content--device { max-height:520px; }
+.ac-tip { text-align:center; color:var(--el-text-color-secondary); font-size:12px; padding:8px 0; }
+.ac-bar { width:4px; border-radius:2px; align-self:stretch; background:#c0c4cc; flex:none; }
+.gray { background:#c0c4cc; } .green { background:#67c23a; } .yellow,.orange { background:#e6a23c; }
+.red { background:#f56c6c; } .blue { background:#409eff; }
+.ac-list { display:flex; flex-direction:column; gap:6px; }
+.ac-account { display:flex; align-items:center; gap:8px; border:1px solid var(--el-border-color); border-radius:6px; padding:6px 8px; cursor:pointer; user-select:none; background:var(--el-bg-color); }
+.ac-account.selected,.ac-proxy.selected,.ac-device.selected { border-color:var(--el-color-primary); background:var(--el-color-primary-light-9); }
+.ac-account.disabled,.ac-device.locked { opacity:.5; cursor:not-allowed; }
+.ac-logo { width:22px; height:22px; border-radius:4px; object-fit:cover; flex:none; }
+.ac-account .main { flex:1; min-width:0; }
+.ac-account .id,.ac-account .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ac-account .name { font-size:12px; color:var(--el-text-color-secondary); }
+.ac-tag { font-size:12px; padding:0 6px; border-radius:10px; flex:none; }
+.ac-tag.is-bound { background:var(--el-color-success-light-9); color:var(--el-color-success); }
+.ac-tag.is-unbound { background:var(--el-fill-color); color:var(--el-text-color-secondary); }
+.ac-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
+.ac-proxy { position:relative; border:1px solid var(--el-border-color); border-radius:6px; padding:8px 8px 8px 12px; cursor:pointer; user-select:none; overflow:hidden; background:var(--el-bg-color); }
+.ac-proxy .ac-bar { position:absolute; left:0; top:0; bottom:0; }
+.ac-proxy .row { display:flex; justify-content:space-between; gap:6px; font-size:12px; }
+.ac-proxy .ip { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ac-proxy .expired { position:absolute; right:0; top:0; background:var(--el-color-danger); color:#fff; font-size:10px; padding:0 4px; }
+.ac-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
+.ac-device { position:relative; border:1px solid var(--el-border-color); border-radius:8px; padding:10px 10px 10px 16px; cursor:pointer; user-select:none; overflow:hidden; background:var(--el-bg-color); }
+.ac-device .ac-bar { position:absolute; left:0; top:0; bottom:0; }
+.ac-device .ip { font-weight:600; font-size:14px; }
+.ac-device .row { display:flex; gap:6px; font-size:12px; margin-top:4px; align-items:center; }
+.ac-device .row .k { color:var(--el-text-color-secondary); flex:none; }
+.ac-device .row .v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ac-device .pin { position:absolute; right:6px; top:4px; color:var(--el-color-warning); font-size:12px; }
+.ac-device .acc { display:flex; align-items:center; gap:6px; margin-top:4px; font-size:12px; }
+.ac-device .acc .t { flex:1; min-width:0; overflow:hidden; }
+.ac-device .acc .t div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ac-x { border:none; background:transparent; cursor:pointer; color:var(--el-text-color-secondary); padding:0 2px; }
+.ac-x:hover { color:var(--el-color-danger); }
+.ac-actions { display:flex; justify-content:space-between; gap:8px; margin:12px 0; flex-wrap:wrap; }
+.ac-actions .left { display:flex; gap:8px; flex-wrap:wrap; }
+.ac-stats .stat { text-align:center; }
+.ac-stats .title { font-size:14px; color:var(--el-text-color-secondary); cursor:pointer; }
+.ac-stats .value { font-size:26px; font-weight:600; margin:4px 0; }
+.ac-stats .value .total { color:var(--el-text-color-secondary); }
+.ac-stats .cap { font-size:12px; color:var(--el-text-color-placeholder); }
+.ac-dlg-bar { display:flex; gap:8px; margin-bottom:8px; }

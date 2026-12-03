@@ -1,0 +1,128 @@
+server:
+  port: ${SERVER_PORT:13200}
+  tomcat:
+    # 单个 multipart 分段（part）的请求头长度上限，Tomcat 默认只有 512B。
+    # 超限时 Tomcat 抛 "Header section has more than 512 bytes"，与文件体积无关
+    max-part-header-size: 8KB
+spring:
+  application:
+    name: callfans-standard
+  profiles:
+    # 默认走 local profile（application-local.yaml）：把 MySQL / Redis / OSS 等中间件地址
+    # 从容器服务名（callfans-db、redis，本机 DNS 解析不了）改成本机可访问的地址。
+    # 容器/服务器由环境变量 SPRING_PROFILES_ACTIVE=prod 覆盖（deploy/config.defaults.env、
+    # deploy/docker-compose.yml），环境变量优先级高于本文件，不会受影响。
+    # 注意：这里只能写 profile 名，不能写 sso,mobile,social 等模块名（模块配置走 import）。
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  config:
+    # 模块配置统一用 import 加载，一个模块一个文件，不再依赖 profile 激活：
+    #   - import 不受 profile 影响，外部用 SPRING_PROFILES_ACTIVE 覆盖也不会漏加载
+    #   - 优先级低于外部 /app/config 配置，运维仍可覆盖
+    # 注意：被 import 的 application-*.yaml 若同时被 profile 激活会重复加载，
+    # 所以不要再往 spring.profiles.active / SPRING_PROFILES_ACTIVE 里写模块名。
+    import: classpath:application-auth.yaml,classpath:application-mobile.yaml,classpath:application-social.yaml,classpath:application-ingest.yaml,classpath:application-callfans.yaml
+  # ---------------- 数据源 ----------------
+  datasource:
+    druid: # Druid 【监控】相关的全局配置
+      web-stat-filter:
+        enabled: true
+      stat-view-servlet:
+        enabled: true
+        allow: # 设置白名单，不填则允许所有访问
+        url-pattern: /druid/*
+        login-username: # 控制台管理用户名和密码
+        login-password:
+      filter:
+        stat:
+          enabled: true
+          log-slow-sql: true # 慢 SQL 记录
+          slow-sql-millis: 100
+          merge-sql: true
+        wall:
+          config:
+            multi-statement-allow: true
+    dynamic: # 多数据源配置
+      enabled: true
+      strict: false
+      druid: # Druid 【连接池】相关的全局配置
+        initial-size: 1 # 初始连接数
+        min-idle: 1 # 最小连接池数量
+        max-active: 20 # 最大连接池数量
+        max-wait: 600000 # 配置获取连接等待超时的时间，单位：毫秒
+        time-between-eviction-runs-millis: 60000 # 配置间隔多久才进行一次检测，检测需要关闭的空闲连接，单位：毫秒
+        min-evictable-idle-time-millis: 300000 # 配置一个连接在池中最小生存的时间，单位：毫秒
+        max-evictable-idle-time-millis: 900000 # 配置一个连接在池中最大生存的时间，单位：毫秒
+        validation-query: SELECT 1 FROM DUAL # 配置检测连接是否有效
+        test-while-idle: true
+        test-on-borrow: false
+        test-on-return: false
+      # 未标注 @DS 的 Mapper 走 primary；聚合查询依赖 gy_gateway，deploy 侧会按环境覆盖
+      primary: gy_gateway
+      datasource:
+        callfans-standard:
+          url: jdbc:mysql://${MYSQL_HOST:callfans-db}:${MYSQL_PORT:3306}/${MYSQL_DB:callfans-standard}?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai # MySQL Connector/J 8.X 连接的示例
+          username: ${MYSQL_USERNAME:develop}
+          password: ${MYSQL_PASSWORD:}
+          driver-class-name: com.mysql.cj.jdbc.Driver
+        gy_gateway:
+          url: jdbc:mysql://${MYSQL_HOST:callfans-db}:${MYSQL_PORT:3306}/${GY_GATEWAY_DB:gy_gateway}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8
+          username: ${MYSQL_USERNAME:develop}
+          password: ${MYSQL_PASSWORD:}
+          driver-class-name: com.mysql.cj.jdbc.Driver
+        rx:
+          url: jdbc:mysql://${MYSQL_HOST:callfans-db}:${MYSQL_PORT:3306}/${RX_DB:callfans_rx}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true
+          username: ${MYSQL_USERNAME:develop}
+          password: ${MYSQL_PASSWORD:}
+          driver-class-name: com.mysql.cj.jdbc.Driver
+          druid:
+            max-active: 30
+            initial-size: 2
+            min-idle: 2
+  # ---------------- Redis ----------------
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      # 这里刻意不写 password：配成 ${REDIS_PASSWORD:} 时，没有密码的环境会得到空串，
+      # Redisson 只判断 password != null，会拿空串发 AUTH，无密码的 Redis 直接报
+      # "ERR Client sent AUTH, but no password is set"。
+      # 需要密码时用环境变量 SPRING_DATA_REDIS_PASSWORD 注入即可（自动映射到本键）。
+      database: ${REDIS_DB:2}
+      timeout: 1800000
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 5
+          min-idle: 0
+          max-wait: 3000 # 获取连接超时（毫秒）
+          # 以下是我们新增的健康检查配置（自定义配置项）
+          test-on-borrow: true
+          test-while-idle: true
+          time-between-eviction-runs: 30
+          min-evictable-idle-time: 300
+  mvc:
+    pathmatch:
+      # springfox/springdoc 下 PatternRequestCondition 会空指针，统一用 ant 匹配
+      matching-strategy: ant_path_matcher
+  messages:
+    # 国际化资源文件路径
+    basename: i18n/messages
+  servlet:
+    multipart:
+      # 全局上传上限：需覆盖 APK / 素材 / 截图等大文件；只跟单接口相关的限制写在代码里
+      max-file-size: 500MB
+      max-request-size: 1024MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*"
+  endpoint:
+    health:
+      show-details: always
+logging:
+  config: classpath:config/logback.xml
+
+# 应用管理的默认图标对象（ApplicationManagementServiceImpl 通过 @Value("${image}") 读取）
+image: social/oss/view/1776406702198YyqSw.png

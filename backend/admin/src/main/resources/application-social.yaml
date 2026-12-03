@@ -1,0 +1,55 @@
+callfans:
+  error:
+    file_path: /home/swift/data/gy-socialmedia/error_excel/
+  mobile:
+    direct-app: /direct-app/
+  cloud:
+    adb:
+      # 云机执行任务的设备 IP：云机的 ADB 隧道都建在这台机器上，
+      # 任务执行时 RPA 用「该 IP + mobile_cloud_adb_tunnel_log.local_address 的端口」连接云机
+      task-execute-ip: 172.25.1.213
+  rpa:
+     # baseUrl: http://callfans-rpa:8001/rpa/v1
+    baseUrl: http://172.25.1.214:8001/rpa/v1
+    logUrl: https://nginx-web/mobile_web/tasklog?task_id=
+  protocol:
+    host: nginx-web
+    port: 8001
+comfy:
+  websocket: ${COMFY_WS_URL:ws://172.25.0.53:8187/ws}
+  rest: ${COMFY_REST_URL:http://172.25.0.53:8187}
+
+forest:
+  backend: okhttp3
+  timeout: 300000                # [已不推荐使用] 请求超时时间，单位为毫秒（默认为 3000）
+  connect-timeout: 300000        # 连接超时时间，单位为毫秒（默认为 timeout）
+  read-timeout: 300000         # 数据读取超时时间，单位为毫秒（默认为 timeout）
+  log-enabled: true               # 是否开启日志，默认true[reference:20][reference:21]
+  log-request: true               # 是否打印请求日志，默认true[reference:22]
+  log-response-status: true       # 是否打印响应状态日志，默认true[reference:23]
+  log-response-content: true     # 是否打印响应内容日志，默认false（生产环境强烈建议关闭）[reference:24]
+### 飞书发送失败消息
+lark:
+  webhook:
+    url: ${LARK_WEBHOOK_URL:https://open.feishu.cn/open-apis/bot/v2/hook/800cd2d2-6261-49b0-8442-63299f5b31af}
+
+### 飞书多维表格导出
+### 应用凭证 App ID / App Secret 由平台配置中心（callfans-platform 的 notify_app_config 表）统一维护，
+### 导出时通过 /config/notify/app 接口动态读取，不再在配置文件中写死。
+feishu:
+  config:
+    # 平台配置中心服务地址（内网直连，context-path 为 /platform）
+    baseUrl: ${FEISHU_CONFIG_BASE_URL:https://test.callfansai.cn/platform}
+  # OAuth 授权回调地址，必须与飞书开放平台「安全设置-重定向 URL」完全一致。
+  # 生产/其他环境必须通过 FEISHU_REDIRECT_URI 指定手机可访问的公网地址；
+  # 留空时按当前请求的 scheme://host 自动拼接（依赖 nginx 透传 X-Forwarded-Host/Proto）。
+  # 本地联调示例：http://192.168.9.43:13200/social/feishu/oauth/callback
+  redirect-uri: ${FEISHU_REDIRECT_URI:}
+  # 授权页地址（用户扫码后打开的页面）
+  authorize-url: https://accounts.feishu.cn/open-apis/authen/v1/authorize
+  # 换取/刷新 user_access_token 的地址
+  token-url: https://open.feishu.cn/open-apis/authen/v2/oauth/token
+  # 开放平台 API 根地址
+  api-base-url: https://open.feishu.cn/open-apis
+  # 需要的权限：bitable:app（多维表格读写）、drive:drive（素材上传）
+  scope: bitable:app drive:drive

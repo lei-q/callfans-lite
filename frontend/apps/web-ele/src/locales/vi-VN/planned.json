@@ -1,0 +1,41 @@
+{
+  "planned": {
+    "planName": "Tên kế hoạch",
+    "planScope": "Phạm vi",
+    "searchValue": "Tài khoản/Thiết bị",
+    "planState": "Trạng thái",
+    "planNumber": "Số kế hoạch",
+    "accountDevice": "Tài khoản/Thiết bị",
+    "bindSearchValue": "Tài khoản/IP/Bí danh",
+    "bindAccount": "Tài khoản",
+    "bindIp": "IP",
+    "bindDeviceAlias": "Bí danh thiết bị",
+    "bindAppType": "Loại ứng dụng",
+    "bindState": "Trạng thái",
+    "addAccountDevice": "Thêm tài khoản/thiết bị",
+    "confirmPublish": "Bạn có chắc muốn xuất bản kế hoạch không?",
+    "confirmObsolete": "Bạn có chắc muốn hủy bỏ kế hoạch không?",
+    "confirmCopy": "Bạn có chắc muốn sao chép kế hoạch không?",
+    "confirmDelete": "Bạn có chắc muốn xóa kế hoạch không?",
+    "confirmDeleteBatch": "Bạn có chắc muốn xóa không?",
+    "pleaseSelectPlan": "Vui lòng chọn kế hoạch trước!",
+    "bindConfirmDelete": "Bạn có chắc muốn xóa không?",
+    "bindConfirmBatch": "Bạn có chắc muốn thực hiện hàng loạt {action} không?",
+    "bindSelectAccountDevice": "Vui lòng chọn tài khoản/thiết bị trước!",
+    "bindConfirmAdd": "Bạn có chắc muốn thêm {count} tài khoản/thiết bị không?",
+    "stateDraft": "Bản nháp",
+    "statePublished": "Đã phát hành",
+    "stateObsolete": "Đã ngừng",
+    "stateExpire": "Đã hết hạn",
+    "relationCount": "Tổng {count}",
+    "moreActionHint": "Ngừng giữ hồ sơ; xóa không thể khôi phục",
+    "creator": "Người tạo"
+  },
+  "plannedManage": {
+    "unnamedPlan": "Kế hoạch chưa đặt tên",
+    "enterPlanName": "Vui lòng nhập tên kế hoạch!",
+    "enterPlanNamePlaceholder": "Vui lòng nhập tên kế hoạch",
+    "saveFailed": "Lưu thất bại, vui lòng kiểm tra xem lịch trình vào ngày {date} có bị trùng lặp không!",
+    "loading": "Đang tải..."
+  }
+}

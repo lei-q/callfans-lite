@@ -1,0 +1,64 @@
+package cn.callfans.social.api.config.api.entities;
+
+import cn.callfans.commons.core.domain.BaseDO;
+import cn.callfans.commons.core.domain.BaseProfile;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+import java.util.Map;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@TableName("social_application_program_org")
+public class ApplicationProgram extends BaseProfile {
+
+    private static final long serialVersionUID = 1L;
+
+    /**
+     * 主键id
+     */
+    @TableId(type = IdType.AUTO, value = "id")
+    private Long id;
+
+    /**
+     * logo路径
+     */
+    private String logoPath;
+
+    /**
+     * 功能名称
+     */
+    private String programName;
+
+    /**
+     * 脚本id
+     */
+    private String scriptId;
+
+    /**
+     * 表单
+     */
+    private List<Map<String, Object>> form;
+
+    /**
+     * 扩展字段
+     */
+    private List<Map<String, Object>> extendedColumn;
+
+    /**
+     * 系统配置
+     */
+    private Integer systemConfig;
+
+    /**
+     * 业务场景（多选，后端枚举 PROJECT_BUSINESS 编码；历史数据为「直播间运营」）
+     */
+    private List<String> bizTypes;
+
+}

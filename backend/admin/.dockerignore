@@ -1,0 +1,40 @@
+# Git
+.git
+.gitignore
+
+# IDE
+.idea
+.vscode
+*.iml
+
+# Logs
+logs
+*.log
+
+# Build outputs
+target/
+!target/*.jar
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Documentation
+README.md
+admin-analysis-report.md
+*.md
+
+# Docker
+Dockerfile
+.dockerignore
+
+# Config (敏感配置通常外部挂载)
+*.properties
+*.yaml
+!admin/src/main/resources/*.yaml
+!admin/src/main/resources/*.xml
+
+# Test
+*test*
+*Test*
+src/test

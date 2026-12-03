@@ -1,0 +1,113 @@
+{
+  "highPerformance": {
+    "title": "高效能設定",
+    "currentMode": "目前執行模式",
+    "modeStandard": "標準模式",
+    "modeHigh": "高效能模式",
+    "standard": "標準",
+    "mode": "模式",
+    "pendingRestart": "有待重啟生效的變更：點擊下方「套用並重啟」後生效",
+    "insecure": "設定檔權限過寬，已被忽略（應用以標準模式執行）。請將 ~/CallFans/config/runtime.json 權限改為僅本人可讀寫（chmod 600），或重新儲存。",
+    "corrupt": "設定檔無法解析或內容不合法，已被忽略（應用以標準模式執行）。重新儲存即可修復。",
+    "noShell": "目前不是桌面應用環境：儲存並「套用」後需要手動重啟 CallFans Lite 才會生效。",
+    "pendingImpl": "待實施（需遷移精靈）",
+    "switchBtn": "切換生效",
+    "test": "測試連線",
+    "save": "儲存",
+    "saveInfoOnly": "儲存連線資訊",
+    "saved": "已儲存",
+    "cancel": "取消",
+    "unsaved": "快取或排程有未儲存的修改，請先儲存",
+    "manualRestart": "設定已登記。目前不是桌面應用，請手動結束並重新開啟 CallFans Lite 後生效。",
+    "rolledBack": "新設定無法啟動，已自動還原為上一份可用設定。",
+    "portChanged": "重啟時原連接埠被占用，已改用新連接埠，登入狀態可能遺失，需要重新登入。",
+    "cache": {
+      "title": "快取",
+      "internal": "標準（內建）",
+      "external": "外部 Redis",
+      "desc": "標準模式使用隨應用啟動的內建 Redis 相容程序；高效能模式改用你自己的外部 Redis。切換不會遷移既有快取資料。",
+      "host": "主機位址",
+      "port": "連接埠",
+      "database": "資料庫編號",
+      "password": "密碼",
+      "ssl": "啟用 SSL/TLS",
+      "embeddedRunning": "內建 Redis 相容程序正在執行"
+    },
+    "job": {
+      "title": "排程任務",
+      "internal": "標準（本機排程器）",
+      "desc": "標準模式由本機排程器調度；高效能模式連接 XXL-JOB 調度中心。動態任務存放位置不同，切換後需要重新建立。",
+      "adminAddresses": "調度中心位址",
+      "adminUser": "管理員帳號",
+      "adminPassword": "管理員密碼",
+      "executorIp": "執行器 IP",
+      "executorIpHint": "留空自動取得本機 IP",
+      "executorPort": "執行器連接埠",
+      "dynamicWarning": "目前有 {n} 個本機動態任務不會被帶到調度中心，切換後需要重新建立。",
+      "confirmCheck": "我已知悉，切換後需要重新建立這些任務",
+      "confirmFirst": "請先勾選確認：本機動態任務不會帶到調度中心"
+    },
+    "storage": {
+      "title": "檔案儲存",
+      "internal": "標準（本機磁碟）",
+      "external": "外部 MinIO",
+      "desc": "目前只能填寫、測試並儲存連線資訊，不會切換：切換需要遷移精靈（待實施）。",
+      "endpoint": "服務位址",
+      "bucketPrefix": "桶前綴"
+    },
+    "db": {
+      "title": "資料庫",
+      "internal": "標準（本機 SQLite）",
+      "external": "外部 MySQL",
+      "desc": "目前只能填寫、測試並儲存連線資訊，不會切換：切換需要遷移精靈（待實施）。測試為唯讀，會檢查三個庫是否存在、是否為空。",
+      "host": "主機位址",
+      "port": "連接埠",
+      "username": "使用者名稱",
+      "password": "密碼"
+    },
+    "secret": {
+      "set": "已設定",
+      "change": "修改",
+      "clear": "清除",
+      "keep": "保持不變",
+      "willClear": "輸入新值；留空儲存則清除"
+    },
+    "apply": {
+      "btn": "套用並重啟",
+      "title": "套用並重啟",
+      "confirmBtn": "套用並重啟",
+      "confirmIntro": "將已儲存的快取 / 排程設定套用並重啟內建後端：",
+      "interrupt": "服務會短暫中斷，進行中的請求會失敗",
+      "noMigrate": "快取資料不會遷移（外部 Redis 是全新的）",
+      "relogin": "登入狀態可能需要重新登入",
+      "manual": "目前不是桌面應用：套用後需要手動重啟"
+    },
+    "rollback": {
+      "btn": "還原為標準模式",
+      "title": "還原為標準模式",
+      "confirmBtn": "還原並重啟",
+      "confirm": "將快取與排程切回標準（內建）模式並重啟後端，連線資訊會保留。確定嗎？"
+    },
+    "restarting": {
+      "stopping": "正在重啟後端…",
+      "waiting": "等待服務就緒…",
+      "elapsed": "已等待 {n} 秒",
+      "done": "已重啟，新設定已生效",
+      "timeout": "等待逾時：後端尚未就緒。桌面應用會在啟動失敗時自動還原設定，請稍後重新整理頁面查看。",
+      "failed": "重啟請求失敗"
+    },
+    "errors": {
+      "hostRequired": "請填寫主機位址",
+      "hostFormat": "只填主機名稱或 IP，不要帶協定、連接埠、路徑或帳號",
+      "portRange": "連接埠需在 1–65535 之間",
+      "dbIndex": "資料庫編號需在 0–255 之間",
+      "addressRequired": "請填寫調度中心位址",
+      "urlFormat": "位址需以 http:// 或 https:// 開頭，且不能包含帳號密碼（多個位址以逗號分隔，最多 5 個）",
+      "groupId": "groupId 需為正整數",
+      "appname": "只能包含字母、數字、點、底線和連字號（最長 64 位）",
+      "bucket": "只能包含小寫字母、數字、點和連字號",
+      "dbName": "庫名只能包含字母、數字、底線和連字號（最長 64 位）",
+      "illegalChar": "含有換行等非法字元"
+    }
+  }
+}

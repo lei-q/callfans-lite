@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.SystemTaskMapper">
+
+    <!-- 定义结果映射，专门处理 task_pics 的 JSON 转换 -->
+    <resultMap id="TaskLogResultMap" type="cn.callfans.social.api.config.api.vo.task.DownloadSystemTaskLogVO">
+        <result column="creator_id" property="creatorId" />
+        <result column="app_name" property="appName" />
+        <result column="task_type" property="taskType" />
+        <result column="title" property="title" />
+        <result column="cell_group" property="cellGroup" />
+        <result column="create_time" property="createTime" />
+        <result column="device_ip" property="deviceIp" />
+        <result column="device_aliases" property="deviceAliases" />
+        <result column="app_account" property="appAccount" />
+        <result column="nick_name" property="nickName" />
+        <result column="start_time" property="startTime" />
+        <result column="end_time" property="endTime" />
+        <result column="task_status" property="taskStatus" />
+        <result column="project_name" property="projectName" />
+        <!-- 关键修改：指定 typeHandler 处理 JSON 字段 -->
+        <result column="task_pics" property="taskPics" typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+    </resultMap>
+
+    <select id="selectTaskLog" resultMap="TaskLogResultMap">
+        select
+        st.creator_id ,
+        st.app_name ,
+        st.task_type ,
+        st.title ,
+        st.cell_group ,
+        st.create_time,
+        st.project_name ,
+        stl.device_ip,
+        stl.device_aliases,
+        a.app_account,
+        a.nick_name,
+        stl.start_time,
+        stl.end_time,
+        stl.task_status,
+        stl.task_pics
+        from
+        social_system_task st
+        left join social_system_task_log stl on st.id = stl.system_task_id
+        left join social_account a on a.id = stl.acc_id
+        <where>
+            <if test="ew.taskIds != null and '' != ew.taskIds and !ew.taskIds.isEmpty()">
+                and st.id in
+                <foreach collection="ew.taskIds" item="taskId" open="(" separator="," close=")">
+                    #{taskId}
+                </foreach>
+            </if>
+
+            <if test="ew.taskStatus != null and '' != ew.taskStatus">
+                and st.task_status =#{ew.taskStatus,jdbcType=VARCHAR}
+            </if>
+            <if test="ew.groupId != null and '' != ew.groupId">
+                and st.group_id =#{ew.groupId,jdbcType=VARCHAR}
+            </if>
+            <if test="ew.deviceIp != null and '' != ew.deviceIp">
+                and stl.device_ip like CONCAT('%', '${ew.deviceIp}', '%')
+            </if>
+            <if test="ew.deviceIds != null and !ew.deviceIds.isEmpty()">
+                and stl.device_id in
+                <foreach collection="ew.deviceIds" item="deviceId" open="(" separator="," close=")">
+                    #{deviceId}
+                </foreach>
+            </if>
+            <if test="ew.title != null and '' != ew.title">
+                and st.title like CONCAT('%', '${ew.title}', '%')
+            </if>
+            <if test="ew.appId != null and '' != ew.appId">
+                and st.app_id =#{ew.appId,jdbcType=VARCHAR}
+            </if>
+            <if test="ew.taskType != null and '' != ew.taskType">
+                and st.task_type =#{ew.taskType,jdbcType=VARCHAR}
+            </if>
+            <if test="ew.executionTimeRange != null and '' != ew.executionTimeRange and !ew.executionTimeRange.isEmpty()">
+                and st.create_time between #{ew.executionTimeRange[0],javaType=java.time.LocalDateTime} and
+                #{ew.executionTimeRange[1],javaType=java.time.LocalDateTime}
+            </if>
+        </where>
+    </select>
+</mapper>

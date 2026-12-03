@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.mobile.server.impl.app.mapper.ApkUploadRecordMapper">
+
+    <sql id="Base_Column_List">
+        <trim suffixOverrides=",">
+            id as 'file_path_id',
+            app_name,
+            app_full_name,
+            package_name,
+            package_size
+        </trim>
+    </sql>
+
+    <sql id="WHERE_CON">
+        deleted = 0
+        <if test="null != appId and '' != appId">
+            and id = #{appId}
+        </if>
+        <if test="null != apkName and '' != apkName">
+            and app_name = #{apkName}
+        </if>
+        <if test="null != packageName and '' != packageName">
+            and package_name = #{packageName}
+        </if>
+    </sql>
+
+    <select id="selectUnionApkInfo" resultType="cn.callfans.mobile.api.service.app.dto.SelectAPKDTO">
+        select <include refid="Base_Column_List"/>, file_path as 'apk_file_path', 'OFTEN' as 'install_type', app_version as 'apk_version'
+        from mobile_often_app
+        <where>
+            <include refid="WHERE_CON"/>
+            <if test="null != apkVersion and '' != apkVersion">
+                and app_version = #{apkVersion}
+            </if>
+        </where>
+        union all
+        select <include refid="Base_Column_List"/>, apk_file_path, 'MINIO' as 'install_type', apk_version
+        from mobile_apk_upload_record
+        <where>
+            <include refid="WHERE_CON"/>
+            <if test="null != apkVersion and '' != apkVersion">
+                and apk_version = #{apkVersion}
+            </if>
+        </where>
+        limit 1
+    </select>
+</mapper>

@@ -1,0 +1,7 @@
+{
+  "tagCascader": {
+    "placeholder": "Please select tag",
+    "loadTagListFailed": "Failed to load tag list",
+    "noData": "No matching tags"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "importLog": {
+    "importLogTitle": "Import Log",
+    "userName": "Created By",
+    "result": "Result",
+    "confirmExport": "Download this import record?",
+    "failedReason": "Failure reason"
+  }
+}

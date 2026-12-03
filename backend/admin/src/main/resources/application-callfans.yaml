@@ -1,0 +1,72 @@
+# ============================================================
+# callfans.* 业务配置（文件路径 / RPA / 网络协议 / 云机平台 / TDengine / 调度）
+# 由 application.yaml 的 spring.config.import 引入：
+#   - 不属于任何 profile，任何 profile 下都会加载
+#   - 优先级低于外部 /app/config 配置，运维仍可通过 deploy 配置覆盖
+# ============================================================
+
+callfans:
+  # ---------------- 文件 / 路径 ----------------
+  error:
+    file_path: ${ERROR_FILE_PATH:/home/swift/data/gy-socialmedia/error_excel/}
+  mobile:
+    direct-app: ${DIRECT_APP_PATH:/direct-app/}
+
+  # ---------------- RPA ----------------
+  rpa:
+    # Forest 客户端 @BaseRequest 使用
+    baseUrl: ${RPA_BASE_URL:http://callfans-rpa:8001/rpa/v1}
+    # 任务日志跳转地址前缀
+    logUrl: ${RPA_LOG_URL:https://nginx-web/mobile_web/tasklog?task_id=}
+
+  # ---------------- 网络协议（端口映射） ----------------
+  protocol:
+    host: ${PROTOCOL_HOST:nginx-web}
+    port: ${PROTOCOL_PORT:8001}
+
+  # ---------------- 云 IaaS 开放平台 ----------------
+  cloud:
+    # 平台开放接口 Base URL 默认https://openapi.vmaos.com，签名方式见 CloudApiSigner
+    #
+    # AK/SK：本身有默认值，但仍优先取环境变量。⚠️ 下面是本地开发用的凭据，
+    # 跟注释说的「不落在代码仓库里」不符 —— 要改成 ${CLOUD_ACCESS_KEY:} 得先保证本地已 export。
+    access-key: ${CLOUD_ACCESS_KEY:} # 平台签发的 AK
+    secret-key: ${CLOUD_SECRET_KEY:} # 平台签发的 SK，仅用于本地计算签名，绝不随请求发送
+    # 云机 ADB 隧道：走平台公开 SSH 网关把本地端口转发到云机容器内的 ADB 服务
+    adb:
+      # 功能总开关：关掉后 ensureTunnel 直接拒绝、保活任务也不建通道
+      enabled: true
+      # 默认 false（代码里刻意默认关闭）。本地开发要真建通道就得打开；
+      # 多实例部署时同一批云机只能由一个实例维护，只让管云机的那个实例打开。
+      keep-alive-job-enabled: true
+      # 默认 0.0.0.0（部署环境就是这么用的）。本地开发改成 auto 探测本机地址，
+      # 容器/裸机上要发布端口时记得改回 0.0.0.0。
+      publish-host: auto
+      # 默认 20 个端口，本地云机多时不够用；区间是 5555 ~ 5555+1024-1
+      publish-port-count: 1024
+  # ---------------- TDengine（数据中心账号聚合） ----------------
+  # 注意：制品包是 host 网络，默认主机名需要在部署环境能解析，否则用 TDENGINE_URL 覆盖
+  tdengine:
+    url: ${TDENGINE_URL:http://tdengine:6041}
+    database: ${TDENGINE_DATABASE:sma_metrics}
+    username: ${TDENGINE_USERNAME:root}
+    password: ${TDENGINE_PASSWORD:}
+    timeout: ${TDENGINE_TIMEOUT:10000}
+
+  # ---------------- XXL-Job 调度 ----------------
+  job:
+    enabled: true # 是否开启调度中心，默认为 true 开启
+    admin:
+      addresses: ${JOB_ADMIN_ADDRESSES:http://xxl-job-admin:8181/job-admin/} # 调度中心部署跟地址
+    executor:
+      ip: ${JOB_EXECUTOR_IP:callfans-admin}
+      port: ${JOB_EXECUTOR_PORT:9997}
+      appname: ${spring.application.name} # 执行器 AppName
+      # 执行器日志目录。容器以非 root 用户运行，不能用 /data、/home 这类根目录路径；
+      # /app/logs 由镜像预建并属于应用用户，同时被挂载到宿主机便于排查
+      logpath: ${JOB_EXECUTOR_LOGPATH:/app/logs/xxl-job/${spring.application.name}}
+    accessToken: ${JOB_ACCESS_TOKEN:default_token} # 执行器通讯TOKEN
+    # HTTP访问需要(cookie名称前缀XXL_JOB_LOGIN_IDENTITY=必须保留)
+    cookie: ${JOB_COOKIE:}
+    # 注册执行器
+    groupId: 25

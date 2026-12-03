@@ -1,0 +1,595 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.mobile.server.impl.device.mapper.MobileDeviceMapper">
+
+    <resultMap type="cn.callfans.mobile.api.service.device.dto.PageMobileDeviceDTO" id="DevicePageResultMap">
+        <result column="id" property="id" jdbcType="BIGINT"/>
+        <result column="device_code" property="deviceCode" jdbcType="VARCHAR"/>
+        <result column="device_name" property="deviceName" jdbcType="VARCHAR"/>
+        <result column="resolution_ratio" property="resolutionRatio" jdbcType="VARCHAR"/>
+        <result column="device_status" property="deviceStatus" jdbcType="VARCHAR"/>
+        <result column="node_id" property="nodeId" jdbcType="VARCHAR"/>
+        <result column="device_category" property="deviceCategory" jdbcType="VARCHAR"/>
+        <result column="device_mode" property="deviceMode" jdbcType="VARCHAR"/>
+        <result column="manufacturer" property="manufacturer" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" jdbcType="TIMESTAMP"/>
+        <result column="device_ip" property="deviceIp" jdbcType="VARCHAR"/>
+        <result column="proxy_ip" property="proxyIp" jdbcType="VARCHAR"/>
+        <result column="proxy_port" property="proxyPort" jdbcType="VARCHAR"/>
+        <result column="chip_code" property="chipCode" jdbcType="VARCHAR"/>
+        <result column="arm_name" property="chipName" jdbcType="VARCHAR"/>
+        <result column="con_idx" property="conIdx" jdbcType="INTEGER"/>
+        <result column="device_port" property="devicePort" jdbcType="VARCHAR"/>
+        <result column="node_ip" property="nodeIp" jdbcType="VARCHAR"/>
+        <result column="org_id" property="orgId" jdbcType="VARCHAR"/>
+        <result column="imei" property="imei" jdbcType="VARCHAR"/>
+        <result column="imsi" property="imsi" jdbcType="VARCHAR"/>
+        <result column="device_no" property="deviceNo" jdbcType="VARCHAR"/>
+        <result column="device_idx" property="deviceIdx" jdbcType="VARCHAR"/>
+        <result column="base_band" property="baseBand" jdbcType="VARCHAR"/>
+        <result column="brand" property="brand" jdbcType="VARCHAR"/>
+        <result column="iccid" property="iccid" jdbcType="VARCHAR"/>
+        <result column="device_mac" property="deviceMac" jdbcType="VARCHAR"/>
+        <result column="serial_number" property="serialNumber" jdbcType="VARCHAR"/>
+        <result column="sn" property="sn" jdbcType="VARCHAR"/>
+        <result column="conn_ip" property="connIp" jdbcType="VARCHAR"/>
+        <result column="conn_port" property="connPort" jdbcType="VARCHAR"/>
+        <result column="system_version" property="systemVersion" jdbcType="VARCHAR"/>
+        <result column="phone_number" property="phoneNumber" jdbcType="VARCHAR"/>
+        <result column="device_aliases" property="deviceAliases" jdbcType="VARCHAR"/>
+        <result column="battery" property="battery" jdbcType="VARCHAR"/>
+        <result column="net_operator" property="netOperator" jdbcType="VARCHAR"/>
+        <result column="deployed" property="deployed" jdbcType="BOOLEAN"/>
+        <result column="ws_port" property="wsPort" jdbcType="VARCHAR"/>
+        <result column="arm_area" property="armArea" jdbcType="VARCHAR"/>
+        <result column="is_lock" property="isLock" jdbcType="BOOLEAN"/>
+        <result column="remark" property="remark" jdbcType="VARCHAR"/>
+        <result column="relation_status" property="relationStatus" jdbcType="VARCHAR"/>
+        <result column="riskStatus" property="riskStatus" jdbcType="VARCHAR"/>
+    </resultMap>
+    <resultMap type="cn.callfans.mobile.api.service.device.dto.MobileRunStatusDTO" id="DeviceRunResultMap">
+        <result column="id" property="id" jdbcType="BIGINT"/>
+        <result column="device_status" property="deviceStatus" jdbcType="VARCHAR"/>
+        <result column="node_id" property="nodeId" jdbcType="VARCHAR"/>
+        <result column="node_ip" property="nodeIp" jdbcType="VARCHAR"/>
+        <result column="device_port" property="devicePort" jdbcType="VARCHAR"/>
+        <result column="device_ip" property="deviceIp" jdbcType="VARCHAR"/>
+        <result column="proxy_ip" property="proxyIp" jdbcType="VARCHAR"/>
+        <result column="imei" property="imei" jdbcType="VARCHAR"/>
+        <result column="device_code" property="deviceCode" jdbcType="VARCHAR"/>
+    </resultMap>
+    <resultMap type="cn.callfans.mobile.api.service.device.dto.MobileAppInstallRecordDTO" id="MobileAppInstallRecordResultMap">
+        <result column="device_id" property="deviceId" jdbcType="BIGINT"/>
+        <result column="device_port" property="port" jdbcType="VARCHAR"/>
+        <result column="device_ip" property="deviceIp" jdbcType="VARCHAR"/>
+        <result column="node_address" property="nodeAddress" jdbcType="VARCHAR"/>
+        <result column="app_id" property="appId" jdbcType="VARCHAR"/>
+        <result column="record_id" property="recordId" jdbcType="VARCHAR"/>
+        <result column="node_code" property="nodeCode" jdbcType="VARCHAR"/>
+        <result column="package_name" property="packageName" jdbcType="VARCHAR"/>
+        <result column="device_status" property="deviceStatus" jdbcType="VARCHAR"/>
+        <result column="proxy_ip" property="proxyIp" jdbcType="VARCHAR"/>
+        <result column="install_result" property="installResult" jdbcType="INTEGER"/>
+    </resultMap>
+
+    <resultMap type="cn.callfans.mobile.api.service.device.dto.PageUnusedDeviceDTO" id="UnusedDeviceResultMap">
+        <result column="device_id" property="deviceId" jdbcType="BIGINT"/>
+        <result column="device_port" property="devicePort" jdbcType="VARCHAR"/>
+        <result column="device_ip" property="deviceIp" jdbcType="VARCHAR"/>
+        <result column="arm_id" property="armId" jdbcType="VARCHAR"/>
+        <result column="node_id" property="nodeId" jdbcType="VARCHAR"/>
+        <result column="node_ip" property="nodeIp" jdbcType="VARCHAR"/>
+        <result column="proxy_ip" property="proxyIp" jdbcType="VARCHAR"/>
+        <result column="device_idx" property="deviceIdx" jdbcType="VARCHAR"/>
+        <result column="device_no" property="deviceNo" jdbcType="VARCHAR"/>
+        <result column="chip_code" property="chipType" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <select id="pageUnused" resultMap="UnusedDeviceResultMap">
+        select
+        dao.org_id , dao.app_account , dao.app_id , dao.app_type , a.id as 'device_id',
+        a.device_ip, a.device_port, a.node_id, a.node_ip, an.arm_id, a.proxy_ip, a.device_idx,
+        a.device_no, arm.chip_code, a.device_aliases,a.is_lock
+        from mobile_device a
+        inner join mobile_arm_node an on
+        a.node_id = an.id
+        inner join mobile_arm_server arm on
+        an.arm_id = arm.id
+        left join mobile_device_account_org dao on
+        dao.device_id = a.id AND (dao.app_id =#{con.appId} or dao.app_type = #{con.appType,jdbcType=VARCHAR})
+        <choose>
+            <when test="!con.isAdmin">
+                left join mobile_device_org org on org.device_id = a.id
+            </when>
+        </choose>
+        <where>
+            1 = 1
+            <if test="null !=  con.deviceIp and '' != con.deviceIp">
+                AND a.`device_ip`  LIKE CONCAT('%', #{con.deviceIp}, '%')
+            </if>
+
+            <if test="null !=  con.chipType and '' != con.chipType">
+                AND arm.`chip_code` =#{con.chipType}
+            </if>
+            <if test="null !=  con.deviceIdx and '' != con.deviceIdx">
+                <!-- 未使用设备选择框：序号/IP/别名都参与模糊匹配（设备列表与矩阵总览仍只匹配别名） -->
+                AND (a.`device_ip` LIKE CONCAT('%', #{con.deviceIdx}, '%')
+                OR a.`device_idx` LIKE CONCAT('%', #{con.deviceIdx}, '%')
+                OR a.`device_aliases` LIKE CONCAT('%', #{con.deviceIdx}, '%'))
+            </if>
+            <if test="null !=  con.nodeIp and '' != con.nodeIp">
+                AND an.`node_address` LIKE CONCAT('%', #{con.nodeIp}, '%')
+            </if>
+            <if test="null !=  con.nodeCode and '' != con.nodeCode">
+                AND an.`node_code` =#{con.nodeCode}
+            </if>
+            <if test="!con.isAdmin and null !=  con.userId and '' != con.userId">
+                AND org.`user_id` =#{con.userId}
+            </if>
+            <!--and a.id not in (
+                select dao.device_id
+                from
+                    mobile_center.device_account_org dao
+                where dao.app_id =#{con.appId} or dao.app_type = #{con.appType,jdbcType=VARCHAR}
+            )-->
+            order by dao.org_id
+        </where>
+    </select>
+
+    <select id="pageDeviceByUserId"
+            resultType="cn.callfans.mobile.api.service.device.dto.PageDeviceByUserIdDTO">
+        SELECT a.id AS 'device_id',
+        a.device_ip,a.is_lock
+        FROM mobile_device a
+        INNER JOIN mobile_arm_server arm ON a.arm_id = arm.id
+        LEFT JOIN mobile_arm_node an ON a.node_id = an.id
+        LEFT JOIN mobile_device_account_org dao ON dao.device_id = a.id
+        <choose>
+            <when test="!con.isAdmin">
+                INNER JOIN mobile_device_org org ON org.device_id = a.id AND org.user_id = #{con.userId}
+            </when>
+        </choose>
+        <where>
+            a.deleted = 0
+            <if test="null != con.deviceIp and '' != con.deviceIp">
+                AND a.device_ip LIKE CONCAT('%', #{con.deviceIp}, '%')
+            </if>
+            GROUP BY a.id, a.device_ip
+            ORDER BY a.id
+        </where>
+    </select>
+
+    <select id="page" resultMap="DevicePageResultMap">
+        <choose>
+            <when test="con.isShowAll == true">
+                SELECT
+                tmd.id, tmd.`con_idx`, tmd.`device_code`, tmd.`device_mode`, tmd.`device_name`, tmd.`resolution_ratio`,
+                tmd.`device_status`,
+                tmd.`node_id`, tmd.`device_category`, tmd.`manufacturer`, tmd.`create_time`, tmd.`device_ip`, tmd.imsi,
+                tmd.sn,
+                tmd.`node_ip`, tmd.`base_band`, tmd.`brand`, tmd.`iccid`, tmd.`device_mac`, tmd.`serial_number`,
+                tmd.device_port,
+                tmd.`conn_ip`, tmd.`proxy_ip`, tmd.`proxy_port`, tmd.`conn_port`, tmd.`system_version`, tmd.`imei`,
+                tmd.`phone_number`,
+                '' AS org_id, tmd.device_idx, as2.chip_code, tmd.device_no, tmd.device_aliases, tmd.battery,
+                tmd.net_operator, tmd.deployed, tmd.ws_port ,as2.arm_area,tmd.is_lock,tmd.remark,tmd.relation_status,
+                tmd.risk_status as riskStatus,
+                as2.address as server,
+                DATE_FORMAT(tmd.create_time, '%Y-%m-%d %H:%i:%s') as inputTime,
+                as2.chip_code as chip,
+                as2.arm_name,
+                tmd.system_version as systemVersion,
+                tmd.device_mode as deviceMode,
+                tmd.net_operator as netOperator,
+                tmd.phone_number as phoneNumber,
+                tmd.route_ip,
+                as2.arm_area as deviceArea,
+                tmd.creator_id as creator,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT su.user_id) FROM <choose><when test="_databaseId == 'sqlite'">sys_user</when><otherwise>gy_gateway.sys_user</otherwise></choose> su INNER JOIN mobile_device_org tdo ON su.user_id = tdo.user_id AND su.del_flag = '0' WHERE tdo.device_id = tmd.id), '') AS userId,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT acc.app_account) FROM social_account acc WHERE acc.device_id
+                = tmd.id AND acc.deleted=0), '') as appAccount,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT mn.ip) FROM social_mobile_network_association mna LEFT JOIN
+                social_mobile_network mn ON mn.id = mna.network_id AND mn.deleted=0 WHERE mna.phone_id = tmd.id
+                AND mna.deleted=0), '') as networkIp
+                FROM mobile_device tmd
+                LEFT JOIN mobile_arm_node t ON t.id = tmd.node_id
+                INNER JOIN mobile_arm_server as2 on as2.id = COALESCE(tmd.arm_id, t.arm_id)
+                LEFT JOIN mobile_device_org tdo ON tdo.device_id = tmd.id
+            </when>
+            <when test="con.isShowAll == false">
+                SELECT
+                tmd.id, tmd.`con_idx`, tmd.`device_code`, tmd.`device_mode`, tmd.`device_name`, tmd.`resolution_ratio`,
+                tmd.`device_status`,
+                tmd.`node_id`, tmd.`device_category`, tmd.`manufacturer`, tmd.`create_time`, tmd.`device_ip`, tmd.imsi,
+                tmd.sn,
+                tmd.`node_ip`, tmd.`base_band`, tmd.`brand`, tmd.`iccid`, tmd.`device_mac`, tmd.`serial_number`,
+                tmd.device_port,
+                tmd.`conn_ip`, tmd.`proxy_ip`, tmd.`proxy_port`, tmd.`conn_port`, tmd.`system_version`, tmd.`imei`,
+                tmd.`phone_number`,
+                MAX(tdo.id) AS org_id, tmd.device_idx, as2.chip_code, tmd.device_no, tmd.device_aliases, tmd.battery,
+                tmd.net_operator, tmd.deployed, tmd.ws_port,as2.arm_area,tmd.is_lock,tmd.remark,tmd.relation_status,
+                tmd.risk_status as
+                riskStatus,
+                tmd.route_ip,
+                as2.address as server,
+                DATE_FORMAT(tmd.create_time, '%Y-%m-%d %H:%i:%s') as inputTime,
+                as2.chip_code as chip,
+                as2.arm_name,
+                tmd.system_version as systemVersion,
+                tmd.device_mode as deviceMode,
+                tmd.net_operator as netOperator,
+                tmd.phone_number as phoneNumber,
+                as2.arm_area as deviceArea,
+                tmd.creator_id as creator,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT tdo2.user_id) from mobile_device_org tdo2 WHERE tdo2.device_id = tmd.id), '') AS userId,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT acc.app_account) FROM social_account acc WHERE acc.device_id
+                = tmd.id AND acc.deleted=0), '') as appAccount,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT mn.ip) FROM social_mobile_network_association mna LEFT JOIN
+                social_mobile_network mn ON mn.id = mna.network_id AND mn.deleted=0 WHERE mna.phone_id = tmd.id
+                AND mna.deleted=0), '') as networkIp
+                FROM mobile_device tmd
+                LEFT JOIN mobile_arm_node t ON t.id = tmd.node_id
+                INNER JOIN mobile_arm_server as2 on as2.id = COALESCE(tmd.arm_id, t.arm_id)
+                INNER JOIN mobile_device_org tdo ON tdo.device_id = tmd.id
+            </when>
+        </choose>
+        <where>
+            <if test="null != con.lockIds and con.lockIds.size > 0">
+                (tmd.id IN
+                <foreach collection="con.lockIds" item="lockId" open="(" separator="," close=")">
+                    #{lockId}
+                </foreach>
+                OR
+            </if>
+            (1=1
+            <if test="con.deviceIds !=null and con.deviceIds != ''">
+                AND tmd.id in
+                <foreach collection="con.deviceIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="con.dubboArmChips != null and con.dubboArmChips != ''">
+                AND as2.`chip_code` in
+                <foreach collection="con.dubboArmChips" item="chip" open="(" separator="," close=")">
+                    #{chip}
+                </foreach>
+            </if>
+            <if test="con.armChip != null and con.armChip != ''">
+                AND as2.`chip_code` =#{con.armChip}
+            </if>
+            <if test="con.deviceAliases != null and con.deviceAliases != ''">
+                AND tmd.`device_aliases` LIKE CONCAT('%', #{con.deviceAliases}, '%')
+            </if>
+            <if test="con.nodeIp != null and con.nodeIp != ''">
+                AND t.`node_address` LIKE CONCAT('%', #{con.nodeIp}, '%')
+            </if>
+            <if test="con.deviceIdx != null and con.deviceIdx != ''">
+                <!-- 序号搜索只匹配别名 -->
+                AND (tmd.device_aliases LIKE CONCAT('%', #{con.deviceIdx}, '%'))
+            </if>
+            <if test="null != con.deviceIp and '' != con.deviceIp">
+                <!-- IP 搜索只匹配 device_ip 与别名,不再匹配 device_idx(组合序号) -->
+                AND (tmd.device_ip LIKE CONCAT('%', #{con.deviceIp}, '%')
+                OR tmd.device_aliases LIKE CONCAT('%', #{con.deviceIp}, '%'))
+            </if>
+            <if test="null != con.ips and '' != con.ips">
+                AND tmd.device_ip in
+                <foreach collection="con.ips" item="ip" open="(" separator="," close=")">
+                    #{ip}
+                </foreach>
+            </if>
+            <if test="null != con.proxyIp and '' != con.proxyIp">
+                AND tmd.proxy_ip LIKE CONCAT('%', #{con.proxyIp}, '%')
+            </if>
+            <if test="null != con.devicePort and '' != con.devicePort">
+                AND tmd.device_port LIKE CONCAT('%', #{con.devicePort}, '%')
+            </if>
+            <if test="null != con.nodeId and '' != con.nodeId">
+                AND t.id =#{con.nodeId,jdbcType=VARCHAR}
+            </if>
+            <if test="null != con.deviceStates and con.deviceStates.size > 0">
+                AND tmd.device_status in
+                <foreach collection="con.deviceStates" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="null != con.deviceCategories and con.deviceCategories.size > 0">
+                AND tmd.brand in
+                <foreach collection="con.deviceCategories" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="null != con.androidVersions  and con.androidVersions.size > 0">
+                AND tmd.system_version in
+                <foreach collection="con.androidVersions" item="item" open="(" separator="," close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="null != con.armId and '' != con.armId">
+                AND COALESCE(tmd.arm_id, t.arm_id) =#{con.armId ,jdbcType=VARCHAR}
+            </if>
+            <if test="false == con.isShowAll and null != con.userId and '' != con.userId">
+                AND tdo.user_Id =#{con.userId ,jdbcType=VARCHAR}
+            </if>
+            <if test="null != con.imgId and '' != con.imgId">
+                AND tmd.image_id =#{con.imgId,jdbcType=VARCHAR}
+            </if>
+            <if test="null != con.screening and con.screening != ''">
+                AND (
+                COALESCE(tmd.arm_id, t.arm_id) LIKE CONCAT('%', #{con.screening}, '%')
+                OR as2.chip_code LIKE CONCAT('%', #{con.screening}, '%')
+                OR tmd.device_ip LIKE CONCAT('%', #{con.screening}, '%')
+                OR tmd.system_version LIKE CONCAT('%', #{con.screening}, '%')
+                OR tmd.brand LIKE CONCAT('%', #{con.screening}, '%')
+                OR tmd.net_operator LIKE CONCAT('%', #{con.screening}, '%')
+                OR tmd.device_mode LIKE CONCAT('%', #{con.screening}, '%')
+                Or as2.address LIKE CONCAT('%', #{con.screening}, '%')
+                OR tmd.system_version = #{con.search}
+                )
+            </if>
+            <if test="null != con.relationStatus and con.relationStatus != ''">
+                AND (
+                tmd.relation_status LIKE CONCAT('%', #{con.relationStatus}, '%')
+                )
+            </if>
+            <if test="null != con.search and con.search != ''">
+                AND (
+                tmd.device_ip LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.device_name LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.device_code LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.device_idx LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.device_aliases LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.brand LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.device_mode LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.phone_number LIKE CONCAT('%', #{con.search}, '%')
+                OR tmd.remark LIKE CONCAT('%', #{con.search}, '%')
+                )
+            </if>
+            <if test="null != con.systemVersion and con.systemVersion != ''">
+                AND tmd.system_version = #{con.systemVersion}
+            </if>
+            <if test="null != con.brand and con.brand != ''">
+                AND (tmd.brand = #{con.brand}
+                OR tmd.device_mode = #{con.brand})
+            </if>
+            <if test="null != con.deviceMode and con.deviceMode != ''">
+                AND tmd.device_mode like CONCAT('%', #{con.deviceMode}, '%')
+            </if>
+            <if test="null != con.netOperator and con.netOperator != ''">
+                AND tmd.net_operator = #{con.netOperator}
+            </if>
+            <if test="null != con.phoneNumber and con.phoneNumber != ''">
+                AND tmd.phone_number like CONCAT('%', #{con.phoneNumber}, '%')
+            </if>
+            <if test="null != con.deviceArea and con.deviceArea != ''">
+                AND as2.arm_area = #{con.deviceArea}
+            </if>
+            <if test="null != con.appAccount and con.appAccount != ''">
+                AND EXISTS (SELECT 1 FROM social_account acc WHERE acc.device_id = tmd.id AND acc.deleted=0 AND
+                acc.app_account LIKE CONCAT('%', #{con.appAccount}, '%'))
+            </if>
+            <if test="null != con.networkIp and con.networkIp != ''">
+                AND EXISTS (SELECT 1 FROM social_mobile_network_association mna LEFT JOIN
+                social_mobile_network mn ON mn.id = mna.network_id AND mn.deleted=0 WHERE mna.phone_id = tmd.id
+                AND mna.deleted=0 AND mn.ip LIKE CONCAT('%', #{con.networkIp}, '%'))
+            </if>
+            <if test="null != con.server and con.server.size() > 0">
+                AND (
+                <foreach collection="con.server" item="ip" separator=" OR ">
+                    tmd.node_ip LIKE CONCAT('%', #{ip}, '%')
+                </foreach>
+                )
+            </if>
+            <if test="null != con.startTime and con.startTime != ''">
+                AND tmd.create_time &gt;= #{con.startTime}
+                AND tmd.create_time &lt;= #{con.endTime}
+            </if>
+            <if test="null != con.chip and con.chip != ''">
+                AND as2.chip_code = #{con.chip}
+            </if>
+            <if test="null != con.mobileDeviceIp and con.mobileDeviceIp != ''">
+                AND tmd.device_ip like CONCAT('%', #{con.mobileDeviceIp}, '%')
+            </if>
+            <if test="null != con.remark and con.remark != ''">
+                AND tmd.remark like CONCAT('%', #{con.remark}, '%')
+            </if>
+            <if test="null != con.condition and con.condition != ''">
+                AND (EXISTS (SELECT 1 FROM <choose><when test="_databaseId == 'sqlite'">sys_user</when><otherwise>gy_gateway.sys_user</otherwise></choose> su2 INNER JOIN mobile_device_org tdo2 ON su2.user_id = tdo2.user_id AND su2.del_flag = '0' WHERE tdo2.device_id = tmd.id AND (su2.nick_name LIKE CONCAT('%', #{con.condition}, '%') OR su2.user_name LIKE CONCAT('%', #{con.condition}, '%')))
+                OR EXISTS (SELECT 1 FROM social_mobile_suite_org mso INNER JOIN social_mobile_suite ms ON mso.suite_id = ms.id AND ms.deleted = 0 WHERE mso.deleted = 0 AND mso.device_id = tmd.id AND ms.suite_name LIKE CONCAT('%', #{con.condition}, '%'))
+                OR as2.address LIKE CONCAT('%', #{con.condition}, '%')
+                OR tmd.device_ip LIKE CONCAT('%', #{con.condition}, '%')
+                OR as2.arm_area LIKE CONCAT('%', #{con.condition}, '%')
+                OR tmd.remark LIKE CONCAT('%', #{con.condition}, '%'))
+            </if>
+            AND tmd.deleted=0
+            )
+            <if test="null != con.lockIds and con.lockIds.size > 0">
+                )
+            </if>
+        </where>
+        <!--
+            分组带上关联表的主键（as2.id / t.id）：这三张表都是「一张设备行对应一条关联行」，
+            加进来不改变分组粒度，但能让 MySQL 在 only_full_group_by 下认定
+            tmd.* / as2.* / t.* 都函数依赖于分组列。
+            as2 的关联条件是 COALESCE(tmd.arm_id, t.arm_id) 这种表达式，
+            MySQL 的函数依赖检测只认「列 = 列」的等值条件，认不出表达式，
+            不显式带上 as2.id 就会报 as2.chip_code 不在 GROUP BY 里。
+        -->
+        GROUP BY tmd.id, as2.id, t.id
+        <choose>
+            <when test="con.sortType != null and con.sortType.toString() == 'RISK'">
+                order by
+                <if test="con.lockIds != null and con.lockIds.size > 0">
+                    CASE WHEN tmd.id IN
+                    <foreach collection="con.lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0 ELSE 1 END,
+                </if>
+                CASE tmd.risk_status
+                WHEN 'UNUSED' THEN 0
+                WHEN 'NONE' THEN 1
+                WHEN 'LOW' THEN 2
+                WHEN 'HIGH' THEN 3
+                WHEN 'DISABLE' THEN 4
+                END ASC, CAST(tmd.device_no AS UNSIGNED) ASC, t.node_code DESC
+            </when>
+            <when test="con.sortType != null and con.sortType.toString() == 'TIME'">
+                order by
+                <if test="con.lockIds != null and con.lockIds.size > 0">
+                    CASE WHEN tmd.id IN
+                    <foreach collection="con.lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0 ELSE 1 END,
+                </if>
+                tmd.create_time DESC, CAST(tmd.device_no AS UNSIGNED) ASC, t.node_code DESC
+            </when>
+            <otherwise>
+                order by
+                <if test="con.lockIds != null and con.lockIds.size > 0">
+                    CASE WHEN tmd.id IN
+                    <foreach collection="con.lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0 ELSE 1 END,
+                </if>
+                CAST(tmd.device_no AS UNSIGNED) ASC, t.node_code DESC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectMobileRunStatusByIds" resultMap="DeviceRunResultMap">
+        select tmd.id , tmd.device_status ,tmd.device_port , tmd.node_id, tmd.node_ip, tmd.device_ip, tmd.`device_code`, tmd.proxy_ip, tmd.imei
+        from mobile_device tmd left join mobile_arm_node tan2 on tan2.id = tmd.node_id
+        <where>
+            <foreach item="item" index="index" collection="ids" open="(" separator="or" close=") ">
+                tmd.id = #{item}
+            </foreach>
+            and tan2.node_address is not null
+        </where>
+    </select>
+
+
+    <select id="selectInstallRecordByDeviceIdAndAppId" resultMap="MobileAppInstallRecordResultMap">
+        select a.id as device_id, a.device_port ,b.node_address, a.device_ip, tir.app_id ,
+        tir.id as record_id ,b.node_code, tir.package_name, a.`device_status`, tir.install_result, a.proxy_ip
+        from mobile_device a
+        left join mobile_arm_node b on a.node_id = b.id
+        left join mobile_install_record tir on a.id = tir.device_id and tir.deleted <![CDATA[<>]]> 1
+        <if test="null != appId and ' ' != appId">
+            and tir.app_id = #{appId,jdbcType=BIGINT}
+        </if>
+        <if test="null != packageName and '' != packageName">
+            and tir.package_name = #{packageName,jdbcType=VARCHAR}
+        </if>
+        <where>
+            <foreach item="item" index="index" collection="ids" open="(" separator="or" close=") ">
+                a.id = #{item,jdbcType=BIGINT}
+            </foreach>
+        </where>
+    </select>
+
+    <select id="selectMobileDevicesEx" resultType="cn.callfans.mobile.api.service.device.dto.SelectMobileExDTO">
+        SELECT
+        b.`node_mac`,
+        a.`con_idx`,
+        a.`device_ip` AS con_ip,
+        b.`gateway`,
+        a.`imei`,
+        a.`imsi`,
+        a.`manufacturer` AS `brand`,
+        a.`base_band`,
+        a.`device_name`,
+        a.`device_host` AS `host`,
+        a.`model_name`,
+        a.`device_name` AS `product`,
+        a.`manufacturer`,
+        a.`tags`,
+        a.`model`,
+        a.`model` as `name`,
+        a.`serial_number`
+        FROM
+       `mobile_device` a LEFT JOIN  mobile_arm_node b  ON a.`node_id` = b.`id`
+        <where>
+            a.`deployed` = #{deployed,jdbcType=BOOLEAN}
+            <if test="null != nodeMac and '' != nodeMac">
+                and  b.`node_mac`  =  #{nodeMac,jdbcType=VARCHAR}
+            </if>
+            <if test="null != conIdx and '' != conIdx">
+                and a.`con_idx` = #{conIdx,jdbcType=VARCHAR}
+            </if>
+        </where>
+    </select>
+
+    <select id="selectMobileDevicesJob" resultType="cn.callfans.mobile.api.service.device.dto.DeviceNodeArmInfoDTO">
+        select a.id as armId, b.id as nodeId, a.chip_code as chip, a.address as arm_ip,
+        a.node_user, a.node_passwd,
+        b.node_address as node_ip,
+        c.id as device_id, c.device_ip, c.device_code, c.device_mac,
+        c.conn_ip, c.conn_port, c.device_status, c.device_no, c.device_idx, b.board_sn as node_board_sn, c.con_idx,
+        <!-- ws_port 是 varchar，历史上被写入过字面量 "null"/空串；wsPort 映射为 Integer 时 JDBC 转换会抛
+             SQLDataException("Cannot determine value type from string 'null'")，导致整条开关机链路失败。
+             读取时统一把这两种脏值归一为 NULL。 -->
+        nullif(nullif(c.ws_port, 'null'), '') as ws_port
+        from mobile_arm_server a
+        left join mobile_arm_node b on a.id = b.arm_id <!--and b.node_state  <![CDATA[<>]]> 'OFFLINE'-->
+        left join mobile_device c on c.node_id = b.id
+        <where> 1=1 and c.id is not null
+            <if test="null != deviceState and '' != deviceState">
+                and c.`device_status` = #{deviceState,jdbcType=VARCHAR}
+            </if>
+            <if test="deviceIds !=null and deviceIds != ''">
+                AND c.id in
+                <foreach collection="deviceIds" item="id" open="(" separator="," close=")" >
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="getDeviceByIp" resultType="cn.callfans.mobile.api.entities.MobileDevice">
+        SELECT m.*
+        FROM mobile_device m inner join mobile_arm_server a on m.arm_id = a.id
+        WHERE device_ip = #{deviceIp}
+          AND m.deleted = 0
+    </select>
+    <select id="selectMobileById" resultType="cn.callfans.mobile.api.service.device.dto.PageMobileDeviceDTO">
+        SELECT m.*, a.arm_area, a.arm_name as chipName
+        FROM mobile_device m inner join mobile_arm_server a on m.arm_id = a.id
+        WHERE m.id = #{deviceId}
+          AND m.deleted = 0
+    </select>
+    <select id="isBind" resultType="java.lang.String">
+        SELECT m.is_bind_account FROM mobile_device m inner join mobile_arm_server a on m.arm_id = a.id where m.deleted = 0 and m.id = #{deviceId}
+    </select>
+    <select id="listDevice" resultType="cn.callfans.mobile.api.entities.MobileDevice">
+        SELECT * FROM mobile_device m inner join mobile_arm_server a on m.arm_id = a.id where m.deleted = 0
+    </select>
+    <select id="countDeviceNum" resultType="java.lang.Long">
+        select count(*)
+        from mobile_device a
+                 inner join mobile_arm_server b on a.arm_id = b.id
+        where a.deleted = 0;
+    </select>
+    <select id="listByDeviceIds" resultType="cn.callfans.mobile.api.entities.MobileDevice">
+        select md.* from mobile_device md inner join mobile_arm_server a on md.arm_id = a.id where md.deleted = 0 and md.id in
+        <foreach item="item" index="index" collection="deviceIds" open="(" separator="," close=")">
+            #{item}
+        </foreach>
+    </select>
+    <!-- 投屏用：按设备编号查云机，服务器取设备自身的 arm_id -->
+    <select id="selectCloudDevices" resultType="cn.callfans.mobile.api.service.device.dto.CloudDeviceInfoDTO">
+        select c.id as deviceId, c.device_code as deviceCode, c.device_status as deviceStatus,
+        c.node_id as nodeId, c.con_idx as conIdx, a.chip_code as chip
+        from mobile_device c
+        inner join mobile_arm_server a on c.arm_id = a.id
+        where c.deleted = 0
+        <if test="deviceIds != null and deviceIds.size() > 0">
+            and c.id in
+            <foreach item="item" index="index" collection="deviceIds" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+        </if>
+    </select>
+</mapper>

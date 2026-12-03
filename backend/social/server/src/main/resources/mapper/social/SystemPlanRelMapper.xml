@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.SystemPlanRelMapper">
+
+    <sql id="Base_Column_List">
+        <trim suffixOverrides=",">
+            id as task_id,
+            plan_id,
+            title as task_name,
+            execution_time,
+            colour
+        </trim>
+    </sql>
+
+
+</mapper>

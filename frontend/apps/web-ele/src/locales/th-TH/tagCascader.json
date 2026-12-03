@@ -1,0 +1,7 @@
+{
+  "tagCascader": {
+    "placeholder": "กรุณาเลือกแท็ก",
+    "loadTagListFailed": "โหลดรายการแท็กล้มเหลว",
+    "noData": "ไม่พบแท็กที่ตรงกัน"
+  }
+}

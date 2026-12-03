@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.MobileSuiteMapper">
+
+    <select id="selectPage" resultType="cn.callfans.social.api.config.api.vo.suite.SuitePageVo">
+
+        select ms.id, ms.suite_name, ms.suite_desc, ms.suite_type , ms.create_time, ms.suite_idx, ms.creator_id
+        from social_mobile_suite ms
+
+        left join social_mobile_suite_org smso on smso.suite_id = ms.id
+        left join mobile_device md on md.id = smso.device_id
+        left join mobile_arm_node man on md.node_id = man.id
+
+        <where>
+            ms.deleted <![CDATA[!=]]> 1
+            <if test="null != ew.suiteId and ew.suiteId != ''">
+                and ms.id <![CDATA[=]]> #{ew.suiteId,jdbcType=VARCHAR}
+            </if>
+            <if test="null  != ew.suiteName and ew.suiteName != ''">
+                and ms.suite_name like CONCAT('%', '${ew.suiteName}', '%')
+            </if>
+            <if test="ew.params != null and ew.params.dataScope != null">
+                and ${ew.params.dataScope}
+            </if>
+            <if test="ew.nodeIp != null and ew.nodeIp != ''">
+                AND man.`node_address` LIKE CONCAT('%', '${ ew.nodeIp }', '%')
+            </if>
+        </where>
+
+        group by ms.id
+        order by ms.create_time asc , ms.id desc
+    </select>
+</mapper>

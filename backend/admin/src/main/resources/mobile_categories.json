@@ -1,0 +1,219 @@
+{
+  "mobileDeviceModels": [
+    {
+      "brand": "Sony",
+      "title": "索尼",
+      "categories": [
+        { "model": "XQ-DE72", "deice_name": "XQ-DE72" },
+        { "model": "XQ-DQ72", "deice_name": "XQ-DQ72" }
+      ]
+    },
+    {
+      "brand": "HONOR",
+      "title": "荣耀",
+      "categories": [
+        { "model": "ABR-AN00", "deice_name": "荣耀X70i" },
+        { "model": "AGI-AN00", "deice_name": "荣耀X60 GT" },
+        { "model": "AMP-AN00", "deice_name": "HONOR 300 Pro" },
+        { "model": "ANN-AN00", "deice_name": "HONOR 80" },
+        { "model": "ANP-AN00", "deice_name": "HONOR 80 Pro" },
+        { "model": "BRP-AN80", "deice_name": "荣耀X60 Pro" },
+        { "model": "BVL-AN00", "deice_name": "荣耀Magic6" },
+        { "model": "BVL-AN16", "deice_name": "荣耀Magic6 Pro" },
+        { "model": "ELI-AN00", "deice_name": "HONOR 200" },
+        { "model": "ELP-AN00", "deice_name": "HONOR 200 Pro" },
+        { "model": "LGE-AN00", "deice_name": "荣耀Magic4" },
+        { "model": "LGE-AN10", "deice_name": "荣耀Magic4 Pro" },
+        { "model": "MAA-AN00", "deice_name": "HONOR 100" },
+        { "model": "MAG-AN00", "deice_name": "HONOR 90 GT" },
+        { "model": "PGT-AN00", "deice_name": "UPGRADE-AP" },
+        { "model": "PTP-AN00", "deice_name": "荣耀Magic7" },
+        { "model": "REA-AN00", "deice_name": "HONOR 90" },
+        { "model": "VER-AN00", "deice_name": "荣耀Magic Vs2" },
+        { "model": "VER-AN10", "deice_name": "荣耀Magic V2" }
+      ]
+    },
+    {
+      "brand": "samsung",
+      "title": "三星",
+      "categories": [
+        { "model": "SM-A325N", "deice_name": "V2408A" },
+        { "model": "SM-A5560", "deice_name": "A55" },
+        { "model": "SM-S9080", "deice_name": "S22 Ultra" },
+        { "model": "SM-S9180", "deice_name": "S23 Ultra" },
+        { "model": "SM-S9280", "deice_name": "S24 Ultra" },
+        { "model": "SM-G9910", "deice_name": "S21" },
+        { "model": "SM-G998U1", "deice_name": "Galaxy S21 Ultra 5G" },
+        { "model": "SM-F9260", "deice_name": "Galaxy Z Fold3 5G" },
+        { "model": "SM-F9460", "deice_name": "Z Fold5" },
+        { "model": "SM-S9080", "deice_name": "Galaxy S22 Ultra" },
+        { "model": "SM-S9160", "deice_name": "Galaxy S23+" },
+        { "model": "SM-S9180", "deice_name": "S23 Ultra" },
+        { "model": "SM-S9380", "deice_name": "S25 Ultra" },
+        { "model": "SM-S9010", "deice_name": "Galaxy S22" },
+        { "model": "SM-G996U1", "deice_name": "S21+" }
+      ]
+    },
+    {
+      "brand": "realme",
+      "title": "真我",
+      "categories": [
+        { "model": "RMX3843", "deice_name": "realme 12 Pro 5G" },
+        { "model": "RMX3850", "deice_name": "realme GT Neo6 SE" },
+        { "model": "RMX3996", "deice_name": "realme V60s" },
+        { "model": "RMX5050", "deice_name": "realme 14 Pro+" },
+        { "model": "RMX5060", "deice_name": "realme Neo7" },
+        { "model": "RMX5112", "deice_name": "realme 15T" },
+        { "model": "RMX6688", "deice_name": "realme GT 7" }
+      ]
+    },
+    {
+      "brand": "Xiaomi",
+      "title": "小米",
+      "categories": [
+        { "model": "24129PN74C", "deice_name": "Xiaomi 15" },
+        { "model": "2304FPN6DC", "deice_name": "Xiaomi 13 Ultra" },
+        { "model": "24031PN0DC", "deice_name": "Xiaomi 14 Ultra" },
+        { "model": "2505APX7BC", "deice_name": "Xiaomi MIX Flip 2" },
+        { "model": "24072PX77C", "deice_name": "Xiaomi MIX Fold 4" },
+        { "model": "23127PN0CC", "deice_name": "Xiaomi 14" },
+        { "model": "2304FPN6DC", "deice_name": "Xiaomi 13 Ultra" },
+        { "model": "24031PN0DC", "deice_name": "Xiaomi 14 Ultra" },
+        { "model": "2201123C", "deice_name": "Xiaomi 12" },
+        { "model": "2211133C", "deice_name": "Xiaomi 13" },
+        { "model": "2410DPN6CC", "deice_name": "Xiaomi 15 Pro" },
+        { "model": "23127PN0CC", "deice_name": "Xiaomi 14" },
+        { "model": "2206123SC", "deice_name": "Xiaomi 12S" },
+        { "model": "22061218C", "deice_name": "Xiaomi MIX Fold 2" }
+      ]
+    },
+    {
+      "brand": "OPPO",
+      "title": "OPPO",
+      "categories": [
+        { "model": "PKH110", "deice_name": "OPPO Find N5" },
+        { "model": "CPH2603", "deice_name": "OPPO Reno11 F 5G" },
+        { "model": "PFEM10", "deice_name": "OPPO Find X5 Pro" },
+        { "model": "PFFM10", "deice_name": "OPPO Find X5" },
+        { "model": "PFFM20", "deice_name": "OPPO Find X5 Pro Dimensity" },
+        { "model": "PGFM10", "deice_name": "OPPO Find X6" },
+        { "model": "PHM110", "deice_name": "OPPO Reno9 5G" },
+        { "model": "PHV110", "deice_name": "OPPO Reno10 Pro 5G" },
+        { "model": "PHW110", "deice_name": "OPPO Reno10 5G" },
+        { "model": "PHY110", "deice_name": "OPPO Find X7 Ultra" },
+        { "model": "PJV110", "deice_name": "OPPO Reno12" },
+        { "model": "PJW110", "deice_name": "OPPO Reno12 Pro" },
+        { "model": "PJY110", "deice_name": "OPPO A3 Pro 5G" },
+        { "model": "PKB110", "deice_name": "OPPO Find X8" },
+        { "model": "PKJ110", "deice_name": "OPPO Find X8 Ultra" },
+        { "model": "PKK110", "deice_name": "OPPO Reno13 Pro" },
+        { "model": "PKL110", "deice_name": "OPPO A3i 5G" },
+        { "model": "PKM110", "deice_name": "OPPO Reno13" },
+        { "model": "PKP110", "deice_name": "OPPO A5 Pro 5G" },
+        { "model": "PKQ110", "deice_name": "OPPO A5 5G" },
+        { "model": "PKT110", "deice_name": "OPPO Find X8s" },
+        { "model": "PKW120", "deice_name": "OPPO A6i 5G" },
+        { "model": "PKZ110", "deice_name": "OPPO Reno14 Pro" },
+        { "model": "PLA110", "deice_name": "OPPO Reno14" },
+        { "model": "PLD110", "deice_name": "OPPO K12s 5G" },
+        { "model": "PLE110", "deice_name": "OPPO K13 Turbo Pro 5G" },
+        { "model": "PLM110", "deice_name": "OPPO K13 Turbo 5G" },
+        { "model": "PLN110", "deice_name": "OPPO A6 Pro 5G" },
+        { "model": "PLT120", "deice_name": "OPPO A6k 5G" },
+        { "model": "PLT130", "deice_name": "OPPO A6v 5G" }
+      ]
+    },
+    {
+      "brand": "OnePlus",
+      "title": "一加",
+      "categories": [
+        { "model": "PJE110", "deice_name": "OnePlus Ace 3" },
+        { "model": "NE2210", "deice_name": "OnePlus 10 Pro" },
+        { "model": "PHP110", "deice_name": "OnePlus Ace 2V" },
+        { "model": "PJD110", "deice_name": "OnePlus 12" },
+        { "model": "PJE110", "deice_name": "OnePlus Ace 3" },
+        { "model": "PJF110", "deice_name": "OnePlus Ace 3V" },
+        { "model": "PKG110", "deice_name": "OnePlus Ace 5" },
+        { "model": "PKR110", "deice_name": "OnePlus Ace 5 Pro" },
+        { "model": "PKX110", "deice_name": "OnePlus 13T" },
+        { "model": "PLC110", "deice_name": "OnePlus Ace 5 Ultra" }
+      ]
+    },
+    {
+      "brand": "google",
+      "title": "谷歌",
+      "categories": [
+        { "model": "Pixel 6", "deice_name": "Pixel 6" },
+        { "model": "Pixel 8a", "deice_name": "Pixel 8a" },
+        { "model": "Pixel 9 Pro", "deice_name": "Pixel 9 Pro" },
+        { "model": "Pixel 8 Pro", "deice_name": "Pixel 8 Pro" },
+        { "model": "Pixel 9 Pro XL", "deice_name": "Pixel 9 Pro XL" },
+        { "model": "Pixel 6", "deice_name": "Pixel 6" },
+        { "model": "Pixel 6 Pro", "deice_name": "Pixel 6 Pro" },
+        { "model": "Pixel 9a", "deice_name": "Pixel 9a" },
+        { "model": "Pixel 9", "deice_name": "Pixel 9" }
+      ]
+    },
+    {
+      "brand": "vivo",
+      "title": "vivo",
+      "categories": [
+        { "model": "V2183A", "deice_name": "V2183A" },
+        { "model": "V2227A", "deice_name": "V2227A" },
+        { "model": "V2231A", "deice_name": "V2231A" },
+        { "model": "V2245A", "deice_name": "V2245A" },
+        { "model": "V2254A", "deice_name": "V2254A" },
+        { "model": "V2254A", "deice_name": "V2254A" },
+        { "model": "V2283A", "deice_name": "V2283A" },
+        { "model": "V2284A", "deice_name": "V2284A" },
+        { "model": "V2359A", "deice_name": "V2359A" },
+        { "model": "V2323A", "deice_name": "V2323A" },
+        { "model": "V2324HA", "deice_name": "V2324HA" },
+        { "model": "V2324A", "deice_name": "V2324A" },
+        { "model": "V2338A", "deice_name": "V2338A" },
+        { "model": "V2339FA", "deice_name": "V2339FA" },
+        { "model": "V2339A", "deice_name": "V2339A" },
+        { "model": "V2361A", "deice_name": "V2361A" },
+        { "model": "V2362A", "deice_name": "V2362A" },
+        { "model": "V2364A", "deice_name": "V2364A" },
+        { "model": "V2366GA", "deice_name": "V2366GA" },
+        { "model": "V2403A", "deice_name": "V2403A" },
+        { "model": "V2408A", "deice_name": "V2408A" },
+        { "model": "V2408A", "deice_name": "V2408A" },
+        { "model": "V2410A", "deice_name": "V2410A" },
+        { "model": "V2458A", "deice_name": "V2458A" },
+        { "model": "V2419A", "deice_name": "V2419A" },
+        { "model": "V2425A", "deice_name": "V2425A" },
+        { "model": "V2429A", "deice_name": "V2429A" },
+        { "model": "V2429A", "deice_name": "V2429A" },
+        { "model": "V2430A", "deice_name": "V2430A" },
+        { "model": "V2435A", "deice_name": "V2435A" },
+        { "model": "V2452A", "deice_name": "V2452A" },
+        { "model": "V2464A", "deice_name": "V2464A" },
+        { "model": "V2465A", "deice_name": "V2465A" },
+        { "model": "V2334", "deice_name": "V2334" }
+      ]
+    },
+    {
+      "brand": "Redmi",
+      "title": "红米",
+      "categories": [
+        { "model": "24094RAD4C", "deice_name": "Redmi Note 14 5G" },
+        { "model": "23078RKD5C", "deice_name": "Redmi K60 Ultra" },
+        { "model": "22081212C", "deice_name": "Redmi K50 Ultra" },
+        { "model": "2311DRK48C", "deice_name": "Redmi K70E" },
+        { "model": "2510ERA8BC", "deice_name": "REDMI Note 15 Pro+" },
+        { "model": "2312DRA50C", "deice_name": "Redmi Note 13 Pro" },
+        { "model": "25098RA98C", "deice_name": "REDMI Note 15" },
+        { "model": "25080RABDC", "deice_name": "REDMI Note 15 Pro" },
+        { "model": "23049RAD8C", "deice_name": "Redmi Note 12 Turbo" },
+        { "model": "24122RKC7C", "deice_name": "REDMI K80 Pro" },
+        { "model": "23013RK75C", "deice_name": "Redmi K60" },
+        { "model": "24069RA21C", "deice_name": "Redmi Turbo 3" },
+        { "model": "24129RT7CC", "deice_name": "REDMI Turbo 4" },
+        { "model": "23113RKC6C", "deice_name": "Redmi K70" },
+        { "model": "24117RK2CC", "deice_name": "REDMI K80" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "importLog": {
+    "importLogTitle": "Nhật ký nhập",
+    "userName": "Người tạo",
+    "result": "Kết quả",
+    "confirmExport": "Tải xuống bản ghi nhập này?",
+    "failedReason": "Lý do thất bại"
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "highPerformance": {
+    "title": "High-Performance Settings",
+    "currentMode": "Current mode",
+    "modeStandard": "Standard mode",
+    "modeHigh": "High-performance mode",
+    "standard": "Standard",
+    "mode": "Mode",
+    "pendingRestart": "Changes are waiting for a restart. Click \"Apply and restart\" below to take effect.",
+    "insecure": "The config file permissions are too open and it is ignored (running in standard mode). Restrict ~/CallFans/config/runtime.json to owner only (chmod 600), or save again.",
+    "corrupt": "The config file is unreadable or invalid and is ignored (running in standard mode). Save again to repair it.",
+    "noShell": "Not running inside the desktop app: after you save and apply, restart CallFans Lite manually for changes to take effect.",
+    "pendingImpl": "Coming later (needs migration wizard)",
+    "switchBtn": "Switch over",
+    "test": "Test connection",
+    "save": "Save",
+    "saveInfoOnly": "Save connection info",
+    "saved": "Saved",
+    "cancel": "Cancel",
+    "unsaved": "Cache or scheduler has unsaved changes. Save them first.",
+    "manualRestart": "The change is registered. This is not the desktop app, so quit and reopen CallFans Lite manually for it to take effect.",
+    "rolledBack": "The new configuration failed to start and was automatically rolled back to the last working one.",
+    "portChanged": "The previous port was in use during restart, so a new port was used. You may need to sign in again.",
+    "cache": {
+      "title": "Cache",
+      "internal": "Standard (built-in)",
+      "external": "External Redis",
+      "desc": "Standard mode uses the built-in Redis-compatible process; high-performance mode uses your own external Redis. Existing cache data is not migrated.",
+      "host": "Host",
+      "port": "Port",
+      "database": "Database index",
+      "password": "Password",
+      "ssl": "Enable SSL/TLS",
+      "embeddedRunning": "The built-in Redis-compatible process is running"
+    },
+    "job": {
+      "title": "Scheduler",
+      "internal": "Standard (local scheduler)",
+      "desc": "Standard mode schedules tasks locally; high-performance mode connects to an XXL-JOB admin. Dynamic tasks are stored in different places, so they must be recreated after switching.",
+      "adminAddresses": "Admin address",
+      "adminUser": "Admin username",
+      "adminPassword": "Admin password",
+      "executorIp": "Executor IP",
+      "executorIpHint": "Leave empty to auto-detect",
+      "executorPort": "Executor port",
+      "dynamicWarning": "{n} local dynamic task(s) will not be carried over to the XXL-JOB admin; recreate them after switching.",
+      "confirmCheck": "I understand these tasks must be recreated after switching",
+      "confirmFirst": "Please tick the confirmation: local dynamic tasks will not be carried over"
+    },
+    "storage": {
+      "title": "File storage",
+      "internal": "Standard (local disk)",
+      "external": "External MinIO",
+      "desc": "For now you can only fill in, test and save connection info; switching needs the migration wizard (coming later).",
+      "endpoint": "Endpoint",
+      "bucketPrefix": "Bucket prefix"
+    },
+    "db": {
+      "title": "Database",
+      "internal": "Standard (local SQLite)",
+      "external": "External MySQL",
+      "desc": "For now you can only fill in, test and save connection info; switching needs the migration wizard (coming later). The test is read-only and checks whether the three databases exist and are empty.",
+      "host": "Host",
+      "port": "Port",
+      "username": "Username",
+      "password": "Password"
+    },
+    "secret": {
+      "set": "Set",
+      "change": "Change",
+      "clear": "Clear",
+      "keep": "Keep",
+      "willClear": "Enter a new value; saving empty clears it"
+    },
+    "apply": {
+      "btn": "Apply and restart",
+      "title": "Apply and restart",
+      "confirmBtn": "Apply and restart",
+      "confirmIntro": "The saved cache / scheduler settings will be applied and the built-in backend restarted:",
+      "interrupt": "The service is briefly interrupted and in-flight requests fail",
+      "noMigrate": "Cache data is not migrated (the external Redis starts empty)",
+      "relogin": "You may need to sign in again",
+      "manual": "Not the desktop app: restart manually after applying"
+    },
+    "rollback": {
+      "btn": "Restore standard mode",
+      "title": "Restore standard mode",
+      "confirmBtn": "Restore and restart",
+      "confirm": "Cache and scheduler will switch back to standard (built-in) and the backend restarts. Connection info is kept. Continue?"
+    },
+    "restarting": {
+      "stopping": "Restarting the backend…",
+      "waiting": "Waiting for the service to be ready…",
+      "elapsed": "Waited {n} s",
+      "done": "Restarted; the new configuration is active",
+      "timeout": "Timed out waiting for the backend. The desktop app rolls the configuration back automatically if startup fails; refresh the page in a moment.",
+      "failed": "The restart request failed"
+    },
+    "errors": {
+      "hostRequired": "Host is required",
+      "hostFormat": "Hostname or IP only, without scheme, port, path or credentials",
+      "portRange": "Port must be between 1 and 65535",
+      "dbIndex": "Database index must be 0–255",
+      "addressRequired": "Admin address is required",
+      "urlFormat": "Address must start with http:// or https:// and contain no credentials (comma-separate up to 5)",
+      "groupId": "groupId must be a positive integer",
+      "appname": "Letters, digits, dot, underscore and hyphen only (max 64)",
+      "bucket": "Lowercase letters, digits, dot and hyphen only",
+      "dbName": "Database names: letters, digits, underscore and hyphen only (max 64)",
+      "illegalChar": "Contains illegal characters such as line breaks"
+    }
+  }
+}

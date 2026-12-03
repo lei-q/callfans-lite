@@ -1,0 +1,1135 @@
+.scrcpy-container {
+  position: relative;
+}
+
+@property --marquee-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/*
+ * 占用描边跑马灯的角度：必须是注册过的 @property 才能被 animation 平滑插值，
+ * 否则自定义属性只会从 0deg 直接跳到 360deg（表现为「不动」或「闪一下」）。
+ */
+@property --occupy-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.zIndex {
+  z-index: 300;
+}
+
+/*
+ * 占位面板 = 机身盒子本身：额头(32) + 画面(display) + .relative 的 4px 上下留白(8)，
+ * 并从 hover 操作条留出的 30px 处开始，正好覆盖小屏卡片里 .gy-drag-modal 的渲染区域。
+ * 外沿那 4px 在设备上是深色金属倒角，这里同样用 spread 占位，但直接刷成蓝色，
+ * 视觉上就是一整块蓝色机身，不再露出黑边。
+ * 不能再按容器整体高度（额外含 hover 操作条 62px 与底部 32px 空隙）铺满，
+ * 否则会比相邻设备高出一截。
+ */
+.screen_casting {
+  --scrcpy-corner: var(--el-border-radius-base);
+  /* 把机身 4px 金属倒角直接填成蓝色（外沿尺寸不变，仅换颜色） */
+  --scrcpy-frame-ring: 0 0 0 4px #7da4e0;
+  align-items: center;
+  background-color: #7da4e0;
+  border-radius: var(--scrcpy-corner);
+  box-shadow: var(--scrcpy-frame-ring);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  left: 0;
+  position: absolute;
+  z-index: 1;
+
+  .text {
+    color: #fff;
+    font-size: 12px;
+  }
+}
+
+/**
+ * 手机外壳：一体式钛金属边框，机身本身没有黑框。
+ * 整机只有「一块材质」：额头 / 机身主体（含投屏画面四周的机身中框）/ 下巴控制条
+ * 全部引用同一个外壳变量（--scrcpy-shell-bg，默认透明 → 露出机身金属 --scrcpy-frame-bg），
+ * 所以额头不带自己的渐变玻璃面板、画面四周也不压黑边，从额头到下巴不会出现分段色差。
+ * 因此 --scrcpy-frame-bg 必须是「纯色」：若用渐变，额头与下巴会落在渐变的不同色阶上而出现色差；
+ * 金属质感交给 --scrcpy-frame-ring 那 4 层描边（倒角明暗）。
+ * 「可见轮廓」从外到内 = 4px 金属倒角（--scrcpy-frame-ring 描边阴影，画在 border box 之外）→ 内容；
+ * 所以机身的可见外沿 = border box 再往外 4px。
+ * 圆角：外框 = 内层（额头 / 下巴 / 屏幕开孔）= --scrcpy-corner。
+ * overflow 用 clip + clip-margin：机身内容照旧裁剪，但允许「侧面实体按键」探出机身。
+ *
+ * 浅色主题 = 黑色石墨钛金属，深色主题 = 白色玻璃
+ * （见文件末尾 html.dark 覆盖，对齐 AndroidPhone 的 frame 两种模式）。
+ */
+.gy-drag-modal {
+  /*
+   * —— 机身金属 ——
+   * 必须是纯色：额头 / 机身主体 / 下巴都是透明露出这一层，
+   * 一旦用渐变，额头落在渐变顶部、下巴落在渐变底部，同一块机身会出现上下色差
+   * （额头偏亮、下巴偏黑），看起来就是「额头和下巴不是一个颜色」。
+   * 金属质感改由 --scrcpy-frame-ring 那 4 层描边（倒角明暗）承担。
+   */
+  --scrcpy-frame-bg: #2b2824;
+  /*
+   * 金属机身 4 级描边 + 投影：最外沿不是亮色描边，避免机身外圈出现「白色边框」观感。
+   * box-shadow 先声明的画在上层，故 1px 一级在最外（相对最亮），4px 一级贴住机身内容。
+   */
+  --scrcpy-frame-ring:
+    0 0 0 1px #524d44, 0 0 0 2px #33302b, 0 0 0 3px #1a1815, 0 0 0 4px #0f0d0b;
+  --scrcpy-frame-drop:
+    0 2px 6px rgb(0 0 0 / 45%), 0 18px 36px -18px rgb(0 0 0 / 55%);
+  /*
+   * —— 外壳外露面（额头 / 机身主体 / 下巴控制条）统一材质 ——
+   * 透明 = 直接露出机身金属（--scrcpy-frame-bg），与 .device-control-bar 完全一致：
+   * 额头不再自带渐变玻璃面板，投屏画面四周那 2px + 4px 留白也不再压黑边，全是同一块机身。
+   */
+  --scrcpy-shell-bg: transparent;
+  --scrcpy-shell-shadow: none;
+  /*
+   * —— 侧面实体按键的金属色 ——
+   * 按键只有 3px 宽，必须与机身底色（--scrcpy-frame-bg）拉开明度差才看得出来：
+   * 本机机身是深色金属 → 按键取偏亮的金属；深色主题机身翻成白玻璃后要在 html.dark 里整体压暗。
+   */
+  --scrcpy-key-shade: #6f675a;
+  --scrcpy-key-light: #c7bfb0;
+  --scrcpy-key-highlight: #e2dbcd;
+  /* —— 状态点：在线 / 离线（可按主题整套替换） —— */
+  --scrcpy-dot-online: #3b82f6;
+  --scrcpy-dot-offline: #6b7280;
+  /* 风险点的兜底色（正常由接口 riskColor 通过 --dot-color 下发） */
+  --scrcpy-dot-risk: #f59e0b;
+  /* —— 文字/图标层级 —— */
+  --scrcpy-ink-strong: #f4f4f5;
+  --scrcpy-ink: #a1a1aa;
+  --scrcpy-ink-bar: #d4d4d8;
+  --scrcpy-divider: rgb(255 255 255 / 16%);
+  --scrcpy-hover-bg: rgb(255 255 255 / 10%);
+  --scrcpy-dash: rgb(255 255 255 / 50%);
+
+  /*
+   * 机身圆角：外框圆角 = 额头/下巴/屏幕开孔内圈圆角（机身无黑框，内圈不再内缩）。
+   * 直接跟随系统圆角 token（--el-border-radius-base ← --radius，本项目默认 8px），
+   * 主题统一改圆角时整机同步；描边阴影/侧键圆角都由它派生（见 --scrcpy-silhouette-radius）。
+   */
+  --scrcpy-corner: var(--el-border-radius-base);
+  /*
+   * 机身「可见外沿」：相对 padding box 的距离 + 该外沿的圆角。
+   * 默认 = 4px 金属倒角（--scrcpy-frame-ring 描边阴影，画在 border box 之外），
+   * 圆角 = 机身圆角 + 4px（描边阴影最外圈）。侧键位置、跑马灯光带、裁剪余量全部由这两个变量推导，
+   * 所以内嵌场景（DeviceDetailPanel 去掉描边后）只要覆写这两个变量，几何就自动贴回机身边缘。
+   */
+  --scrcpy-silhouette: 4px;
+  --scrcpy-silhouette-radius: calc(var(--scrcpy-corner) + 4px);
+  /*
+   * 裁剪余量（padding box 往外放宽多少）：必须写成「纯长度变量」，不能在这里用 calc() 现算。
+   * 实测 overflow-clip-margin 不接受 calc()（连 calc(4px + 4px) 都会失效 → 计算值回落成 0px），
+   * 一旦回落成 0px，探出机身的侧键会被整块裁掉（表现为电源键/音量键不显示）。
+   * = 可见外沿 4px + 3px 按键 + 1px 余量 = 8px；
+   * 忙碌跑马灯现在改用 box-shadow 实现（box-shadow 不受 overflow clip 影响），不占这里。
+   */
+  --scrcpy-clip-margin: 8px;
+  /*
+   * 忙碌跑马灯：旋转轨道半径（光晕离机身边缘多远）、模糊、收缩与颜色。
+   * 光晕大致宽度 ≈ radius + blur / 2 + spread（当前 ≈ 6 + 9 - 4 = 11px，机身外侧实测约 13px）；
+   * 想再大/再小调这三个值即可。
+   * 注意机身可见外沿本身就有 4px 金属倒角：radius 再往下压，光晕基本都落在倒角上、
+   * 机身外侧几乎看不到；想「再收敛一点但还看得见」优先减 --scrcpy-marquee-blur。
+   *
+   * 配色一律跟随主题主色 `--el-color-primary`（Element Plus 会随主题换色），
+   * 不再写死蓝色；`#3b82f6` 只是拿不到主题变量时的兜底。
+   */
+  --scrcpy-marquee-radius: 4px;
+  --scrcpy-marquee-blur: 18px;
+  --scrcpy-marquee-spread: -4px;
+  --scrcpy-marquee-color: color-mix(
+    in srgb,
+    var(--el-color-primary, #3b82f6) 85%,
+    transparent
+  );
+  /* 静态外发光：主色的两档透明版本 */
+  --scrcpy-marquee-glow-near: color-mix(
+    in srgb,
+    var(--el-color-primary, #3b82f6) 50%,
+    transparent
+  );
+  --scrcpy-marquee-glow-far: color-mix(
+    in srgb,
+    var(--el-color-primary, #3b82f6) 28%,
+    transparent
+  );
+  /* 中框内圈 = 额头/下巴/屏幕区域的圆角：机身无黑框 → 与机身圆角一致 */
+  --scrcpy-inner-radius: var(--scrcpy-corner);
+
+  position: relative;
+  box-sizing: border-box;
+  overflow: clip;
+  /*
+   * 机身内容照旧裁剪，但 padding box 往外放宽一点，让「侧面实体按键」能探出机身：
+   * 可见外沿（--scrcpy-silhouette）+ 3px 按键，再留 1px 余量（取值见 --scrcpy-clip-margin）。
+   * 注意金属倒角是画在 border box 之外的，按键必须越过它才算「装在机身外侧」。
+   */
+  overflow-clip-margin: var(--scrcpy-clip-margin);
+  border-radius: var(--scrcpy-corner);
+  /* 机身底色：额头/下巴都压在这层之上，三者观感一致 */
+  background: var(--scrcpy-frame-bg);
+  box-shadow: var(--scrcpy-frame-ring), var(--scrcpy-frame-drop);
+
+  /*
+   * 设备忙碌：蓝色跑马灯 + 外发光（对齐 AndroidPhone 的 taskActive），**全部用 box-shadow**，没有边框/渐变光带。
+   * - 静态外发光：机身描边/投影照旧，再叠两层蓝色 box-shadow；
+   * - 旋转跑马灯：最下面再叠一条 box-shadow，偏移量用 sin/cos 推到某个方向的圆周上 ——
+   *   机身自身是不透明的，会把其余方向的影子挡住，于是**只有那个方向露出一条光晕**，
+   *   角度连续变化时就成了「一束光绕着机身转」。
+   *
+   * **必须挂在机身元素自己的 box-shadow 上，不能挂到 ::after 上**：
+   * 机身有 overflow: clip，::after 的阴影属于机身内容，会被这层裁剪掉（实测只能外扩 8px = clip-margin，
+   * 调大 blur/radius 都无效）；而元素自身的 box-shadow 不参与自身 overflow 的裁剪。
+   * --marquee-angle 由 work-marquee（0→360deg）驱动，写在机身元素上供自己的 box-shadow 引用。
+   */
+  &.work-state {
+    animation: work-marquee 2s linear infinite;
+    box-shadow:
+      var(--scrcpy-frame-ring),
+      var(--scrcpy-frame-drop),
+      0 0 8px 1px var(--scrcpy-marquee-glow-near),
+      0 0 18px 2px var(--scrcpy-marquee-glow-far);
+  }
+
+  /*
+   * 幽灵账户旁观提示：设备已被正常账户占用（本连接画面照常播放、操作照常可用），
+   * 只用一圈橙色描边跑马灯告知「有人在使用」。
+   * 与 .work-state 的区别：.work-state 是任务忙碌的强调动画（旋转光束，较张扬），
+   * 这里是常驻状态提示，取「淡描边 + 绕圈扫光」的低强度表达，长时间盯着也不刺眼。
+   * 必须写在 .work-state 之后：两者选择器优先级相同且都声明 box-shadow，后声明者生效。
+   *
+   * 想再调整就改这几个量：--scrcpy-occupy-base（橙色，改这一处即整机同步）、
+   * --scrcpy-occupy-ring（环宽）、动画的 3.4s（绕一圈的快慢）、
+   * conic-gradient 里的 45deg/120deg（亮带长度与拖尾）。
+   */
+  &.occupy-state {
+    /*
+     * 橙色（不跟随 --el-color-warning：它是偏黄的 #e6a23c，这里要的是正橙）。
+     * 两档：常亮淡底 / 扫光亮条。
+     */
+    --scrcpy-occupy-base: #ff7a00;
+    --scrcpy-occupy-dim: color-mix(
+      in srgb,
+      var(--scrcpy-occupy-base) 28%,
+      transparent
+    );
+    --scrcpy-occupy-hi: color-mix(
+      in srgb,
+      var(--scrcpy-occupy-base) 90%,
+      transparent
+    );
+    /*
+     * 描边环宽度。深色主题会把这个值覆写成 3px 补偿视觉差，
+     * 详见文件末尾 html.dark 里的说明。
+     */
+    --scrcpy-occupy-ring: 2px;
+
+    /* 静态柔光：不再叠加 work-marquee 的旋转光束，避免两条动画互相干扰、过于扎眼 */
+    box-shadow:
+      var(--scrcpy-frame-ring),
+      var(--scrcpy-frame-drop),
+      0 0 6px 0 var(--scrcpy-occupy-dim);
+
+    /*
+     * 橙色描边跑马灯（真正保证可见的主体）。
+     * 如果哪天想改回按主题变色，把 --scrcpy-occupy-base 换成主题变量即可。
+     * box-shadow 是画在机身「外面」的光晕，会被祖先容器裁掉 —— 大屏 modal
+     * teleport 进 .scrcpy_list，而它是 overflow-y:auto（x 方向连带裁剪），外面那圈看不见；
+     * 所以这里再叠一条画在机身「内部」的环：位于机身盒子之内，不受自身
+     * overflow: clip 影响，也不受任何祖先裁剪。
+     * 构成 = 一圈淡橙常亮底 + 一束更亮的橙光贴着边框绕圈跑。
+     * mask 两层相减只留一圈 padding 环，中间画面完全透出，不影响观看。
+     */
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 9;
+      box-sizing: border-box;
+      padding: var(--scrcpy-occupy-ring);
+      border-radius: var(--scrcpy-corner);
+      pointer-events: none;
+      /*
+       * 上层：绕中心旋转的一束橙光（conic-gradient），360° 循环天然首尾相接；
+       * 下层：一圈静态淡橙底，保证「停下也能看出是占用态」。
+       * 注意 --occupy-angle 必须是 @property 注册过的角度，否则不会插值。
+       */
+      background-image:
+        conic-gradient(
+          from var(--occupy-angle),
+          transparent 0deg,
+          var(--scrcpy-occupy-hi) 45deg,
+          transparent 120deg,
+          transparent 360deg
+        ),
+        linear-gradient(
+          90deg,
+          var(--scrcpy-occupy-dim),
+          var(--scrcpy-occupy-dim)
+        );
+      background-repeat: no-repeat;
+      background-size: 100% 100%;
+      animation: occupy-marquee 3s linear infinite;
+      /* 只重绘背景层，不触发重排 */
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask-composite: exclude;
+    }
+  }
+
+  /* 系统开启「减少动态效果」时只保留静态淡橙描边 */
+  @media (prefers-reduced-motion: reduce) {
+    &.occupy-state::after {
+      animation: none;
+    }
+  }
+}
+
+/*
+ * 支持 CSS 三角函数时再叠那条会转的阴影（放在 @supports 里，老内核至少保留静态发光）。
+ * 方向：offset-x = R·sin θ、offset-y = −R·cos θ → 0° 上 → 90° 右 → 180° 下 → 270° 左，**顺时针**。
+ */
+@supports (width: calc(1px * cos(0deg))) {
+  .gy-drag-modal.work-state {
+    box-shadow:
+      var(--scrcpy-frame-ring),
+      var(--scrcpy-frame-drop),
+      0 0 8px 1px var(--scrcpy-marquee-glow-near),
+      0 0 18px 2px var(--scrcpy-marquee-glow-far),
+      calc(sin(var(--marquee-angle)) * var(--scrcpy-marquee-radius))
+        calc(-1 * cos(var(--marquee-angle)) * var(--scrcpy-marquee-radius))
+        var(--scrcpy-marquee-blur) var(--scrcpy-marquee-spread)
+        var(--scrcpy-marquee-color);
+  }
+}
+
+/*
+ * 深色主题：整机换成「白色玻璃」材质（对齐 AndroidPhone frame="glass-white"）。
+ * 深底页面里黑色机身会糊进背景，故机身/额头/下巴/文字整体翻白。
+ */
+html.dark .gy-drag-modal,
+body.dark .gy-drag-modal,
+.dark .gy-drag-modal {
+  /* 同上：深色主题也用纯色，保证额头 / 机身主体 / 下巴色值完全一致 */
+  --scrcpy-frame-bg: #eef0f3;
+  --scrcpy-frame-ring:
+    0 0 0 1px #fff, 0 0 0 2px #eef0f3, 0 0 0 3px #dfe3e8, 0 0 0 4px #cdd2d9;
+  --scrcpy-frame-drop:
+    0 2px 6px rgb(0 0 0 / 22%), 0 18px 36px -18px rgb(0 0 0 / 40%);
+  /*
+   * 机身翻成白玻璃后，侧键必须整体压暗才看得出来（浅色主题是「深机身 + 亮按键」，
+   * 这里反过来是「亮机身 + 深按键」）。
+   */
+  --scrcpy-key-shade: #4f4a41;
+  --scrcpy-key-light: #8f8778;
+  --scrcpy-key-highlight: #ad9f8b;
+  /* 状态点在浅色机身上要更深才压得住 */
+  --scrcpy-dot-online: #2563eb;
+  --scrcpy-dot-offline: #9ca3af;
+  --scrcpy-dot-risk: #f59e0b;
+  --scrcpy-ink-strong: #262626;
+  --scrcpy-ink: #737373;
+  --scrcpy-ink-bar: #525252;
+  --scrcpy-divider: #d4d4d4;
+  --scrcpy-hover-bg: rgb(0 0 0 / 6%);
+  --scrcpy-dash: rgb(0 0 0 / 35%);
+  /*
+   * 占用跑马灯的描边环：物理宽度两个主题都是 2px，但这里必须加宽补偿。
+   * 深色主题机身是白玻璃，橙环外侧紧挨的是 --scrcpy-frame-ring 那 1px 纯白描边，
+   * 高亮度背景会把旁边的橙色「压细」（同时对比 + 光渗错觉），观感明显比
+   * 浅色主题（深机身，外侧是中灰 #524d44，与橙色边界发糊显得更宽）要窄。
+   * 若实际观感相反，把这里和默认值那一处对调即可。
+   */
+  --scrcpy-occupy-ring: 3px;
+}
+
+@keyframes work-marquee {
+  to {
+    --marquee-angle: 360deg;
+  }
+}
+
+/*
+ * 占用描边跑马灯：驱动 conic-gradient 的起始角转满一圈。
+ * 角度是循环的 → 转到 360deg 时画面与 0deg 完全一致，肉眼看不到接缝；
+ * 这也避免了「亮带走到尽头突然从另一头重新出现」的跳变。
+ */
+@keyframes occupy-marquee {
+  from {
+    --occupy-angle: 0deg;
+  }
+  to {
+    --occupy-angle: 360deg;
+  }
+}
+
+/**
+ * 机身侧面实体按键（对齐 AndroidPhone 的电源键 / 音量键 / 左侧一键）。
+ * 内沿贴着机身「可见外沿」（--scrcpy-silhouette = 4px 金属倒角）再整体往外 3px，
+ * 靠 overflow-clip-margin 允许探出机身；按键整体落在倒角之外，才不会被看成「嵌在机身里」。
+ */
+.side-key {
+  position: absolute;
+  z-index: 6;
+  width: 3px;
+  pointer-events: none;
+}
+
+/* 右侧电源键 */
+.side-key--power {
+  top: 21%;
+  right: calc(-3px - var(--scrcpy-silhouette));
+  height: 9%;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(
+    90deg,
+    var(--scrcpy-key-shade) 0%,
+    var(--scrcpy-key-light) 100%
+  );
+  box-shadow:
+    1px 0 2px rgb(0 0 0 / 50%),
+    inset 0 1px 0 rgb(255 255 255 / 25%);
+}
+
+/* 右侧音量键：比电源键更短更亮 */
+.side-key--volume {
+  top: 32%;
+  right: calc(-3px - var(--scrcpy-silhouette));
+  height: 5%;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(
+    90deg,
+    var(--scrcpy-key-shade) 0%,
+    var(--scrcpy-key-highlight) 100%
+  );
+  box-shadow:
+    1px 0 2px rgb(0 0 0 / 50%),
+    inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+
+/* 左侧一键 */
+.side-key--left {
+  top: 25%;
+  left: calc(-3px - var(--scrcpy-silhouette));
+  height: 6%;
+  border-radius: 2px 0 0 2px;
+  background: linear-gradient(
+    270deg,
+    var(--scrcpy-key-shade) 0%,
+    var(--scrcpy-key-light) 100%
+  );
+  box-shadow:
+    -1px 0 2px rgb(0 0 0 / 50%),
+    inset 0 1px 0 rgb(255 255 255 / 25%);
+}
+
+.small-hover-wrap {
+  position: relative;
+
+  &--enabled {
+    padding-top: 30px;
+
+    &:hover :deep(.hover-header) {
+      display: flex;
+    }
+  }
+}
+
+/*
+ * 机身主体（大小屏通用）：与下巴 .device-control-bar 同一材质（--scrcpy-shell-bg，透明 → 露出机身）。
+ * 左右各留 2px 露机身金属（对齐 AndroidPhone 中框区 mx-[2px]），
+ * 使屏幕开孔比额头/下巴窄一圈 —— 小屏没有下巴，这 2px + .relative 的 4px 留白就是画面与
+ * 机身外沿（--scrcpy-frame-ring）之间唯一的间隔，不能省，否则 ring 会直接压在画面上。
+ */
+.gy-drag-modal-body {
+  background: var(--scrcpy-shell-bg);
+  box-sizing: border-box;
+  padding: 0 2px;
+}
+
+/*
+ * 大屏投屏区：在通用的 2px 机身缝之外再加 flex 排布（画面 Box 尺寸在
+ * .gy-drag-modal-body / .relative / .scrcpy_box 上由 JS 注入，这里只管布局）。
+ */
+.gy-drag-modal-body--large {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 0 2px;
+}
+
+.fixed {
+  position: fixed;
+  /* Teleport 已插入父容器层叠上下文中，此处仅需略高于同级元素 */
+  z-index: 101;
+}
+
+/* 小屏额头：与下巴 .device-control-bar 同一材质（--scrcpy-shell-bg，无渐变、无玻璃面板） */
+.header {
+  align-items: center;
+  color: var(--scrcpy-ink);
+  display: flex;
+  font-size: 12px;
+  box-sizing: border-box;
+  height: 32px;
+  justify-content: center;
+  line-height: 1.3;
+  // min-height: 44px;
+  /* 小屏宽度紧张：单行「别名 | IP」需把左右留白压到 10px；上下留白放到 8px（对齐 AndroidPhone 额头 py-2.5 的呼吸感） */
+  padding: 0px 6px;
+  text-align: center;
+  width: 100%;
+  border-radius: var(--scrcpy-inner-radius, 8px) var(--scrcpy-inner-radius, 8px)
+    0 0;
+  background: var(--scrcpy-shell-bg);
+  box-shadow: var(--scrcpy-shell-shadow);
+
+  /* 昵称：靠左（占 .view 的 1fr 首列，与大屏额头同构） */
+  .idx {
+    display: block;
+    justify-self: start;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--scrcpy-ink-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    /* 竖分隔线：作为昵称的伪元素贴自身右侧，不占 DOM 宽度（与大屏 .deviceIdx 一致） */
+    &.has-divider {
+      position: relative;
+      /* 给右侧伪元素竖线留位，避免与文字重叠 */
+      padding-right: 7px;
+
+      &::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        right: 0;
+        width: 1px;
+        height: 12px;
+        transform: translateY(-50%);
+        background: var(--scrcpy-divider);
+      }
+    }
+  }
+
+  /* 与昵称(.idx)同级加粗：别名 | IP 都是需要一眼看清的主信息；占 .view 的 auto 中列 → 恒水平居中 */
+  .ip {
+    display: block;
+    justify-self: center;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--scrcpy-ink-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.header_inner {
+  align-items: center;
+  display: flex;
+  gap: 3px;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+
+  /* 在线状态指示点（有风险点时不重复渲染）；颜色走机身变量，可按主题整套替换 */
+  &::before {
+    content: '';
+    display: inline-block;
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: var(--scrcpy-dot-online);
+    box-shadow: 0 0 0 3px
+      color-mix(in srgb, var(--scrcpy-dot-online) 16%, transparent);
+  }
+
+  &:has(.status-circle)::before {
+    display: none;
+  }
+
+  &.is-offline::before {
+    background: var(--scrcpy-dot-offline);
+    box-shadow: 0 0 0 3px
+      color-mix(in srgb, var(--scrcpy-dot-offline) 16%, transparent);
+  }
+
+  /* el-tooltip 默认触发器常为 inline-block，在 flex 里不拉伸会导致输入框可视区域异常裁切 */
+  > .header-scrcpy-tooltip {
+    flex: 1 1 0;
+    max-width: 100%;
+    min-width: 0;
+
+    :deep(.el-tooltip__trigger) {
+      box-sizing: border-box;
+      display: flex;
+      max-width: 100%;
+      min-width: 0;
+      overflow: visible;
+      width: 100%;
+    }
+  }
+}
+
+.title {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-height: 24px;
+  min-width: 0;
+  padding: 0;
+
+  .header-scrcpy-tooltip.header-scrcpy-tooltip--large {
+    flex: 1 1 0;
+    max-width: 100%;
+    min-width: 0;
+
+    :deep(.el-tooltip__trigger) {
+      box-sizing: border-box;
+      display: flex;
+      max-width: 100%;
+      min-width: 0;
+      overflow: visible;
+      width: 100%;
+    }
+  }
+}
+
+.header_device_tip_trigger {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.title_device_tip_trigger {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-height: 24px;
+  min-width: 0;
+}
+
+/*
+ * 风险/状态小圆点：颜色由接口 riskColor 通过内联的 --dot-color 下发（兜底 --scrcpy-dot-risk）。
+ * 外圈光晕用 color-mix 跟随同一个颜色，避免颜色一变光晕还是白的。
+ */
+.status-circle {
+  background: var(--dot-color, var(--scrcpy-dot-risk));
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px
+    color-mix(
+      in srgb,
+      var(--dot-color, var(--scrcpy-dot-risk)) 18%,
+      transparent
+    );
+  cursor: pointer;
+  flex-shrink: 0;
+  height: 8px;
+  width: 8px;
+
+  &--large {
+    height: 8px;
+    margin-right: 0;
+    width: 8px;
+  }
+}
+
+.check_box {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+gap: 5px;
+
+  :deep(.el-checkbox__inner) {
+    border-radius: 2px;
+  }
+}
+
+.header_content {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  height: 28px;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+/*
+ * 小屏额头：保持原布局，IP 区域改为上下堆叠展示 IP（优先）和 deviceAliases
+ * 限制在120-160px宽度，单行截断
+ */
+.view {
+  align-items: center;
+  border: 1px solid transparent;
+  display: grid;
+  flex: 1 1 auto;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 2px;
+  white-space: nowrap;
+
+  &:hover {
+    border: 1px dashed var(--scrcpy-dash);
+  }
+}
+
+/* 未展示 IP（showDeviceIp=false）时昵称独占整行 */
+.view--no-ip {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ip-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  line-height: 1.1;
+}
+
+.ip-line {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--scrcpy-ink-strong);
+}
+
+.ip-line + .ip-line {
+  font-size: 10px;
+  color: var(--scrcpy-ink);
+}
+
+.device_aliases {
+  align-items: center;
+  align-self: center;
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+  overflow: visible;
+  padding: 1px 0;
+  width: 100%;
+
+  input {
+    /* 避免继承额头的文字色 + 透明底，否则像普通文字、看不出输入框 */
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: 24px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    border: 1px solid #dcdfe6;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 1.25;
+    background-color: #fff;
+    color: #303133;
+    caret-color: #303133;
+    direction: ltr;
+    text-align: left;
+    overflow-x: auto;
+    overflow-y: hidden;
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: auto;
+    cursor: text;
+    appearance: auto;
+
+    &:focus {
+      border-color: #409eff;
+      outline: none;
+      box-shadow: 0 0 0 1px rgba(64, 158, 255, 0.35);
+    }
+  }
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 大屏额头三列布局：左（状态点 + 昵称）/ 中（IP）/ 右（验证码 + 更多 + 关闭）。
+ * 左右两列同为 1fr 且右列最小为 max-content：空间充足时 IP 仍水平居中，
+ * 空间不足时右列不压缩、中列 minmax(0, max-content) 收缩并省略，
+ * 左列 minmax(0, 1fr) 优先让位，避免 header-actions 溢出覆盖 deviceIp。
+ * 背景取 --scrcpy-shell-bg（与下巴 .device-control-bar 同一个变量，无渐变）。
+ */
+.gy-drag-modal-header {
+  align-items: center;
+  color: var(--scrcpy-ink);
+  display: grid;
+  gap: 8px;
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, max-content)
+    minmax(max-content, 1fr);
+  min-height: 40px;
+  padding: 6px 8px 6px 12px;
+  /* 画布带 transform 时会向上叠出容器，盖住头部导致关闭/工具条点击落到画面上 */
+  position: relative;
+  z-index: 5;
+  border-radius: var(--scrcpy-inner-radius, 8px) var(--scrcpy-inner-radius, 8px)
+    0 0;
+  background: var(--scrcpy-shell-bg);
+  box-shadow: var(--scrcpy-shell-shadow);
+}
+
+/* 额头右列：验证码 / 更多 / 关闭（贴右；列宽取 max-content，永不挤压 IP） */
+.header-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  justify-self: end;
+  min-width: max-content;
+}
+
+.gy-drag-modal-drag {
+  cursor: move;
+  user-select: none;
+}
+
+/* 额头左侧在线指示点（与小屏 .header_inner::before 共用同一组状态色变量） */
+.title::before {
+  content: '';
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--scrcpy-dot-online);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--scrcpy-dot-online) 16%, transparent);
+}
+
+/* 大屏额头暂无 is-offline 态（只有小屏 .header_inner 会带），需要时补上 class 即可生效 */
+
+.title:has(.status-circle)::before {
+  display: none;
+}
+
+/*
+ * 额头主信息：昵称 + IP 同级加粗（13px/600/白色）。
+ * .deviceIdx 自身不加粗：它只负责承载文字，
+ * 内容确实是「昵称」(deviceAliases) 时由 .is-alias 提为加粗，
+ * 回退展示的 deviceIdx（设备编号）保持次级样式。
+ */
+.deviceIdx {
+  position: relative;
+  min-width: 0;
+  /* 给右侧伪元素竖线留位，避免与文字重叠 */
+  padding-right: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--scrcpy-ink);
+
+  &.is-alias {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--scrcpy-ink-strong);
+  }
+
+  /* 竖分隔线：作为昵称的伪元素贴在右侧，不占 DOM 宽度 */
+  &.has-divider::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 0;
+    width: 1px;
+    height: 12px;
+    transform: translateY(-50%);
+    background: var(--scrcpy-divider);
+  }
+}
+
+/* IP：与昵称同级加粗；占据 grid 中列（可收缩），空间不足时省略而非被操作区覆盖 */
+.deviceIp {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  justify-self: center;
+  color: var(--scrcpy-ink-strong);
+}
+
+.close {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  color: var(--scrcpy-ink);
+  border-radius: 999px;
+  padding: 2px;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+
+  &:hover {
+    color: var(--scrcpy-ink-strong);
+    background-color: var(--scrcpy-hover-bg);
+  }
+
+  /* 视觉上加粗：矢量略放大（不改变点击热区由 padding 承担） */
+  :deep(svg) {
+    filter: drop-shadow(0 0 0.4px currentcolor);
+    transform: scale(1.06);
+  }
+}
+
+/* 验证码：已收进额头右侧工具区之前 */
+.verification-code-row {
+  align-items: center;
+  color: var(--scrcpy-ink);
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 12px;
+  padding-left: 0;
+  white-space: nowrap;
+}
+
+.verification-code-label {
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+
+.verification-code-value {
+  font-weight: 500;
+  color: var(--scrcpy-ink-strong);
+  letter-spacing: 0.02em;
+
+  &.is-empty {
+    opacity: 0.72;
+  }
+}
+
+.refresh-code-icon {
+  cursor: pointer;
+  font-size: 14px;
+  margin-left: 8px;
+  opacity: 0.9;
+
+  &.is-loading {
+    animation: scrcpy-webadb-spin 0.85s linear infinite;
+  }
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+/* 右上角「更多」：原 .right 工具区统一收纳入口 */
+.op_trigger {
+  align-items: center;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  color: var(--scrcpy-ink);
+  cursor: pointer;
+  border-radius: 999px;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+
+  .icon-more {
+    font-size: 18px;
+    line-height: 1;
+    color: currentcolor;
+  }
+
+  &:hover {
+    color: var(--scrcpy-ink-strong);
+    background-color: var(--scrcpy-hover-bg);
+  }
+}
+
+/*
+ * 屏幕开孔（大小屏通用）：内容盒 = 屏幕尺寸，再由上下左右各 4px padding 向外扩出机身中框
+ * （对齐 AndroidPhone 中框区 p-[4px]，只是不再压黑色底 → 与额头/下巴同为一块机身）；
+ * 圆角 = 中框内圈圆角 - 2px（那 2px 是机身内容区与开孔之间的金属缝）。
+ * 小屏没有下巴，这圈留白还额外承担了「画面底边与机身 ring 之间的间隔」，不要在小屏省略。
+ * 旋转时允许溢出，由外层容器换向承接。
+ */
+.relative {
+  position: relative;
+  box-sizing: content-box;
+  padding: 4px;
+  border-radius: calc(var(--scrcpy-inner-radius, 8px) - 2px);
+  background: var(--scrcpy-shell-bg);
+}
+
+/*
+ * 投屏画面：中框不再有黑底后，画面自身按开孔圆角收圆角，
+ * 否则方形画面会直接怼进机身，四角像是「贴上去的」。裁剪挂在画面盒上，
+ * 旋转时跟着一起转，方向与画面始终一致。
+ */
+.gy-drag-modal-body .relative > .scrcpy_box {
+  border-radius: calc(var(--scrcpy-inner-radius, 8px) - 6px);
+  overflow: hidden;
+}
+
+.scrcpy_box {
+  background: #000;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 0;
+  width: 100%;
+}
+
+/* 下巴：与额头/机身主体共用 --scrcpy-shell-bg（透明 → 直接露出 .gy-drag-modal 的机身金属） */
+.device-control-bar-wrap {
+  flex-shrink: 0;
+  border-radius: 0 0 var(--scrcpy-inner-radius, 8px)
+    var(--scrcpy-inner-radius, 8px);
+  background: var(--scrcpy-shell-bg);
+  box-shadow: var(--scrcpy-shell-shadow);
+}
+
+.scrcpy-placeholder {
+  height: 100%;
+  position: relative;
+  width: 100%;
+}
+
+.loading-container--small-card {
+  align-items: center;
+  background: #C6C6C6;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  justify-content: center;
+  padding: 16px;
+  position: absolute;
+  z-index: 2;
+
+  .loading-spinner {
+    animation: scrcpy-webadb-spin 0.85s linear infinite;
+    border: 2px solid rgb(64 158 255 / 35%);
+    border-radius: 50%;
+    border-top-color: #409eff;
+    flex-shrink: 0;
+    height: 28px;
+    margin: 0 auto 10px;
+    width: 28px;
+  }
+
+  .loading-text {
+    color: #6f7684;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.2;
+    text-align: center;
+    width: 100%;
+  }
+}
+
+/* 大屏模式：与 ADB / Vmaos 大卡 loading 蒙版保持一致（黑底白字） */
+.loading-container--small-card.loading-container--large-card {
+  background: #000;
+
+  .loading-spinner {
+    height: 40px;
+    margin-bottom: 14px;
+    width: 40px;
+  }
+
+  .loading-text {
+    color: rgb(255 255 255 / 55%);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+}
+
+@keyframes scrcpy-webadb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.8;
+  background: rgb(0 0 0 / 20%);
+  z-index: 5;
+  cursor: pointer;
+}
+
+:deep(.file-manager-drawer .folder-icon-container) {
+  color: #f4ce66;
+}
+
+:deep(.file-manager-drawer .folder-icon) {
+  font-size: 20px;
+}

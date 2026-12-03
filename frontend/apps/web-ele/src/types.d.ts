@@ -1,0 +1,16 @@
+declare module 'splitpanes';
+declare module 'qrcode';
+
+// WebAdb 为历史 JS 单文件组件（<script setup> 无 lang="ts"），
+// TS 会把它当无声明的 JS 模块处理，这里补一个最小声明避免 TS7016
+declare module '#/components/WebAdb/index.vue' {
+  import type { DefineComponent } from 'vue';
+
+  const WebAdb: DefineComponent<Record<string, unknown>>;
+  export default WebAdb;
+}
+
+declare module 'app-info-parser/src/apk' {
+  const ApkParser: new (file: File) => { parse(): Promise<any> };
+  export default ApkParser;
+}

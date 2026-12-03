@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.AccountMapper">
+
+    <select id="pageList" resultType="cn.callfans.social.api.config.api.vo.plan.PlanAccountsVo">
+        select spr.id, a.id as account_id, a.app_account , a.device_ip , a.app_name , spr.state , a.device_aliases
+        from social_account a inner join social_system_plan_rel spr on spr.target_id = a.id
+        <where>
+            spr.deleted <![CDATA[!=]]> 1 and a.deleted <![CDATA[!=]]> 1
+            <if test="null != con.planId and '' != con.planId">
+                and spr.plan_id = #{con.planId}
+            </if>
+            <if test="null != con.searchValue and '' != con.searchValue ">
+                and (a.device_aliases LIKE CONCAT('%', '${con.searchValue}', '%') or spr.target_value like CONCAT('%', '${con.searchValue}', '%'))
+            </if>
+            <!-- 添加用户权限控制 -->
+            <if test="null != con.userId and con.isAdmin == false">
+                and (a.creator_id = #{con.userId} or a.id in (select account_id from social_user_account where user_id = #{con.userId} and deleted != 1))
+            </if>
+        </where>
+    </select>
+</mapper>

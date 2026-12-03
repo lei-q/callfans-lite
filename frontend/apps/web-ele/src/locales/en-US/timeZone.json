@@ -1,0 +1,13 @@
+{
+  "timeZone": {
+    "title": "Time Zone Switch",
+    "groups": {
+      "americas": "Americas",
+      "europeWestCentral": "Europe (Western/Central)",
+      "europeSouthNorthEast": "Europe (Southern/Northern/Eastern)",
+      "africa": "Africa",
+      "middleEast": "Middle East",
+      "asiaPacific": "Asia & Others"
+    }
+  }
+}

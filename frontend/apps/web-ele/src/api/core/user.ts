@@ -1,0 +1,49 @@
+import type { UserInfo } from '@vben/types';
+
+import { authClient } from '#/api/request';
+
+interface BackendUserInfoResponse {
+  code?: number;
+  data?: Record<string, any> | null;
+  msg?: string;
+  grants?: string[];
+  permissions?: string[];
+  platform?: boolean;
+  roles?: string[];
+  user?: Record<string, any>;
+}
+
+/**
+ * 获取用户信息
+ */
+export async function getUserInfoApi() {
+  const response = await authClient.get<BackendUserInfoResponse>('/getInfo');
+  const payload = response?.data && !response?.user
+    ? (response.data as Record<string, any>)
+    : (response as unknown as Record<string, any>);
+  const rawUser = (payload?.user ?? payload ?? {}) as Record<string, any>;
+  const roles = (payload?.roles ?? response?.roles ?? []) as string[];
+  const grants = (payload?.grants ?? response?.grants ?? []) as string[];
+  const platform = !!(payload?.platform ?? (response as any)?.platform);
+  const permissions = (payload?.permissions ??
+    response?.permissions ??
+    []) as string[];
+
+  const mappedUser = {
+    ...rawUser,
+    // 对齐前端 UserInfo 常用字段
+    avatar: rawUser.avatar || '',
+    grants,
+    platform,
+    desc: rawUser.email || rawUser.remark || '',
+    homePath: rawUser.homePath || '/',
+    permissions,
+    realName: rawUser.nickName || '',
+    roles,
+    token: rawUser.token || '',
+    userId: rawUser.userId,
+    username: rawUser.userName || '',
+  } as UserInfo;
+
+  return mappedUser;
+}

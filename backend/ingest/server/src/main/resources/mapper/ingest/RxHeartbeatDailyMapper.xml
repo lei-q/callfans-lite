@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.ingest.server.dao.mapper.RxHeartbeatDailyMapper">
+
+    <!-- 当天存在则累加，不存在则 insert。主键 (device_id, day) -->
+    <update id="upsertDaily" databaseId="sqlite">
+        INSERT INTO rx_heartbeat_daily (device_id, day, heartbeat_count, first_heartbeat_at, last_heartbeat_at, snapshot_json)
+        VALUES (#{deviceId}, #{day}, 1, #{now}, #{now}, #{snapshotJson})
+        ON CONFLICT (device_id, day) DO UPDATE SET
+            heartbeat_count = heartbeat_count + 1,
+            last_heartbeat_at = #{now},
+            snapshot_json = #{snapshotJson},
+            first_heartbeat_at = CASE WHEN first_heartbeat_at IS NULL OR first_heartbeat_at &gt; #{now} THEN #{now} ELSE first_heartbeat_at END
+    </update>
+    <update id="upsertDaily">
+        INSERT INTO rx_heartbeat_daily (device_id, day, heartbeat_count, first_heartbeat_at, last_heartbeat_at, snapshot_json)
+        VALUES (#{deviceId}, #{day}, 1, #{now}, #{now}, #{snapshotJson})
+        ON DUPLICATE KEY UPDATE heartbeat_count = heartbeat_count + 1, last_heartbeat_at = #{now},
+        snapshot_json = #{snapshotJson},
+        first_heartbeat_at = IF(first_heartbeat_at IS NULL OR first_heartbeat_at &gt; #{now}, #{now}, first_heartbeat_at)
+    </update>
+
+</mapper>

@@ -1,0 +1,12 @@
+{
+  "name": "callfans-lite-desktop",
+  "version": "1.0.0",
+  "description": "CallFans Lite 桌面版外壳（Electron）：启动内置后端并在应用窗口里显示界面",
+  "main": "main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "33.4.11"
+  },
+  "productName": "CallFans Lite",
+  "author": "CallFans"
+}

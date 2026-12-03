@@ -1,0 +1,31 @@
+.DS_Store
+.claude/
+node_modules/
+target/
+*.log
+# backend 是从 callfans-standard 复制来的，其中的部署与示例配置含凭据，不得提交（PLAN：安装包与默认配置不含任何凭据）
+backend/deploy/
+backend/docker-compose.yml
+backend/dev/
+backend/logs/
+dist/
+backend/admin/src/main/resources/static/
+desktop/node_modules/
+
+# 本机开发配置（含内网地址、数据库账号、访问密钥），不得提交
+backend/admin/src/main/resources/application-local.yaml
+backend/mobile/server/src/main/resources/application-local.yaml
+.idea/
+.vscode/
+*.p12
+*.pem
+*.key
+*.jks
+.env.local
+.env.*.local
+
+# 公开仓库：不提交内部设计文档与有版权的商业字体
+design/
+frontend/apps/web-ele/src/assets/font/*.ttf
+# 私有依赖的预编译 jar（CI 方案另行处理，不随源码公开）
+backend/libs/maven-repo/

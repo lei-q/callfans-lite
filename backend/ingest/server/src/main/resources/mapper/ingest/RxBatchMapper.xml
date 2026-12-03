@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.ingest.server.dao.mapper.RxBatchMapper">
+
+    <!-- 分批删除过期批次。SQLite 不支持 DELETE ... LIMIT，改用 rowid 子查询 -->
+    <delete id="deleteExpired" databaseId="sqlite">
+        DELETE FROM rx_batch WHERE rowid IN (
+            SELECT rowid FROM rx_batch WHERE received_at &lt; #{cutoff} LIMIT #{limit}
+        )
+    </delete>
+    <delete id="deleteExpired">
+        DELETE FROM rx_batch WHERE received_at &lt; #{cutoff} LIMIT #{limit}
+    </delete>
+
+</mapper>

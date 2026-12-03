@@ -1,0 +1,2038 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.DataCenterOverviewMapper">
+    <!--
+        重构说明(沿用 selectAccountDataPage 的处理手法):
+        原 SQL 是 UNION ALL 双分支(锁顶 ocr.id + 主体),两段 ~90% 子查询重复。
+        现合并为单一主查询,锁顶通过顶层 WHERE 的 OR 条件实现
+        (ocr.id IN (lockIds) OR <正常过滤>),行为对绝大多数 case 兼容。
+
+        子查询变化:
+        1. 内层 ocr 子查询去掉 lockIds / accountId 过滤,只保留 sourceType / userAccountIds /
+           time / deleteIds;锁顶与非锁顶由顶层 OR 统一覆盖。
+        2. ui 子查询里的 ocr_inner 同上,不再在子查询里做 lockIds 过滤。
+        3. accountId 模糊搜索由原 ocr/ocr_inner 子查询相关子查询 + 顶层 LIKE 的交集,
+           改为仅顶层 LIKE(更宽松,与 selectAccountDataPage 一致)。
+
+        配合 db/23 新加索引:
+        - traffic_analysis(url(64), collection_time, id) 支撑内层 ROW_NUMBER by url
+        - traffic_analysis(account_id(32), url(64), collection_time) 支撑 ui 子查询扫描
+        - system_task_log(post_link(64), create_time) 支撑 stl ROW_NUMBER by post_link
+        - system_task_log(system_task_id) 支撑 stl→st JOIN
+        以及 db/22 已加的 (account_id(32), collection_time)、(account_id(32), url(64))
+    -->
+    <!--
+        【已废弃，保留作参考】本 SQL 已无任何调用方（数据中心已改为 DataCenterAccountAggregator /
+        DataCenterHotPostAggregator 的多查询 + 聚合实现），请勿再使用或在此基础上修改。
+    -->
+    <select id="selectAccountHotPostDataPage" resultType="cn.callfans.social.api.config.api.entities.DataCenterOverviewHotPostAll">
+        SELECT * FROM (
+        SELECT combined_results.*,
+        ROW_NUMBER() OVER (PARTITION BY workUrl ORDER BY updateTime DESC, id DESC) as final_rn
+        FROM (
+        SELECT
+        ocr.id,
+        md.device_ip as deviceIp,
+        md.device_status as deviceStatus,
+        ui.nickname as nickname,
+        stl.create_time as publishTime,
+        st.task_tag AS workTag,
+        ocr.title as title,
+        ocr.url AS workUrl,
+        ocr.type as workType,
+        ocr.exposure_count AS exposures,
+        ocr.collection_time AS updateTime,
+        ocr.view_count AS views,
+        ocr.likes,
+        ocr.comments,
+        ocr.collects,
+        ocr.shares,
+        ocr.followers_gained as fansIncrements,
+        (
+        COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+        ) AS interactions,
+        ROUND(
+        (
+        (
+        COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+        ) / NULLIF(CAST(ocr.view_count AS UNSIGNED), 0)
+        ) * 100,
+        2
+        ) AS interactionRate,
+        ROUND(CAST(ocr.click_rate AS DECIMAL(10, 2)), 2) AS clickRate,
+        ROUND(CAST(ocr.avg_watch_duration AS DECIMAL(10, 2)), 2) AS avgWatchDuration,
+        NULLIF(ROUND(CAST(ocr.completion_rate AS DECIMAL(10, 2)), 2), 0) AS completeRate,
+        ocr.source_homepage AS sourceHomepage,
+        (
+        COALESCE(CAST(ocr.likes AS UNSIGNED), 0) * 1 +
+        COALESCE(CAST(ocr.collects AS UNSIGNED), 0) * 1 +
+        COALESCE(CAST(ocr.comments AS UNSIGNED), 0) * 4 +
+        COALESCE(CAST(ocr.shares AS UNSIGNED), 0) * 4 +
+        COALESCE(CAST(ui.follows AS UNSIGNED), 0) * 8
+        ) AS weightScore,
+        md.id as deviceId,
+        md.device_idx as deviceIdx,
+        md.device_no as deviceNum,
+        md.device_aliases as deviceAliases,
+        md.conn_ip as connIp,
+        md.conn_port as connPort,
+        ocr.account_id as accountId
+        FROM (
+        SELECT *,
+        ROW_NUMBER() OVER (
+        PARTITION BY url
+        ORDER BY collection_time DESC, id DESC
+        ) AS rn
+        FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND source_type = #{sourceType}
+            </if>
+            <if test="startTime != null or endTime != null">
+                AND (
+                <if test="startTime != null">
+                    DATE(collection_time) >= DATE(#{startTime})
+                </if>
+                <if test="startTime != null and endTime != null">
+                    AND
+                </if>
+                <if test="endTime != null">
+                    DATE(collection_time) &lt;= DATE(#{endTime})
+                </if>
+                )
+            </if>
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+                AND url NOT IN (
+                SELECT url FROM social_s_xhs_data_overview_traffic_analysis
+                WHERE id IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+                )
+            </if>
+        ) ocr
+        LEFT JOIN (
+        SELECT
+        post_link,
+        system_task_id,
+        create_time
+        FROM (
+        SELECT
+        post_link,
+        system_task_id,
+        create_time,
+        ROW_NUMBER() OVER(PARTITION BY post_link ORDER BY create_time DESC) as rn
+        FROM social_system_task_log
+        ) t
+        WHERE rn = 1
+        ) as stl ON stl.post_link = ocr.url
+        LEFT JOIN social_system_task st ON st.id = stl.system_task_id and st.program_category='FT'
+        INNER JOIN (
+        SELECT
+        t.ocr_id,
+        t.account_id,
+        t.follows,
+        t.nickname,
+        t.interaction,
+        t.collection_time
+        FROM (
+        SELECT
+        ocr_inner.id as ocr_id,
+        ui_inner.account_id,
+        ui_inner.follows,
+        ui_inner.nickname,
+        ui_inner.interaction,
+        ui_inner.collection_time,
+        ROW_NUMBER() OVER(
+        PARTITION BY ocr_inner.id
+        ORDER BY ABS(<choose><when test="_databaseId == 'sqlite'">strftime('%s', ui_inner.collection_time) - strftime('%s', ocr_inner.collection_time)</when><otherwise>TIMESTAMPDIFF(SECOND, ui_inner.collection_time, ocr_inner.collection_time)</otherwise></choose>), ui_inner.id DESC
+        ) as rn
+        FROM (
+        SELECT *
+        FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND source_type = #{sourceType}
+            </if>
+            <if test="startTime != null or endTime != null">
+                AND (
+                <if test="startTime != null">
+                    DATE(collection_time) >= DATE(#{startTime})
+                </if>
+                <if test="startTime != null and endTime != null">
+                    AND
+                </if>
+                <if test="endTime != null">
+                    DATE(collection_time) &lt;= DATE(#{endTime})
+                </if>
+                )
+            </if>
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+                AND url NOT IN (
+                SELECT url FROM social_s_xhs_data_overview_traffic_analysis
+                WHERE id IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+                )
+            </if>
+        ) ocr_inner
+        INNER JOIN social_s_xhs_user_info_ocr ui_inner ON ocr_inner.account_id = ui_inner.account_id
+        ) t
+        WHERE t.rn = 1
+        ) ui ON ocr.id = ui.ocr_id
+        INNER JOIN social_account a ON a.id = ocr.account_id AND a.deleted = 0
+        <if test="sourceType != null and sourceType != ''">
+            AND a.app_id = #{sourceType}
+        </if>
+        LEFT JOIN mobile_device md ON a.device_ip = md.device_ip
+        LEFT JOIN social_account_suite_org aso ON a.id = aso.account_id
+        LEFT JOIN social_mobile_suite ms ON aso.suite_id = ms.id
+        WHERE ocr.rn = 1
+        AND (
+            <if test="lockIds != null and lockIds.size() > 0">
+                ocr.id IN
+                <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                    #{lockId}
+                </foreach>
+            </if>
+            <if test="lockIds == null or lockIds.size() == 0">
+                1=0
+            </if>
+            OR (
+                1=1
+                <if test="accountId != null and accountId != ''">
+                    AND (ocr.account_id = #{accountId}
+                    OR ui.nickname LIKE CONCAT('%', #{accountId}, '%')
+                    OR a.app_account LIKE CONCAT('%', #{accountId}, '%')
+                    OR ocr.account_id LIKE CONCAT('%', #{accountId}, '%'))
+                </if>
+                <if test="deleteIds != null and deleteIds.size() > 0">
+                    AND ocr.id NOT IN
+                    <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                        #{deleteId}
+                    </foreach>
+                </if>
+                <if test="deviceNum != null and deviceNum != ''">
+                    AND EXISTS (
+                    SELECT 1
+                    FROM mobile_device md2
+                    WHERE a.device_ip = md2.device_ip
+                    AND (md2.device_ip LIKE CONCAT('%', TRIM(#{deviceNum}), '%')
+                    OR md2.serial_number LIKE CONCAT('%', TRIM(#{deviceNum}), '%')
+                    OR md2.device_aliases LIKE CONCAT('%', TRIM(#{deviceNum}), '%'))
+                    )
+                </if>
+                <if test="suiteName != null and suiteName != ''">
+                    AND ms.id IN
+                    <foreach collection="suiteName.split(',')" item="suiteId" open="(" separator="," close=")">
+                        #{suiteId}
+                    </foreach>
+                </if>
+                <if test="lockIds != null and lockIds.size() > 0">
+                    AND ocr.id NOT IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                </if>
+            )
+        )
+        GROUP BY
+        ocr.id,
+        ocr.account_id,
+        md.device_ip,
+        ui.nickname,
+        ui.follows,
+        stl.create_time,
+        st.task_tag,
+        ocr.title,
+        ocr.url,
+        ocr.type,
+        ocr.exposure_count,
+        ocr.collection_time,
+        ocr.view_count,
+        ocr.likes,
+        ocr.comments,
+        ocr.collects,
+        ocr.shares,
+        ocr.followers_gained,
+        ocr.click_rate,
+        ocr.avg_watch_duration,
+        ocr.source_homepage,
+        ocr.completion_rate,
+        md.id,
+        md.device_idx,
+        md.device_no,
+        md.device_aliases,
+        md.conn_ip,
+        md.conn_port
+        ) AS combined_results
+        ) AS deduplicated_results
+        WHERE final_rn = 1
+        <if test="deviceIds != null and deviceIds.size() > 0">
+            AND deviceId IN
+            <foreach collection="deviceIds" item="deviceId" open="(" separator="," close=")">
+                #{deviceId}
+            </foreach>
+        </if>
+        <choose>
+            <when test="sortFields != null and !sortFields.isEmpty()">
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                <foreach collection="sortFields" index="field" item="direction" separator=",">
+                    <choose>
+                        <when test="field == 'id'">CAST(id AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'accountId'">CAST(accountId AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'deviceNum'">COALESCE(deviceIp, '') ${direction}</when>
+                        <when test="field == 'nickname'">nickname COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'publishTime'">publishTime ${direction}</when>
+                        <when test="field == 'workTag'">workTag COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'title'">title COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'workUrl'">workUrl ${direction}</when>
+                        <when test="field == 'exposures'">CAST(exposures AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'updateTime'">updateTime ${direction}</when>
+                        <when test="field == 'views'">CAST(views AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'likes'">CAST(likes AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'comments'">CAST(comments AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'collects'">CAST(collects AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'shares'">CAST(shares AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'fansIncrements'">CAST(fansIncrements AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'interactions'">CAST(interactions AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'interactionRate'">CAST(interactionRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'clickRate'">CAST(clickRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'avgWatchDuration'">CAST(avgWatchDuration AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'completionRate'">CAST(completeRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'sourceHomepage'">CAST(sourceHomepage AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'weightScore'">CAST(weightScore AS UNSIGNED) ${direction}</when>
+                        <otherwise>${field} ${direction}</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                CASE WHEN publishTime IS NULL THEN 1 ELSE 0 END,
+                publishTime DESC,
+                id ASC
+            </otherwise>
+        </choose>
+    </select>
+
+
+
+
+
+
+
+
+
+    <!--
+        重构说明(沿用 selectAccountHotPostDataPage 的处理手法):
+        原 SQL 是 UNION ALL 双分支(锁顶 ocr.id + 主体),两段 ~90% 子查询重复。
+        合并为单 SELECT + 锁顶 OR 条件,行为对绝大多数 case 兼容。
+
+        与 selectAccountHotPostDataPage 的差异(合并时需特别处理):
+        - social_account / mobile_device / ui 全部 LEFT JOIN(没数据也允许展示)
+        - ui_inner LEFT JOIN + WHERE ui_inner.collection_time IS NOT NULL
+        - accountId 是精确匹配(没有 LIKE 模糊)
+        - 没有 deviceNum / suiteName / 模糊 accountId 顶层过滤
+
+        复用 db/22 / db/23 已加索引。
+    -->
+    <!--
+        【已废弃，保留作参考】本 SQL 已无任何调用方（数据中心已改为 DataCenterAccountAggregator /
+        DataCenterHotPostAggregator 的多查询 + 聚合实现），请勿再使用或在此基础上修改。
+    -->
+    <select id="selectOtherPostDataPage"
+            resultType="cn.callfans.social.api.config.api.entities.DataCenterOverviewHotPostAll">
+        SELECT * FROM (
+        SELECT combined_results.*,
+        ROW_NUMBER() OVER (PARTITION BY workUrl ORDER BY updateTime DESC, id DESC) as final_rn
+        FROM (
+        SELECT
+        ocr.id,
+        md.device_ip as deviceIp,
+        md.device_status as deviceStatus,
+        ui.nickname as nickname,
+        ocr.post_remark as remark,
+        stl.create_time as publishTime,
+        st.task_tag AS workTag,
+        ocr.title as title,
+        ocr.url AS workUrl,
+        ocr.type as workType,
+        ocr.exposure_count AS exposures,
+        ocr.collection_time AS updateTime,
+        ocr.view_count AS views,
+        ocr.likes,
+        ocr.comments,
+        ocr.collects,
+        ocr.shares,
+        ocr.followers_gained as fansIncrements,
+        (
+        COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+        ) AS interactions,
+        ROUND(
+        (
+        (
+        COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+        COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+        ) / NULLIF(CAST(ocr.view_count AS UNSIGNED), 0)
+        ) * 100,
+        2
+        ) AS interactionRate,
+        ROUND(CAST(ocr.click_rate AS DECIMAL(10, 2)), 2) AS clickRate,
+        ROUND(CAST(ocr.avg_watch_duration AS DECIMAL(10, 2)), 2) AS avgWatchDuration,
+        NULLIF(ROUND(CAST(ocr.completion_rate AS DECIMAL(10, 2)), 2), 0) AS completeRate,
+        ocr.source_homepage as sourceHomepage,
+        (
+        COALESCE(CAST(ocr.likes AS UNSIGNED), 0) * 1 +
+        COALESCE(CAST(ocr.collects AS UNSIGNED), 0) * 1 +
+        COALESCE(CAST(ocr.comments AS UNSIGNED), 0) * 4 +
+        COALESCE(CAST(ocr.shares AS UNSIGNED), 0) * 4 +
+        COALESCE(CAST(ui.follows AS UNSIGNED), 0) * 8
+        ) AS weightScore,
+        md.id as deviceId,
+        md.device_idx as deviceIdx,
+        md.device_no as deviceNum,
+        md.device_aliases as deviceAliases,
+        md.conn_ip as connIp,
+        md.conn_port as connPort,
+        a.id as accountId
+        FROM (
+        SELECT *,
+        ROW_NUMBER() OVER (
+        PARTITION BY url
+        ORDER BY collection_time DESC, id DESC
+        ) AS rn
+        FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND source_type = #{sourceType}
+            </if>
+            <if test="startTime != null or endTime != null">
+                AND (
+                <if test="startTime != null">
+                    DATE(collection_time) >= DATE(#{startTime})
+                </if>
+                <if test="startTime != null and endTime != null">
+                    AND
+                </if>
+                <if test="endTime != null">
+                    DATE(collection_time) &lt;= DATE(#{endTime})
+                </if>
+                )
+            </if>
+        ) ocr
+        LEFT JOIN (
+        SELECT
+        post_link,
+        system_task_id,
+        create_time
+        FROM (
+        SELECT
+        post_link,
+        system_task_id,
+        create_time,
+        ROW_NUMBER() OVER(PARTITION BY post_link ORDER BY create_time DESC) as rn
+        FROM social_system_task_log
+        ) t
+        WHERE rn = 1
+        ) as stl ON stl.post_link = ocr.url
+        LEFT JOIN social_system_task st ON st.id = stl.system_task_id and st.program_category='FT'
+        LEFT JOIN (
+        SELECT
+        t.ocr_id,
+        t.account_id,
+        t.follows,
+        t.nickname,
+        t.interaction,
+        t.collection_time
+        FROM (
+        SELECT
+        ocr_inner.id as ocr_id,
+        ui_inner.account_id,
+        ui_inner.follows,
+        ui_inner.nickname,
+        ui_inner.interaction,
+        ui_inner.collection_time,
+        ROW_NUMBER() OVER(
+        PARTITION BY ocr_inner.id
+        ORDER BY ABS(<choose><when test="_databaseId == 'sqlite'">strftime('%s', ui_inner.collection_time) - strftime('%s', ocr_inner.collection_time)</when><otherwise>TIMESTAMPDIFF(SECOND, ui_inner.collection_time, ocr_inner.collection_time)</otherwise></choose>), ui_inner.id DESC
+        ) as rn
+        FROM (
+        SELECT *
+        FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND source_type = #{sourceType}
+            </if>
+            <if test="startTime != null or endTime != null">
+                AND (
+                <if test="startTime != null">
+                    DATE(collection_time) >= DATE(#{startTime})
+                </if>
+                <if test="startTime != null and endTime != null">
+                    AND
+                </if>
+                <if test="endTime != null">
+                    DATE(collection_time) &lt;= DATE(#{endTime})
+                </if>
+                )
+            </if>
+        ) ocr_inner
+        LEFT JOIN social_s_xhs_user_info_ocr ui_inner ON ocr_inner.account_id = ui_inner.account_id
+        WHERE ui_inner.collection_time IS NOT NULL
+        ) t
+        WHERE t.rn = 1
+        ) ui ON ocr.id = ui.ocr_id
+        LEFT JOIN social_account a ON a.id = ocr.account_id
+        LEFT JOIN mobile_device md ON a.device_ip = md.device_ip
+        LEFT JOIN social_account_suite_org aso ON a.id = aso.account_id
+        LEFT JOIN social_mobile_suite ms ON aso.suite_id = ms.id
+        WHERE ocr.rn = 1
+        AND (
+            <if test="lockIds != null and lockIds.size() > 0">
+                ocr.id IN
+                <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                    #{lockId}
+                </foreach>
+            </if>
+            <if test="lockIds == null or lockIds.size() == 0">
+                1=0
+            </if>
+            OR (
+                1=1
+                <if test="sourceType != null and sourceType != ''">
+                    AND ocr.source_type = #{sourceType}
+                </if>
+                <if test="accountId != null and accountId != ''">
+                    AND ocr.account_id = #{accountId}
+                </if>
+                <if test="deleteIds != null and deleteIds.size() > 0">
+                    AND ocr.id NOT IN
+                    <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                        #{deleteId}
+                    </foreach>
+                </if>
+                <if test="lockIds != null and lockIds.size() > 0">
+                    AND ocr.id NOT IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                </if>
+            )
+        )
+        GROUP BY
+        ocr.id,
+        a.id,
+        md.device_ip,
+        ui.nickname,
+        ui.follows,
+        ocr.post_remark,
+        stl.create_time,
+        st.task_tag,
+        ocr.title,
+        ocr.url,
+        ocr.type,
+        ocr.exposure_count,
+        ocr.collection_time,
+        ocr.view_count,
+        ocr.likes,
+        ocr.comments,
+        ocr.collects,
+        ocr.shares,
+        ocr.followers_gained,
+        ocr.click_rate,
+        ocr.avg_watch_duration,
+        ocr.source_homepage,
+        ocr.completion_rate,
+        md.id,
+        md.device_idx,
+        md.device_no,
+        md.device_aliases,
+        md.conn_ip,
+        md.conn_port
+        ) AS combined_results
+        ) AS deduplicated_results
+        WHERE final_rn = 1
+        <if test="deviceIds != null and deviceIds.size() > 0">
+            AND deviceId IN
+            <foreach collection="deviceIds" item="deviceId" open="(" separator="," close=")">
+                #{deviceId}
+            </foreach>
+        </if>
+        <choose>
+            <when test="sortFields != null and !sortFields.isEmpty()">
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                <foreach collection="sortFields" index="field" item="direction" separator=",">
+                    <choose>
+                        <when test="field == 'id'">CAST(id AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'deviceNum'">COALESCE(deviceIp, '') ${direction}</when>
+                        <when test="field == 'remark'">remark COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'publishTime'">publishTime ${direction}</when>
+                        <when test="field == 'workTag'">workTag COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'title'">title COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'workUrl'">workUrl ${direction}</when>
+                        <when test="field == 'exposures'">CAST(exposures AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'updateTime'">updateTime ${direction}</when>
+                        <when test="field == 'views'">CAST(views AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'likes'">CAST(likes AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'comments'">CAST(comments AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'collects'">CAST(collects AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'shares'">CAST(shares AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'fansIncrements'">CAST(fansIncrements AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'interactions'">CAST(interactions AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'interactionRate'">CAST(interactionRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'clickRate'">CAST(clickRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'avgWatchDuration'">CAST(avgWatchDuration AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'completionRate'">CAST(completeRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'sourceHomepage'">CAST(sourceHomepage AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'weightScore'">CAST(weightScore AS UNSIGNED) ${direction}</when>
+                        <otherwise>${field} ${direction}</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                <!-- 默认排序 -->
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                CASE WHEN publishTime IS NULL THEN 1 ELSE 0 END,
+                publishTime DESC,
+                id ASC
+            </otherwise>
+        </choose>
+    </select>
+
+
+
+
+
+
+
+
+
+
+    <!--
+        重构说明:
+        原 SQL 是 UNION ALL 双分支(锁顶账号 + 主体),90% 子查询重复;
+        现合并为单一主查询,锁顶通过顶层 WHERE 的 OR 条件实现
+        (a.id IN (lockIds) OR <其他正常过滤>),行为 100% 兼容。
+
+        子查询变化:
+        1. ocr_agg / mpd_agg / ui 子查询去掉 lockIds / accountId 过滤,
+           只保留 sourceType / userAccountIds / time / deleteIds;
+           锁顶与非锁顶的数据需求由顶层 OR 条件统一覆盖。
+        2. ui 中 endTime 为空时的相关子查询 SELECT MAX(collection_time)...
+           在新加 idx_traffic_acc_time 索引下已足够快(避免深度重构)。
+        3. groupNum 由外层相关子查询改为 LEFT JOIN 派生表 ipoa_agg,
+           一次性 GROUP BY acc_id,不再每行执行相关子查询。
+
+        顶层 WHERE: (a.id IN (lockIds) OR <正常过滤条件>),行为等价于原
+        UNION ALL 的两段拼接;末尾 ORDER BY 仍按 lockIds 置顶排序。
+    -->
+    <!--
+        【已废弃，保留作参考】本 SQL 已无任何调用方（数据中心已改为 DataCenterAccountAggregator /
+        DataCenterHotPostAggregator 的多查询 + 聚合实现），请勿再使用或在此基础上修改。
+    -->
+    <select id="selectAccountDataPage"
+            resultType="cn.callfans.social.api.config.api.entities.AccountData">
+        SELECT * FROM (
+        SELECT
+        a.id as accountId,
+        ui.nickname as nickname,
+        ms.suite_name AS suiteName,
+        md.device_status AS deviceStatus,
+        md.device_ip AS deviceIp,
+        a.statistics_remark as remark,
+        ocr_agg.totalPosts as totalPosts,
+        ui.latest_follows AS followers,
+        ui.latest_fans AS fans,
+        ui.fans_increment AS followersGained,
+        ui.latest_interaction AS likeAndCollect,
+        ocr_agg.interactions as interactions,
+        ROUND((ocr_agg.interactions / NULLIF(ocr_agg.total_views, 0)) * 100, 2) AS interactionRate,
+        ocr_agg.clickRate as clickRate,
+        ocr_agg.avgWatchDuration as avgWatchDuration,
+        ocr_agg.completeRate as completeRate,
+        mpd_agg.actives AS actives,
+        mpd_agg.posts AS posts,
+        mpd_agg.comments AS comments,
+        mpd_agg.flowing AS flowing,
+        md.id as deviceId,
+        md.device_idx as deviceIdx,
+        md.device_no as deviceNum,
+        md.device_aliases as deviceAliases,
+        md.conn_ip as connIp,
+        md.conn_port as connPort,
+        ocr_agg.max_collection_time as maxCollectionTime,
+        COALESCE(MAX(ipoa_agg.group_num), 0) as groupNum
+        FROM (
+        SELECT
+        account_id,
+        SUM(
+        COALESCE(CAST(likes AS UNSIGNED), 0) +
+        COALESCE(CAST(collects AS UNSIGNED), 0) +
+        COALESCE(CAST(comments AS UNSIGNED), 0) +
+        COALESCE(CAST(shares AS UNSIGNED), 0)
+        ) AS interactions,
+        SUM(CAST(view_count AS UNSIGNED)) AS total_views,
+        ROUND(SUM(CAST(click_rate AS DECIMAL(10, 2))) / COUNT(DISTINCT url), 2) AS clickRate,
+        ROUND(SUM(CAST(avg_watch_duration AS DECIMAL(10, 2))) / COUNT(DISTINCT url), 2) AS avgWatchDuration,
+        COUNT(DISTINCT url) AS totalPosts,
+        MAX(collection_time) AS max_collection_time,
+        CASE
+        WHEN COUNT(DISTINCT url) > 0 THEN
+        ROUND(
+        SUM(CAST(completion_rate AS DECIMAL(10, 2))) /
+        COUNT(DISTINCT url),
+        2
+        )
+        ELSE NULL
+        END as completeRate
+        FROM (
+        SELECT
+        t.*
+        FROM (
+        SELECT
+        *,
+        ROW_NUMBER() OVER (
+        PARTITION BY url
+        ORDER BY collection_time DESC, id DESC
+        ) AS rn
+        FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND source_type = #{sourceType}
+            </if>
+            <if test="startTime != null">
+                AND collection_time >= #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND collection_time &lt; <choose><when test="_databaseId == 'sqlite'">date(#{endTime}, '+1 day')</when><otherwise>DATE_ADD(DATE(#{endTime}), INTERVAL 1 DAY)</otherwise></choose>
+            </if>
+        ) t
+        WHERE t.rn = 1
+        ) ocr_dedup
+        GROUP BY account_id
+        ) ocr_agg
+        INNER JOIN social_account a ON a.id = ocr_agg.account_id AND a.deleted = 0
+        <if test="sourceType != null and sourceType != ''">
+            AND a.app_id = #{sourceType}
+        </if>
+        LEFT JOIN (
+        SELECT
+        account_id,
+        SUM(CASE WHEN point = 'active' THEN point_value ELSE 0 END) AS actives,
+        MAX(CASE WHEN point = 'posts' THEN point_value END) AS posts,
+        MAX(CASE WHEN point = 'comments' THEN point_value END) AS comments,
+        MAX(CASE WHEN point = 'flowing' THEN point_value END) AS flowing
+        FROM (
+        SELECT
+        account_id,
+        point,
+        point_value
+        FROM social_measure_point_data
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND app_id = #{sourceType}
+            </if>
+            AND point = 'active'
+            <if test="startTime != null">
+                AND statistical_date >= #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND statistical_date &lt; <choose><when test="_databaseId == 'sqlite'">date(#{endTime}, '+1 day')</when><otherwise>DATE_ADD(DATE(#{endTime}), INTERVAL 1 DAY)</otherwise></choose>
+            </if>
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND account_id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+            </if>
+        UNION ALL
+        SELECT
+        m1.account_id,
+        m1.point,
+        m1.point_value
+        FROM social_measure_point_data m1
+        INNER JOIN (
+        SELECT
+        account_id,
+        point,
+        MAX(statistical_date) as max_date
+        FROM social_measure_point_data
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND app_id = #{sourceType}
+            </if>
+            AND point IN ('flowing', 'comments', 'posts')
+            <if test="startTime != null">
+                AND statistical_date >= #{startTime}
+            </if>
+            <if test="endTime != null">
+                AND statistical_date &lt; <choose><when test="_databaseId == 'sqlite'">date(#{endTime}, '+1 day')</when><otherwise>DATE_ADD(DATE(#{endTime}), INTERVAL 1 DAY)</otherwise></choose>
+            </if>
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND account_id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+            </if>
+        GROUP BY account_id, point
+        ) m2 ON m1.account_id = m2.account_id
+        AND m1.point = m2.point
+        AND DATE(m1.statistical_date) = m2.max_date
+        WHERE 1=1
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND m1.account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND m1.app_id = #{sourceType}
+            </if>
+            AND m1.point IN ('flowing', 'comments', 'posts')
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND m1.account_id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+            </if>
+        ) tmp
+        GROUP BY account_id
+        ) mpd_agg ON mpd_agg.account_id = ocr_agg.account_id
+        LEFT JOIN (
+        SELECT
+        account_id,
+        MAX(CASE WHEN rn = 1 THEN fans END) AS latest_fans,
+        MAX(CASE WHEN rn = 1 THEN follows END) AS latest_follows,
+        MAX(CASE WHEN rn = 1 THEN interaction END) AS latest_interaction,
+        MAX(CASE WHEN rn = 1 THEN fans END) AS end_fans,
+        MAX(CASE WHEN rn = 1 THEN nickname END) as nickname,
+        COALESCE(MAX(CASE WHEN rn = 1 THEN fans END) - MAX(CASE WHEN rn = 2 THEN fans END), 0) AS fans_increment
+        FROM (
+        SELECT
+        account_id,
+        fans,
+        nickname,
+        follows,
+        interaction,
+        collection_time,
+        ROW_NUMBER() OVER (
+        PARTITION BY account_id
+        ORDER BY
+        CASE
+            WHEN #{startTime} IS NOT NULL AND #{endTime} IS NOT NULL
+                AND collection_time >= #{startTime}
+                AND collection_time &lt; <choose><when test="_databaseId == 'sqlite'">date(#{endTime}, '+1 day')</when><otherwise>DATE_ADD(DATE(#{endTime}), INTERVAL 1 DAY)</otherwise></choose> THEN 0
+            WHEN #{startTime} IS NOT NULL AND collection_time &lt; #{startTime} THEN 1
+            ELSE 99
+        END,
+        collection_time DESC
+        ) AS rn
+        FROM social_s_xhs_user_info_ocr uio
+        <where>
+            <if test="userAccountIds != null and userAccountIds.size() > 0">
+                AND account_id IN
+                <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="sourceType != null and sourceType != ''">
+                AND source_type = #{sourceType}
+            </if>
+            <choose>
+                <when test="endTime != null">
+                    AND DATE(collection_time) &lt;= DATE(#{endTime})
+                </when>
+                <otherwise>
+                    AND DATE(collection_time) &lt;= DATE((SELECT MAX(collection_time) FROM social_s_xhs_data_overview_traffic_analysis WHERE account_id = uio.account_id))
+                </otherwise>
+            </choose>
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND account_id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+            </if>
+        </where>
+        ) AS ranked_data
+        WHERE rn &lt;= 2 AND (rn = 1 OR #{startTime} IS NULL OR collection_time &lt; #{startTime})
+        GROUP BY account_id
+        ) ui ON ui.account_id = ocr_agg.account_id
+        LEFT JOIN mobile_device md ON a.device_ip = md.device_ip AND md.deleted = 0
+        LEFT JOIN social_account_suite_org aso ON a.id = aso.account_id
+        LEFT JOIN social_mobile_suite ms ON aso.suite_id = ms.id
+        LEFT JOIN (
+        SELECT acc_id, COUNT(DISTINCT group_name) AS group_num
+        FROM social_internet_public_opinion_analysis
+        <where>
+            <if test="startTime != null">
+                AND DATE(update_time) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(update_time) &lt;= DATE(#{endTime})
+            </if>
+        </where>
+        GROUP BY acc_id
+        ) ipoa_agg ON ipoa_agg.acc_id = a.id
+        WHERE 1=1
+            AND (
+                <if test="lockIds != null and lockIds.size() > 0">
+                    a.id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    1=0
+                </if>
+                OR (
+                    1=1
+                    <if test="accountId != null and accountId != ''">
+                        AND (a.id = #{accountId}
+                        OR ui.nickname LIKE CONCAT('%', #{accountId}, '%')
+                        OR a.app_account LIKE CONCAT('%', #{accountId}, '%')
+                        OR a.id LIKE CONCAT('%', #{accountId}, '%'))
+                    </if>
+                    <if test="deviceNum != null and deviceNum != ''">
+                        AND EXISTS (
+                        SELECT 1
+                        FROM mobile_device md2
+                        WHERE a.device_ip = md2.device_ip
+                        AND (md2.device_ip LIKE CONCAT('%', TRIM(#{deviceNum}), '%')
+                        OR md2.serial_number LIKE CONCAT('%', TRIM(#{deviceNum}), '%')
+                        OR md2.device_aliases LIKE CONCAT('%', TRIM(#{deviceNum}), '%'))
+                        )
+                    </if>
+                    <if test="deviceIds != null and deviceIds.size() > 0">
+                        AND md.id IN
+                        <foreach collection="deviceIds" item="deviceId" open="(" separator="," close=")">
+                            #{deviceId}
+                        </foreach>
+                    </if>
+                    <if test="suiteName != null and suiteName != ''">
+                        AND ms.id IN
+                        <foreach collection="suiteName.split(',')" item="suiteId" open="(" separator="," close=")">
+                            #{suiteId}
+                        </foreach>
+                    </if>
+                    <if test="deleteIds != null and deleteIds.size() > 0">
+                        AND a.id NOT IN
+                        <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                            #{deleteId}
+                        </foreach>
+                    </if>
+                )
+            )
+        GROUP BY
+        a.id,
+        ui.nickname,
+        ms.suite_name,
+        md.device_status,
+        a.total_active_time,
+        md.device_ip,
+        ui.account_id,
+        ui.latest_fans,
+        ui.latest_follows,
+        ui.latest_interaction,
+        ui.end_fans,
+        ui.fans_increment,
+        ocr_agg.interactions,
+        ocr_agg.total_views,
+        ocr_agg.clickRate,
+        ocr_agg.avgWatchDuration,
+        ocr_agg.totalPosts,
+        ocr_agg.max_collection_time,
+        ocr_agg.completeRate,
+        mpd_agg.actives,
+        mpd_agg.posts,
+        mpd_agg.comments,
+        mpd_agg.flowing,
+        md.id
+        ) AS combined_results
+        <choose>
+            <when test="sortFields != null and sortFields.size() > 0">
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN accountId IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                <foreach collection="sortFields" index="field" item="direction" separator=",">
+                    <choose>
+                        <when test="field == 'accountId'">CAST(accountId AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'suiteName'">suiteName COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'nickname'">nickname COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'deviceStatus'">deviceStatus ${direction}</when>
+                        <when test="field == 'actives'">CAST(actives AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'deviceNum'">COALESCE(deviceIp, '') ${direction}</when>
+                        <when test="field == 'fans'">CAST(fans AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'followers'">CAST(followers AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'likeAndCollect'">CAST(likeAndCollect AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'comments'">CAST(comments AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'posts'">CAST(posts AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'clickRate'">CAST(clickRate AS DECIMAL(10, 2)) ${direction}</when>
+                        <when test="field == 'avgWatchDuration'">CAST(avgWatchDuration AS DECIMAL(10, 2)) ${direction}
+                        </when>
+                        <when test="field == 'interactions'">CAST(interactions AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'totalViews'">CAST(total_views AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'interactionRate'">CAST(interactionRate AS DECIMAL(10, 2)) ${direction}
+                        </when>
+                        <when test="field == 'followersGained'">CAST(followersGained AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'totalPosts'">CAST(totalPosts AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'completeRate'">CAST(completeRate AS UNSIGNED) ${direction}</when>
+                        <when test="field == 'maxCollectionTime'">maxCollectionTime ${direction}</when>
+                        <when test="field == 'remark'">remark COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'groupNum'">groupNum COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <otherwise>${field} ${direction}</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN accountId IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                CASE WHEN actives IS NULL THEN 1 ELSE 0 END,
+                actives DESC,
+                accountId ASC
+            </otherwise>
+        </choose>
+    </select>
+
+
+
+
+
+
+    <!-- DataCenterOverviewMapper.xml -->
+    <!--
+        【已废弃，保留作参考】本 SQL 已无任何调用方（数据中心已改为 DataCenterAccountAggregator /
+        DataCenterHotPostAggregator 的多查询 + 聚合实现），请勿再使用或在此基础上修改。
+    -->
+    <select id="selectAccountDataByIds"
+            resultType="cn.callfans.social.api.config.api.entities.AccountData"
+            parameterType="java.util.List">
+        SELECT
+        a.id as accountId,
+        ui.nickname as nickname,
+        ms.suite_name AS suiteName,
+        md.device_status AS deviceStatus,
+        md.device_ip AS deviceIp,
+        a.statistics_remark as remark,
+        ocr_agg.totalPosts as totalPosts,
+        ui.latest_follows AS followers,
+        ui.latest_fans AS fans,
+        ui.fans_increment AS followersGained,
+        ui.latest_interaction AS likeAndCollect,
+        ocr_agg.interactions as interactions,
+        ROUND((ocr_agg.interactions / NULLIF(ocr_agg.total_views, 0)) * 100, 2) AS interactionRate,
+        ocr_agg.clickRate as clickRate,
+        ocr_agg.avgWatchDuration as avgWatchDuration,
+        ocr_agg.completeRate as completeRate,
+        mpd_agg.actives AS actives,
+        mpd_agg.posts AS posts,
+        mpd_agg.comments AS comments,
+        mpd_agg.flowing AS flowing,
+        md.id as deviceId,
+        md.device_idx as deviceIdx,
+        md.device_no as deviceNum,
+        md.device_aliases as deviceAliases,
+        md.conn_ip as connIp,
+        md.conn_port as connPort,
+        ocr_agg.max_collection_time as maxCollectionTime
+        FROM (
+        SELECT
+        account_id,
+        SUM(
+        COALESCE(CAST(likes AS UNSIGNED), 0) +
+        COALESCE(CAST(collects AS UNSIGNED), 0) +
+        COALESCE(CAST(comments AS UNSIGNED), 0) +
+        COALESCE(CAST(shares AS UNSIGNED), 0)
+        ) AS interactions,
+        SUM(CAST(view_count AS UNSIGNED)) AS total_views,
+        ROUND(SUM(CAST(click_rate AS DECIMAL(10, 2))) / COUNT(DISTINCT url), 2) AS clickRate,
+        ROUND(SUM(CAST(avg_watch_duration AS DECIMAL(10, 2))) / COUNT(DISTINCT url), 2) AS avgWatchDuration,
+        COUNT(DISTINCT url) AS totalPosts,
+        MAX(collection_time) AS max_collection_time,
+        CASE
+        WHEN COUNT(DISTINCT url) > 0 THEN
+        ROUND(SUM(CAST(completion_rate AS DECIMAL(10, 2))) / COUNT(DISTINCT url), 2)
+        ELSE NULL
+        END as completeRate
+        FROM (
+        SELECT t.*
+        FROM (
+        SELECT
+        *,
+        ROW_NUMBER() OVER (PARTITION BY url ORDER BY collection_time DESC, id DESC) AS rn
+        FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE 1=1
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        <if test="userAccountIds != null and userAccountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        <if test="appId != null and appId != ''">
+            AND source_type = #{appId}
+        </if>
+        <if test="lockIds != null and lockIds.size() > 0 and (startTime != null or endTime != null)">
+            AND (
+            account_id IN
+            <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">#{lockId}</foreach>
+            <if test="startTime != null">
+                AND DATE(collection_time) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(collection_time) &lt;= DATE(#{endTime})
+            </if>
+            )
+        </if>
+        <if test="(lockIds == null or lockIds.size() == 0) and (startTime != null or endTime != null)">
+            <if test="startTime != null">
+                AND DATE(collection_time) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(collection_time) &lt;= DATE(#{endTime})
+            </if>
+        </if>
+        ) t
+        WHERE t.rn = 1
+        ) ocr_dedup
+        GROUP BY account_id
+        ) ocr_agg
+        INNER JOIN social_account a ON a.id = ocr_agg.account_id AND a.deleted = 0
+        <if test="appId != null and appId != ''">
+            AND a.app_id = #{appId}
+        </if>
+        LEFT JOIN (
+        SELECT
+        account_id,
+        SUM(CASE WHEN point = 'active' THEN point_value ELSE 0 END) AS actives,
+        MAX(CASE WHEN point = 'posts' THEN point_value END) AS posts,
+        MAX(CASE WHEN point = 'comments' THEN point_value END) comments,
+        MAX(CASE WHEN point = 'flowing' THEN point_value END) flowing
+        FROM (
+        SELECT account_id, point, point_value
+        FROM social_measure_point_data
+        WHERE 1=1
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        <if test="userAccountIds != null and userAccountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        AND point = 'active'
+        <if test="lockIds != null and lockIds.size() > 0 and (startTime != null or endTime != null)">
+            AND (
+            account_id IN
+            <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">#{lockId}</foreach>
+            <if test="startTime != null">
+                AND DATE(statistical_date) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(statistical_date) &lt;= DATE(#{endTime})
+            </if>
+            )
+        </if>
+        <if test="(lockIds == null or lockIds.size() == 0) and (startTime != null or endTime != null)">
+            <if test="startTime != null">
+                AND DATE(statistical_date) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(statistical_date) &lt;= DATE(#{endTime})
+            </if>
+        </if>
+        <if test="appId != null and appId != ''">AND app_id = #{appId}</if>
+
+        UNION ALL
+
+        SELECT m1.account_id, m1.point, m1.point_value
+        FROM social_measure_point_data m1
+        INNER JOIN (
+        SELECT account_id, point, MAX(statistical_date) max_date
+        FROM social_measure_point_data
+        WHERE 1=1
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        <if test="userAccountIds != null and userAccountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        AND point IN ('posts','comments','flowing')
+        <if test="lockIds != null and lockIds.size() > 0 and (startTime != null or endTime != null)">
+            AND (
+            account_id IN
+            <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">#{lockId}</foreach>
+            <if test="startTime != null">
+                AND DATE(statistical_date) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(statistical_date) &lt;= DATE(#{endTime})
+            </if>
+            )
+        </if>
+        <if test="(lockIds == null or lockIds.size() == 0) and (startTime != null or endTime != null)">
+            <if test="startTime != null">
+                AND DATE(statistical_date) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(statistical_date) &lt;= DATE(#{endTime})
+            </if>
+        </if>
+        <if test="appId != null and appId != ''">AND app_id = #{appId}</if>
+        GROUP BY account_id, point
+        ) m2 ON m1.account_id = m2.account_id AND m1.point = m2.point AND DATE(m1.statistical_date) = DATE(m2.max_date)
+        WHERE 1=1
+        <if test="userAccountIds != null and userAccountIds.size() > 0">
+            AND m1.account_id IN
+            <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        ) tmp
+        GROUP BY account_id
+        ) mpd_agg ON mpd_agg.account_id = ocr_agg.account_id
+
+        <!-- ====================== 核心修复：用户信息匹配逻辑 ====================== -->
+        LEFT JOIN (
+        SELECT
+        account_id,
+        MAX(CASE WHEN rn = 1 THEN follows END) AS latest_follows,
+        MAX(CASE WHEN rn = 1 THEN fans END) AS latest_fans,
+        MAX(CASE WHEN rn = 1 THEN interaction END) AS latest_interaction,
+        MAX(nickname) AS nickname,
+        COALESCE(MAX(CASE WHEN rn = 1 THEN fans END) - MIN(CASE WHEN rn = 2 THEN fans END), 0) AS fans_increment
+        FROM (
+        SELECT
+        account_id,
+        fans,
+        nickname,
+        follows,
+        interaction,
+        collection_time,
+        ROW_NUMBER() OVER (
+        PARTITION BY account_id
+        ORDER BY
+        -- 优先：和作品最大日期 同一天 的数据
+        CASE WHEN DATE(collection_time) = DATE((SELECT MAX(collection_time) FROM social_s_xhs_data_overview_traffic_analysis
+        WHERE account_id = uio.account_id)) THEN 0 ELSE 1 END,
+        collection_time DESC
+        ) AS rn
+        FROM social_s_xhs_user_info_ocr uio
+        WHERE 1=1
+        <if test="accountIds != null and accountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        <if test="userAccountIds != null and userAccountIds.size() > 0">
+            AND account_id IN
+            <foreach collection="userAccountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+        </if>
+        <if test="appId != null and appId != ''">
+            AND source_type = #{appId}
+        </if>
+        <choose>
+            <when test="endTime != null">
+                AND DATE(collection_time) &lt;= DATE(#{endTime})
+            </when>
+            <otherwise>
+                AND DATE(collection_time) &lt;= DATE((SELECT MAX(collection_time) FROM social_s_xhs_data_overview_traffic_analysis WHERE account_id = uio.account_id))
+            </otherwise>
+        </choose>
+        ) AS ranked_data
+        WHERE rn &lt;= 2
+        GROUP BY account_id
+        ) ui ON ui.account_id = ocr_agg.account_id
+
+        LEFT JOIN mobile_device md ON a.device_ip = md.device_ip
+        LEFT JOIN social_account_suite_org aso ON a.id = aso.account_id
+        LEFT JOIN social_mobile_suite ms ON aso.suite_id = ms.id
+
+        GROUP BY
+        a.id, ui.nickname, ms.suite_name, md.device_status, a.total_active_time, md.device_ip,
+        ui.account_id, ui.latest_fans, ui.latest_follows, ui.latest_interaction, ui.fans_increment,
+        ocr_agg.interactions, ocr_agg.total_views, ocr_agg.clickRate, ocr_agg.avgWatchDuration, ocr_agg.totalPosts,
+        ocr_agg.max_collection_time, ocr_agg.completeRate, mpd_agg.actives, mpd_agg.posts, mpd_agg.comments,
+        mpd_agg.flowing, md.id
+
+        ORDER BY
+        CASE WHEN actives IS NULL THEN 1 ELSE 0 END,
+        actives DESC,
+        maxCollectionTime DESC
+    </select>
+
+
+    <!--
+        【已废弃，保留作参考】本 SQL 已无任何调用方（数据中心已改为 DataCenterAccountAggregator /
+        DataCenterHotPostAggregator 的多查询 + 聚合实现），请勿再使用或在此基础上修改。
+    -->
+    <select id="selectHotPostDataByIds"
+            resultType="cn.callfans.social.api.config.api.entities.DataCenterOverviewHotPostAll"
+            parameterType="java.util.List">
+        SELECT * FROM (
+        SELECT combined_results.*,
+        ROW_NUMBER() OVER (PARTITION BY workUrl ORDER BY updateTime DESC, id DESC) as final_rn
+        FROM (
+        <if test="lockIds != null and lockIds.size() > 0">
+            SELECT
+            ocr.id,
+            md.device_ip as deviceIp,
+            md.device_status as deviceStatus,
+            ui.nickname as nickname,
+            ocr.post_remark as remark,
+            stl.create_time as publishTime,
+            st.task_tag AS workTag,
+            ocr.title as title,
+            ocr.url AS workUrl,
+            ocr.type as workType,
+            ocr.exposure_count AS exposures,
+            ocr.collection_time AS updateTime,
+            ocr.view_count AS views,
+            ocr.likes,
+            ocr.comments,
+            ocr.collects,
+            ocr.shares,
+            ocr.followers_gained as fansIncrements,
+            (
+            COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+            ) AS interactions,
+            ROUND(
+            (
+            (
+            COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+            ) / NULLIF(CAST(ocr.view_count AS UNSIGNED), 0)
+            ) * 100,
+            2
+            ) AS interactionRate,
+            ROUND(CAST(ocr.click_rate AS DECIMAL(10, 2)), 2) AS clickRate,
+            ROUND(CAST(ocr.avg_watch_duration AS DECIMAL(10, 2)), 2) AS avgWatchDuration,
+            NULLIF(ROUND(CAST(ocr.completion_rate AS DECIMAL(10, 2)), 2), 0) AS completeRate,
+            ocr.source_homepage as sourceHomepage,
+            (
+            COALESCE(CAST(ocr.likes AS UNSIGNED), 0) * 1 +
+            COALESCE(CAST(ocr.collects AS UNSIGNED), 0) * 1 +
+            COALESCE(CAST(ocr.comments AS UNSIGNED), 0) * 4 +
+            COALESCE(CAST(ocr.shares AS UNSIGNED), 0) * 4 +
+            COALESCE(CAST(ui.follows AS UNSIGNED), 0) * 8
+            ) AS weightScore,
+            md.id as deviceId,
+            md.device_idx as deviceIdx,
+            md.device_no as deviceNum,
+            md.device_aliases as deviceAliases,
+            md.conn_ip as connIp,
+            md.conn_port as connPort,
+            ocr.account_id as accountId
+            FROM (
+            SELECT *,
+            ROW_NUMBER() OVER (
+            PARTITION BY url
+            ORDER BY collection_time DESC, id DESC
+            ) AS rn
+            FROM social_s_xhs_data_overview_traffic_analysis
+            WHERE id IN
+            <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            <if test="startTime != null or endTime != null">
+                AND (
+                <if test="startTime != null">
+                    DATE(collection_time) >= DATE(#{startTime})
+                </if>
+                <if test="startTime != null and endTime != null">
+                    AND
+                </if>
+                <if test="endTime != null">
+                    DATE(collection_time) &lt;= DATE(#{endTime})
+                </if>
+                )
+            </if>
+            ) ocr
+            LEFT JOIN (
+            SELECT
+            post_link,
+            system_task_id,
+            create_time
+            FROM (
+            SELECT
+            post_link,
+            system_task_id,
+            create_time,
+            ROW_NUMBER() OVER(PARTITION BY post_link ORDER BY create_time DESC) as rn
+            FROM social_system_task_log
+            ) t
+            WHERE rn = 1
+            ) as stl ON stl.post_link = ocr.url
+            LEFT JOIN social_system_task st ON st.id = stl.system_task_id and st.program_category='FT'
+            LEFT JOIN (
+            SELECT
+            t.ocr_id,
+            t.account_id,
+            t.follows,
+            t.nickname,
+            t.interaction,
+            t.collection_time
+            FROM (
+            SELECT
+            ocr_inner.id as ocr_id,
+            ui_inner.account_id,
+            ui_inner.follows,
+            ui_inner.nickname,
+            ui_inner.interaction,
+            ui_inner.collection_time,
+            ROW_NUMBER() OVER(
+            PARTITION BY ocr_inner.id
+            ORDER BY ABS(<choose><when test="_databaseId == 'sqlite'">strftime('%s', ui_inner.collection_time) - strftime('%s', ocr_inner.collection_time)</when><otherwise>TIMESTAMPDIFF(SECOND, ui_inner.collection_time, ocr_inner.collection_time)</otherwise></choose>), ui_inner.id DESC
+            ) as rn
+            FROM (
+            SELECT *
+            FROM social_s_xhs_data_overview_traffic_analysis
+            WHERE id IN
+            <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+            <if test="startTime != null or endTime != null">
+                AND (
+                <if test="startTime != null">
+                    DATE(collection_time) >= DATE(#{startTime})
+                </if>
+                <if test="startTime != null and endTime != null">
+                    AND
+                </if>
+                <if test="endTime != null">
+                    DATE(collection_time) &lt;= DATE(#{endTime})
+                </if>
+                )
+            </if>
+            ) ocr_inner
+            LEFT JOIN social_s_xhs_user_info_ocr ui_inner ON ocr_inner.account_id = ui_inner.account_id
+            WHERE ui_inner.collection_time IS NOT NULL
+            ) t
+            WHERE t.rn = 1
+            ) ui ON ocr.id = ui.ocr_id
+            INNER JOIN social_account a ON a.id = ocr.account_id AND a.deleted = 0
+            LEFT JOIN mobile_device md ON a.device_ip = md.device_ip
+            LEFT JOIN social_account_suite_org aso ON a.id = aso.account_id
+            LEFT JOIN social_mobile_suite ms ON aso.suite_id = ms.id
+            WHERE ocr.rn = 1
+            GROUP BY
+            ocr.id,
+            ocr.account_id,
+            md.device_ip,
+            ui.nickname,
+            ui.follows,
+            ocr.post_remark,
+            stl.create_time,
+            st.task_tag,
+            ocr.title,
+            ocr.url,
+            ocr.type,
+            ocr.exposure_count,
+            ocr.collection_time,
+            ocr.view_count,
+            ocr.likes,
+            ocr.comments,
+            ocr.collects,
+            ocr.shares,
+            ocr.followers_gained,
+            ocr.click_rate,
+            ocr.avg_watch_duration,
+            ocr.source_homepage,
+            ocr.completion_rate,
+            md.id,
+            md.device_idx,
+            md.device_no,
+            md.device_aliases,
+            md.conn_ip,
+            md.conn_port
+
+            <if test="(startTime != null or endTime != null) or (accountIds != null and accountIds.size() > 0)">
+                UNION ALL
+            </if>
+        </if>
+
+        <!-- ====================== -->
+        <!-- 非锁定数据：受时间限制 -->
+        <!-- ====================== -->
+        <if test="(startTime != null or endTime != null) or (accountIds != null and accountIds.size() > 0)">
+            SELECT
+            ocr.id,
+            md.device_ip as deviceIp,
+            md.device_status as deviceStatus,
+            ui.nickname as nickname,
+            ocr.post_remark as remark,
+            stl.create_time as publishTime,
+            st.task_tag AS workTag,
+            ocr.title as title,
+            ocr.url AS workUrl,
+            ocr.type as workType,
+            ocr.exposure_count AS exposures,
+            ocr.collection_time AS updateTime,
+            ocr.view_count AS views,
+            ocr.likes,
+            ocr.comments,
+            ocr.collects,
+            ocr.shares,
+            ocr.followers_gained as fansIncrements,
+            (
+            COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+            ) AS interactions,
+            ROUND(
+            (
+            (
+            COALESCE(CAST(ocr.likes AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.collects AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.comments AS UNSIGNED), 0) +
+            COALESCE(CAST(ocr.shares AS UNSIGNED), 0)
+            ) / NULLIF(CAST(ocr.view_count AS UNSIGNED), 0)
+            ) * 100,
+            2
+            ) AS interactionRate,
+            ROUND(CAST(ocr.click_rate AS DECIMAL(10, 2)), 2) AS clickRate,
+            ROUND(CAST(ocr.avg_watch_duration AS DECIMAL(10, 2)), 2) AS avgWatchDuration,
+            NULLIF(ROUND(CAST(ocr.completion_rate AS DECIMAL(10, 2)), 2), 0) AS completeRate,
+            ocr.source_homepage as sourceHomepage,
+            (
+            COALESCE(CAST(ocr.likes AS UNSIGNED), 0) * 1 +
+            COALESCE(CAST(ocr.collects AS UNSIGNED), 0) * 1 +
+            COALESCE(CAST(ocr.comments AS UNSIGNED), 0) * 4 +
+            COALESCE(CAST(ocr.shares AS UNSIGNED), 0) * 4 +
+            COALESCE(CAST(ui.follows AS UNSIGNED), 0) * 8
+            ) AS weightScore,
+            md.id as deviceId,
+            md.device_idx as deviceIdx,
+            md.device_no as deviceNum,
+            md.device_aliases as deviceAliases,
+            md.conn_ip as connIp,
+            md.conn_port as connPort,
+            ocr.account_id as accountId
+            FROM (
+            SELECT *,
+            ROW_NUMBER() OVER (
+            PARTITION BY url
+            ORDER BY collection_time DESC, id DESC
+            ) AS rn
+            FROM social_s_xhs_data_overview_traffic_analysis
+            WHERE 1=1
+            <if test="lockIds != null and lockIds.size() > 0">
+                AND id NOT IN
+                <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="accountIds != null and accountIds.size() > 0">
+                AND id IN
+                <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="startTime != null">
+                AND DATE(collection_time) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(collection_time) &lt;= DATE(#{endTime})
+            </if>
+            ) ocr
+            LEFT JOIN (
+            SELECT
+            post_link,
+            system_task_id,
+            create_time
+            FROM (
+            SELECT
+            post_link,
+            system_task_id,
+            create_time,
+            ROW_NUMBER() OVER(PARTITION BY post_link ORDER BY create_time DESC) as rn
+            FROM social_system_task_log
+            ) t
+            WHERE rn = 1
+            ) as stl ON stl.post_link = ocr.url
+            LEFT JOIN social_system_task st ON st.id = stl.system_task_id and st.program_category='FT'
+            LEFT JOIN (
+            SELECT
+            t.ocr_id,
+            t.account_id,
+            t.follows,
+            t.nickname,
+            t.interaction,
+            t.collection_time
+            FROM (
+            SELECT
+            ocr_inner.id as ocr_id,
+            ui_inner.account_id,
+            ui_inner.follows,
+            ui_inner.nickname,
+            ui_inner.interaction,
+            ui_inner.collection_time,
+            ROW_NUMBER() OVER(
+            PARTITION BY ocr_inner.id
+            ORDER BY ABS(<choose><when test="_databaseId == 'sqlite'">strftime('%s', ui_inner.collection_time) - strftime('%s', ocr_inner.collection_time)</when><otherwise>TIMESTAMPDIFF(SECOND, ui_inner.collection_time, ocr_inner.collection_time)</otherwise></choose>), ui_inner.id DESC
+            ) as rn
+            FROM (
+            SELECT *
+            FROM social_s_xhs_data_overview_traffic_analysis
+            WHERE 1=1
+            <if test="lockIds != null and lockIds.size() > 0">
+                AND id NOT IN
+                <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <if test="accountIds != null and accountIds.size() > 0">
+                AND id IN
+                <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+            <if test="startTime != null">
+                AND DATE(collection_time) >= DATE(#{startTime})
+            </if>
+            <if test="endTime != null">
+                AND DATE(collection_time) &lt;= DATE(#{endTime})
+            </if>
+            ) ocr_inner
+            LEFT JOIN social_s_xhs_user_info_ocr ui_inner ON ocr_inner.account_id = ui_inner.account_id
+            WHERE ui_inner.collection_time IS NOT NULL
+            ) t
+            WHERE t.rn = 1
+            ) ui ON ocr.id = ui.ocr_id
+            INNER JOIN social_account a ON a.id = ocr.account_id AND a.deleted = 0
+            LEFT JOIN mobile_device md ON a.device_ip = md.device_ip
+            LEFT JOIN social_account_suite_org aso ON a.id = aso.account_id
+            LEFT JOIN social_mobile_suite ms ON aso.suite_id = ms.id
+            WHERE ocr.rn = 1
+            GROUP BY
+            ocr.id,
+            ocr.account_id,
+            md.device_ip,
+            ui.nickname,
+            ui.follows,
+            ocr.post_remark,
+            stl.create_time,
+            st.task_tag,
+            ocr.title,
+            ocr.url,
+            ocr.type,
+            ocr.exposure_count,
+            ocr.collection_time,
+            ocr.view_count,
+            ocr.likes,
+            ocr.comments,
+            ocr.collects,
+            ocr.shares,
+            ocr.followers_gained,
+            ocr.click_rate,
+            ocr.avg_watch_duration,
+            ocr.source_homepage,
+            ocr.completion_rate,
+            md.id,
+            md.device_idx,
+            md.device_no,
+            md.device_aliases,
+            md.conn_ip,
+            md.conn_port
+        </if>
+
+        ) AS combined_results
+        ) AS deduplicated_results
+        WHERE final_rn = 1
+        ORDER BY
+        CASE WHEN id IN
+        <if test="lockIds != null and lockIds.size() > 0">
+            <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                #{id}
+            </foreach>
+        </if>
+        <if test="lockIds == null or lockIds.size() == 0">
+            (NULL)
+        </if>
+        THEN 0 ELSE 1 END,
+        CASE WHEN publishTime IS NULL THEN 1 ELSE 0 END,
+        publishTime DESC,
+        updateTime DESC
+    </select>
+
+    <!--
+        整型转换片段：把 double 指标列按“截断取整”转成整数，与 Java 侧原 BigDecimal.longValue() 口径一致。
+        用法：<include refid="toInt"><property name="c" value="psm.like_count"/></include>
+    -->
+    <sql id="toInt"><choose><when test="_databaseId == 'sqlite'">CAST(${c} AS INTEGER)</when><otherwise>CAST(${c} AS SIGNED)</otherwise></choose></sql>
+
+    <!--
+        social_post_metrics 的公共过滤条件。
+        时间范围：updated_at >= rangeStart AND updated_at < rangeEndExclusive（半开区间，由 Java 侧规整为
+        “起始日 00:00:00”与“结束日次日 00:00:00”），不再对列套 DATE()，可以走 (source_type, account_id, updated_at) /
+        (updated_at) 索引。语义与原 DATE(updated_at) BETWEEN DATE(start) AND DATE(end) 完全一致。
+    -->
+    <sql id="postMetricsFilter">
+        <if test="sourceType != null and sourceType != ''">
+            AND psm.source_type = #{sourceType}
+        </if>
+        <if test="rangeStart != null">
+            AND psm.updated_at &gt;= #{rangeStart}
+        </if>
+        <if test="rangeEndExclusive != null">
+            AND psm.updated_at &lt; #{rangeEndExclusive}
+        </if>
+    </sql>
+
+    <!--
+        读取 social_post_metrics 原始行（热帖页 / 其他数据页 / 导出选中行用）。
+        指标列是 DOUBLE，实体是 String，这里统一 CAST 成 CHAR（保持原有输出格式，如 "1234.0"）。
+        只有指定 limit 时才排序（聚合/去重调用方自己排序，不需要数据库做全量 filesort）。
+        ids 直接对主键 id 比较（SQLite 对 INTEGER 主键的文本参数按数值亲和性比较），不再 CAST(id AS CHAR) 破坏主键索引。
+    -->
+    <select id="selectPostMetrics"
+            resultType="cn.callfans.social.api.config.api.entities.DataOverviewTrafficAnalysis">
+        SELECT
+            CAST(psm.id AS CHAR) AS id,
+            psm.device_ip AS deviceIp,
+            psm.account_id AS accountId,
+            psm.source_type AS sourceType,
+            psm.url AS url,
+            psm.title AS title,
+            psm.content_type AS type,
+            CAST(psm.completion_rate AS CHAR) AS completionRate,
+            CAST(psm.exposure AS CHAR) AS exposureCount,
+            CAST(psm.view_count AS CHAR) AS viewCount,
+            CAST(psm.click_rate AS CHAR) AS clickRate,
+            CAST(psm.avg_watch_duration AS CHAR) AS avgWatchDuration,
+            CAST(psm.followers_gained AS CHAR) AS followersGained,
+            CAST(psm.like_count AS CHAR) AS likes,
+            CAST(psm.comment_count AS CHAR) AS comments,
+            CAST(psm.favorite_count AS CHAR) AS collects,
+            CAST(psm.share_count AS CHAR) AS shares,
+            CAST(psm.bullet AS CHAR) AS bullet,
+            CAST(psm.source_homepage AS CHAR) AS sourceHomepage,
+            CAST(psm.exit_2s AS CHAR) AS exitRate2s,
+            psm.updated_at AS collectionTime
+        FROM social_post_metrics psm
+        WHERE 1=1
+            <include refid="postMetricsFilter"/>
+            <if test="accountIds != null and accountIds.size() > 0">
+                AND psm.account_id IN
+                <foreach collection="accountIds" item="aid" open="(" separator="," close=")">
+                    #{aid}
+                </foreach>
+            </if>
+            <if test="accountIdLike != null and accountIdLike != ''">
+                AND psm.account_id LIKE CONCAT('%', #{accountIdLike}, '%')
+            </if>
+            <if test="ids != null and ids.size() > 0">
+                AND psm.id IN
+                <foreach collection="ids" item="iid" open="(" separator="," close=")">
+                    #{iid}
+                </foreach>
+            </if>
+        <if test="limit != null">
+            ORDER BY psm.updated_at DESC
+            LIMIT #{limit}
+        </if>
+    </select>
+
+    <!--
+        账号列表行集来源之一：时间范围内在 social_post_metrics 有数据的账号（按平台）。
+    -->
+    <select id="selectPostMetricAccountIds" resultType="java.lang.String">
+        SELECT DISTINCT psm.account_id
+        FROM social_post_metrics psm
+        WHERE psm.account_id IS NOT NULL
+            <include refid="postMetricsFilter"/>
+    </select>
+
+    <!--
+        账号列表行集来源之二：时间范围内在 user_info_ocr（账号快照）有数据的账号。
+        不带 source_type 条件：平台过滤由 social_account.app_id 完成（账号 id 全局唯一），
+        这样该查询只读 (account_id, collection_time) 索引即可覆盖，不回表。
+    -->
+    <select id="selectUserInfoAccountIds" resultType="java.lang.String">
+        SELECT DISTINCT o.account_id
+        FROM social_s_xhs_user_info_ocr o
+        WHERE o.account_id IS NOT NULL AND o.account_id != ''
+            <if test="rangeStart != null">
+                AND o.collection_time &gt;= #{rangeStart}
+            </if>
+            <if test="rangeEndExclusive != null">
+                AND o.collection_time &lt; #{rangeEndExclusive}
+            </if>
+    </select>
+
+    <!--
+        按账号一次聚合作品指标（账号页：基础/互动/测点三类字段共用）。
+        口径与原 Java stream 聚合一致：
+          interactions = SUM(点赞+收藏+评论+分享)，各列先截断取整、NULL 当 0；
+          totalViews / totalComments / followersGained = SUM(截断取整)；
+          avgXxx = AVG(列, NULL 当 0)（原 Java：每个帖子的值取平均，缺失按 0）；
+          maxCollectionTime = MAX(updated_at)。
+    -->
+    <select id="aggregatePostMetricsByAccount"
+            resultType="cn.callfans.social.api.config.api.vo.datacenter.PostMetricAggVO">
+        SELECT
+            psm.account_id AS accountId,
+            COUNT(*) AS totalPosts,
+            SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.like_count"/></include>, 0)
+              + COALESCE(<include refid="toInt"><property name="c" value="psm.favorite_count"/></include>, 0)
+              + COALESCE(<include refid="toInt"><property name="c" value="psm.comment_count"/></include>, 0)
+              + COALESCE(<include refid="toInt"><property name="c" value="psm.share_count"/></include>, 0)) AS interactions,
+            SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.view_count"/></include>, 0)) AS totalViews,
+            SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.comment_count"/></include>, 0)) AS totalComments,
+            SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.like_count"/></include>, 0)) AS totalLikes,
+            SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.favorite_count"/></include>, 0)) AS totalCollects,
+            SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.followers_gained"/></include>, 0)) AS followersGained,
+            AVG(COALESCE(psm.click_rate, 0)) AS avgClickRate,
+            AVG(COALESCE(psm.avg_watch_duration, 0)) AS avgWatchDuration,
+            AVG(COALESCE(psm.completion_rate, 0)) AS avgCompletionRate,
+            MAX(psm.updated_at) AS maxCollectionTime
+        FROM social_post_metrics psm
+        WHERE psm.account_id IN
+            <foreach collection="accountIds" item="aid" open="(" separator="," close=")">
+                #{aid}
+            </foreach>
+            <include refid="postMetricsFilter"/>
+        GROUP BY psm.account_id
+    </select>
+
+    <!--
+        热帖页 / 其他数据页“总计”：整体聚合，不再把全部作品行拉到 Java。
+        exposure/view/like/comment/favorite/share/followers_gained 按 DOUBLE 求和（与原 mapToDouble.sum 一致），
+        interactions 按“每列截断取整后相加”求和（与原 mapToLong 一致）。
+    -->
+    <select id="sumPostMetrics" resultType="cn.callfans.social.api.config.api.vo.datacenter.PostMetricSumVO">
+        SELECT
+            COUNT(*) AS postCount,
+            COALESCE(SUM(psm.exposure), 0) AS exposures,
+            COALESCE(SUM(psm.view_count), 0) AS views,
+            COALESCE(SUM(psm.like_count), 0) AS likes,
+            COALESCE(SUM(psm.comment_count), 0) AS comments,
+            COALESCE(SUM(psm.favorite_count), 0) AS collects,
+            COALESCE(SUM(psm.share_count), 0) AS shares,
+            COALESCE(SUM(psm.followers_gained), 0) AS followersGained,
+            COALESCE(SUM(COALESCE(<include refid="toInt"><property name="c" value="psm.like_count"/></include>, 0)
+              + COALESCE(<include refid="toInt"><property name="c" value="psm.favorite_count"/></include>, 0)
+              + COALESCE(<include refid="toInt"><property name="c" value="psm.comment_count"/></include>, 0)
+              + COALESCE(<include refid="toInt"><property name="c" value="psm.share_count"/></include>, 0)), 0) AS interactions
+        FROM social_post_metrics psm
+        WHERE 1=1
+            <include refid="postMetricsFilter"/>
+            <if test="accountIds != null and accountIds.size() > 0">
+                AND psm.account_id IN
+                <foreach collection="accountIds" item="aid" open="(" separator="," close=")">
+                    #{aid}
+                </foreach>
+            </if>
+    </select>
+
+    <!--
+        账号快照（Lite：取代 TDengine sma_metrics.user_metrics）。
+        对每个传入的 account_id，取 social_s_xhs_user_info_ocr 中满足
+            collection_time &lt; untilExclusive（可空）且 collection_time &lt; beforeExclusive（可空）
+        的最新一行（collection_time DESC, rowid DESC）。
+        写法：由传入的账号 id 列表生成驱动行 → 每个账号一次相关子查询（走 (account_id, collection_time) 索引，
+        LIMIT 1 即停）→ 再按 rowid 回表取列。不做整表窗口函数分区。
+        仅 SQLite 方言可用（依赖 rowid）；MySQL（TDengine 模式）不会调用本查询。
+    -->
+    <select id="selectUserInfoSnapshots" resultType="cn.callfans.social.api.config.api.vo.datacenter.UserInfoSnapshotVO">
+        <if test="_databaseId == 'sqlite'">
+        SELECT
+            o.account_id AS accountId,
+            o.nickname AS nickname,
+            o.fans AS fans,
+            o.follows AS follows,
+            o.interaction AS interaction
+        FROM (
+            SELECT (
+                SELECT o2.rowid
+                FROM social_s_xhs_user_info_ocr o2
+                WHERE o2.account_id = t.aid
+                    <if test="beforeExclusive != null">
+                        AND o2.collection_time &lt; #{beforeExclusive}
+                    </if>
+                    <if test="untilExclusive != null">
+                        AND o2.collection_time &lt; #{untilExclusive}
+                    </if>
+                ORDER BY o2.collection_time DESC, o2.rowid DESC
+                LIMIT 1
+            ) AS rid
+            FROM (
+                <foreach collection="accountIds" item="aid" separator=" UNION ALL ">
+                    SELECT #{aid} AS aid
+                </foreach>
+            ) t
+        ) r
+        JOIN social_s_xhs_user_info_ocr o ON o.rowid = r.rid
+        </if>
+        <if test="_databaseId != 'sqlite'">
+        SELECT NULL AS accountId WHERE 1=0
+        </if>
+    </select>
+
+    <!--
+        社群数：每个账号不同 group_name 的个数（与账号页“社群数”展示口径一致：group_name 非空，按账号去重）。
+        rangeStart / rangeEndExclusive 均为空时统计账号全部历史（账号页展示用）。
+        走 (acc_id, update_time, group_name) 覆盖索引。
+    -->
+    <select id="selectGroupCounts" resultType="cn.callfans.social.api.config.api.vo.datacenter.GroupCountVO">
+        SELECT
+            CAST(ipoa.acc_id AS CHAR) AS accountId,
+            COUNT(DISTINCT ipoa.group_name) AS groupNum
+        FROM social_internet_public_opinion_analysis ipoa
+        WHERE ipoa.acc_id IN
+            <foreach collection="accountIds" item="aid" open="(" separator="," close=")">
+                #{aid}
+            </foreach>
+            AND ipoa.group_name IS NOT NULL AND ipoa.group_name != ''
+            <if test="rangeStart != null">
+                AND ipoa.update_time &gt;= #{rangeStart}
+            </if>
+            <if test="rangeEndExclusive != null">
+                AND ipoa.update_time &lt; #{rangeEndExclusive}
+            </if>
+        GROUP BY ipoa.acc_id
+    </select>
+
+</mapper>

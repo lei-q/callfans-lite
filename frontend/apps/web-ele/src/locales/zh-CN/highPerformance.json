@@ -1,0 +1,113 @@
+{
+  "highPerformance": {
+    "title": "高性能设置",
+    "currentMode": "当前运行模式",
+    "modeStandard": "标准模式",
+    "modeHigh": "高性能模式",
+    "standard": "标准",
+    "mode": "模式",
+    "pendingRestart": "有待重启生效的更改：点击下方「应用并重启」后生效",
+    "insecure": "配置文件权限过宽，已被忽略（应用按标准模式运行）。请将 ~/CallFans/config/runtime.json 的权限改为仅本人可读写（chmod 600），或重新保存。",
+    "corrupt": "配置文件无法解析或内容不合法，已被忽略（应用按标准模式运行）。重新保存即可修复。",
+    "noShell": "当前不是桌面应用环境：保存并「应用」后需要手动重启 CallFans Lite 才会生效。",
+    "pendingImpl": "待实施（需迁移向导）",
+    "switchBtn": "切换生效",
+    "test": "测试连接",
+    "save": "保存",
+    "saveInfoOnly": "保存连接信息",
+    "saved": "已保存",
+    "cancel": "取消",
+    "unsaved": "缓存或定时有未保存的修改，请先保存",
+    "manualRestart": "配置已登记。当前不是桌面应用，请手动退出并重新打开 CallFans Lite 后生效。",
+    "rolledBack": "新配置无法启动，已自动还原为上一份可用配置。",
+    "portChanged": "重启时原端口被占用，已换用新端口，登录态可能丢失，需要重新登录。",
+    "cache": {
+      "title": "缓存",
+      "internal": "标准（内置）",
+      "external": "外部 Redis",
+      "desc": "标准模式使用随应用启动的内置 Redis 兼容进程；高性能模式改用你自己的外部 Redis。切换不会迁移已有缓存数据。",
+      "host": "主机地址",
+      "port": "端口",
+      "database": "库编号",
+      "password": "密码",
+      "ssl": "启用 SSL/TLS",
+      "embeddedRunning": "内置 Redis 兼容进程正在运行"
+    },
+    "job": {
+      "title": "定时任务",
+      "internal": "标准（本机定时器）",
+      "desc": "标准模式由本机定时器调度；高性能模式连接 XXL-JOB 调度中心。动态任务存放在不同位置，切换后需要重新创建。",
+      "adminAddresses": "调度中心地址",
+      "adminUser": "管理员账号",
+      "adminPassword": "管理员密码",
+      "executorIp": "执行器 IP",
+      "executorIpHint": "留空自动获取本机 IP",
+      "executorPort": "执行器端口",
+      "dynamicWarning": "当前有 {n} 个本机动态任务不会被带到调度中心，切换后需要重新创建。",
+      "confirmCheck": "我已知晓，切换后需要重新创建这些任务",
+      "confirmFirst": "请先勾选确认：本机动态任务不会带到调度中心"
+    },
+    "storage": {
+      "title": "文件存储",
+      "internal": "标准（本地磁盘）",
+      "external": "外部 MinIO",
+      "desc": "目前只能填写、测试并保存连接信息，不会切换：切换需要迁移向导（待实施）。",
+      "endpoint": "服务地址",
+      "bucketPrefix": "桶前缀"
+    },
+    "db": {
+      "title": "数据库",
+      "internal": "标准（本机 SQLite）",
+      "external": "外部 MySQL",
+      "desc": "目前只能填写、测试并保存连接信息，不会切换：切换需要迁移向导（待实施）。测试只读，会检查三个库是否存在、是否为空。",
+      "host": "主机地址",
+      "port": "端口",
+      "username": "用户名",
+      "password": "密码"
+    },
+    "secret": {
+      "set": "已设置",
+      "change": "修改",
+      "clear": "清除",
+      "keep": "保持不变",
+      "willClear": "输入新值；留空保存则清除"
+    },
+    "apply": {
+      "btn": "应用并重启",
+      "title": "应用并重启",
+      "confirmBtn": "应用并重启",
+      "confirmIntro": "将保存的缓存 / 定时配置应用并重启内置后端：",
+      "interrupt": "服务会短暂中断，进行中的请求会失败",
+      "noMigrate": "缓存数据不会迁移（外部 Redis 里是全新的）",
+      "relogin": "登录态可能需要重新登录",
+      "manual": "当前不是桌面应用：应用后需要手动重启"
+    },
+    "rollback": {
+      "btn": "还原为标准模式",
+      "title": "还原为标准模式",
+      "confirmBtn": "还原并重启",
+      "confirm": "将缓存和定时切回标准（内置）模式并重启后端，连接信息会保留。确定吗？"
+    },
+    "restarting": {
+      "stopping": "正在重启后端…",
+      "waiting": "等待服务就绪…",
+      "elapsed": "已等待 {n} 秒",
+      "done": "已重启，新配置已生效",
+      "timeout": "等待超时：后端尚未就绪。桌面应用会在启动失败时自动还原配置，请稍后刷新页面查看。",
+      "failed": "重启请求失败"
+    },
+    "errors": {
+      "hostRequired": "请填写主机地址",
+      "hostFormat": "只填主机名或 IP，不要带协议、端口、路径或账号",
+      "portRange": "端口需在 1–65535 之间",
+      "dbIndex": "库编号需在 0–255 之间",
+      "addressRequired": "请填写调度中心地址",
+      "urlFormat": "地址需以 http:// 或 https:// 开头，且不能包含账号密码（多个地址用逗号分隔，最多 5 个）",
+      "groupId": "groupId 需为正整数",
+      "appname": "只能包含字母、数字、点、下划线和连字符（最长 64 位）",
+      "bucket": "只能包含小写字母、数字、点和连字符",
+      "dbName": "库名只能包含字母、数字、下划线和连字符（最长 64 位）",
+      "illegalChar": "含有换行等非法字符"
+    }
+  }
+}

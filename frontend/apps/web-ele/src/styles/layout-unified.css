@@ -1,0 +1,210 @@
+/* 前后台统一布局样式：顶栏、标签栏、内容区、侧栏菜单 */
+
+/* plain 主按钮不能被下面的实心样式覆盖，否则会变成蓝底+主色字导致看不见文案 */
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  --el-button-bg-color: hsl(var(--primary));
+  --el-button-border-color: hsl(var(--primary));
+  --el-button-hover-bg-color: hsl(var(--primary-600));
+  --el-button-hover-border-color: hsl(var(--primary-600));
+  --el-button-active-bg-color: hsl(var(--primary-700));
+  --el-button-active-border-color: hsl(var(--primary-700));
+  background-color: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary)) !important;
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):hover,
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):focus,
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):focus-visible {
+  background-color: hsl(var(--primary-600)) !important;
+  border-color: hsl(var(--primary-600)) !important;
+}
+
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):active {
+  background-color: hsl(var(--primary-700)) !important;
+  border-color: hsl(var(--primary-700)) !important;
+}
+
+.el-button.is-link.el-button--primary,
+.el-button.is-text.el-button--primary {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 表格操作列：英文不换行、不挤到下一行 */
+.table-action-cell,
+.action-cell,
+.action-box {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.table-action-cell :deep(.el-button.is-link),
+.table-action-cell :deep(.el-button.is-text),
+.action-cell :deep(.el-button.is-link),
+.action-cell :deep(.el-button.is-text),
+.action-box :deep(.el-button.is-link),
+.action-box :deep(.el-button.is-text) {
+  flex-shrink: 0;
+  padding: 0 4px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.table-action-cell :deep(.el-dropdown),
+.action-cell :deep(.el-dropdown) {
+  flex-shrink: 0;
+}
+
+/* 暗色主题弹框：只覆盖文字颜色 */
+html.dark .el-message-box__title,
+body.dark .el-message-box__title,
+.dark .el-message-box__title {
+  color: #f3f4f6 !important;
+}
+
+html.dark .el-message-box__title span,
+body.dark .el-message-box__title span,
+.dark .el-message-box__title span {
+  color: #f3f4f6 !important;
+}
+
+html.dark .el-message-box__content,
+body.dark .el-message-box__content,
+.dark .el-message-box__content,
+html.dark .el-message-box__container,
+body.dark .el-message-box__container,
+.dark .el-message-box__container,
+html.dark .el-message-box__message,
+body.dark .el-message-box__message,
+.dark .el-message-box__message,
+html.dark .el-message-box__message p,
+body.dark .el-message-box__message p,
+.dark .el-message-box__message p {
+  color: #d1d5db !important;
+}
+
+html.dark .el-message-box__content *,
+body.dark .el-message-box__content *,
+.dark .el-message-box__content * {
+  color: #d1d5db !important;
+}
+
+html.dark .el-message-box__headerbtn,
+body.dark .el-message-box__headerbtn,
+.dark .el-message-box__headerbtn {
+  color: #9ca3af !important;
+}
+
+html.dark .el-message-box__headerbtn:hover,
+body.dark .el-message-box__headerbtn:hover,
+.dark .el-message-box__headerbtn:hover {
+  color: #f3f4f6 !important;
+}
+
+/* 顶栏多标签：统一为下划线选中样式，去掉 Chrome 标签底色差异 */
+.tabs-chrome__item.group.is-active .tabs-chrome__background-content,
+.tabs-chrome__item.is-active .tabs-chrome__background-content {
+  background-color: transparent !important;
+}
+
+html.dark .tabs-chrome__item.group.is-active .tabs-chrome__background-content,
+html.dark .tabs-chrome__item.is-active .tabs-chrome__background-content,
+.dark .tabs-chrome__item.group.is-active .tabs-chrome__background-content,
+.dark .tabs-chrome__item.is-active .tabs-chrome__background-content {
+  background-color: transparent !important;
+}
+
+.tabs-chrome__item.group.is-active .tabs-chrome__background-before,
+.tabs-chrome__item.group.is-active .tabs-chrome__background-after,
+.tabs-chrome__item.is-active .tabs-chrome__background-before,
+.tabs-chrome__item.is-active .tabs-chrome__background-after {
+  fill: transparent !important;
+}
+
+.tab-item.is-active {
+  background-color: transparent !important;
+}
+
+/* 模板详情等内容全屏页：与画布区同色，避免顶栏条带异色 */
+main:has(.flow-container) {
+  background-color: #fff !important;
+}
+
+html.dark main:has(.flow-container),
+body.dark main:has(.flow-container),
+.dark main:has(.flow-container) {
+  background-color: #1e1e1e !important;
+}
+
+/* 侧栏菜单：iconfont 图标尺寸统一 */
+.vben-menu__icon.icon.iconfont {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--menu-item-icon-size, 16px);
+  height: var(--menu-item-icon-size, 16px);
+  font-size: var(--menu-item-icon-size, 16px);
+  line-height: 1;
+}
+
+/* 面包屑与顶栏工具区垂直对齐 */
+.vben-breadcrumb,
+.vben-breadcrumb-view {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+/* 列表页统一外边距：Page 已提供 p-4，避免页面再叠加 padding */
+.proxy-pool-page,
+.account-pool-page,
+.container-pool-page {
+  padding: 0 !important;
+}
+
+/* 表单内 el-slider 默认内边距 */
+form .el-slider {
+  padding: 0 15px !important;
+}
+form .el-input-number {
+  width: 100%;
+}
+
+.el-collapse {
+  border-color: transparent;
+}
+/*
+.customize_collapse {
+  border-color: transparent;
+}
+
+.customize_collapse .el-collapse-item__header {
+  background-color: #f4f4f5;
+  color: var(--el-text-color-primary);
+  padding: 0 16px;
+  border-radius: var(--el-border-radius-base) var(--el-border-radius-base) 0 0;
+  border-bottom: none;
+}
+
+.customize_collapse .el-collapse {
+  border-color: transparent;
+}
+
+.customize_collapse .el-collapse-item__wrap {
+  border-radius: 0 0 var(--el-border-radius-base) var(--el-border-radius-base);
+}
+
+.customize_collapse .el-collapse-item__content {
+  padding: 16px;
+}
+
+.customize_collapse .is-active .el-collapse-item__wrap {
+  border: 1px solid var(--el-border-color-lighter);
+  border-top: none;
+} */

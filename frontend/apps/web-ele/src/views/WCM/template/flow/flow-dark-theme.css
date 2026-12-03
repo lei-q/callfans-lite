@@ -1,0 +1,833 @@
+/**
+ * WCM 流程画布暗色主题
+ * 仅作用于 .flow-container 内，避免影响全局
+ */
+html.dark .flow-container,
+body.dark .flow-container,
+.dark .flow-container {
+  color: rgb(255 255 255 / 88%);
+  background: #1e1e1e;
+}
+
+/* 顶栏 */
+html.dark .flow-container .header-iconfont {
+  color: rgb(255 255 255 / 72%);
+}
+
+html.dark .flow-container .header-iconfont:hover {
+  color: #69b1ff;
+}
+
+html.dark .flow-container .header-iconfont.disabled {
+  color: rgb(255 255 255 / 28%);
+}
+
+html.dark .flow-container .header-left .el-input__wrapper,
+html.dark .flow-container .header-left .el-select__wrapper {
+  background-color: rgb(255 255 255 / 6%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 18%) inset;
+}
+
+html.dark .flow-container .header-left .el-input__inner,
+html.dark .flow-container .header-left .el-select__selected-item {
+  color: rgb(255 255 255 / 88%);
+}
+
+/* 左侧栏 */
+html.dark .flow-container .left-sidebar {
+  background-color: #1f1f1f;
+  border-right-color: #303030;
+}
+
+html.dark .flow-container .sidebar {
+  background: #1f1f1f;
+  border-right-color: #303030;
+}
+
+html.dark .flow-container .search-container,
+html.dark .flow-container .widget-tabs {
+  border-color: #303030;
+}
+
+html.dark .flow-container .search-input {
+  color: rgb(255 255 255 / 88%);
+  background: rgb(255 255 255 / 6%);
+  border-color: #434343;
+}
+
+html.dark .flow-container .search-input::placeholder {
+  color: rgb(255 255 255 / 35%);
+}
+
+html.dark .flow-container .section-title h3,
+html.dark .flow-container .widget-label,
+html.dark .flow-container .tab-item {
+  color: rgb(255 255 255 / 85%);
+}
+
+html.dark .flow-container .tab-item.active {
+  color: #69b1ff;
+}
+
+html.dark .flow-container .widget-item {
+  background: #262626;
+  border-color: #434343;
+}
+
+html.dark .flow-container .widget-item:hover {
+  border-color: #177ddc;
+}
+
+html.dark .flow-container .config-item {
+  background: transparent;
+  border-color: transparent;
+}
+
+html.dark .flow-container .no-data-text {
+  color: rgb(255 255 255 / 45%);
+}
+
+html.dark .flow-container .action-icon {
+  color: rgb(255 255 255 / 65%);
+}
+
+html.dark .flow-container .action-icon:hover {
+  color: #69b1ff;
+}
+
+/* 左侧栏滚动条（避免亮色轨道在暗色背景下突兀） */
+html.dark .flow-container .dynamic-configs-section,
+body.dark .flow-container .dynamic-configs-section,
+.dark .flow-container .dynamic-configs-section {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 22%) transparent;
+}
+
+html.dark .flow-container .dynamic-configs-section::-webkit-scrollbar,
+body.dark .flow-container .dynamic-configs-section::-webkit-scrollbar,
+.dark .flow-container .dynamic-configs-section::-webkit-scrollbar {
+  width: 6px;
+}
+
+html.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-track,
+body.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-track,
+.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-thumb,
+body.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-thumb,
+.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 18%);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+html.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-thumb:hover,
+body.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-thumb:hover,
+.dark .flow-container .dynamic-configs-section::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 32%);
+  background-clip: padding-box;
+}
+
+/* 画布区域 */
+html.dark .flow-container .center-canvas,
+html.dark .flow-container #graph-container {
+  background: #1e1e1e !important;
+}
+
+html.dark .flow-container .x6-graph-scroller {
+  background-color: #1e1e1e !important;
+}
+
+/* 勿给 x6-graph-background / x6-graph 铺实色，否则会盖住网格 */
+html.dark .flow-container .x6-graph-background {
+  background-color: transparent !important;
+}
+
+/* 仅样式化可见连线；勿作用于 wrap 热区 path（默认 stroke 很粗，黑底下会叠成「粗线」） */
+html.dark .flow-container .x6-edge path[selector='line'],
+html.dark .flow-container .x6-edge .x6-edge-line,
+html.dark .flow-container .x6-edge .x6-edge-path,
+body.dark .flow-container .x6-edge path[selector='line'],
+body.dark .flow-container .x6-edge .x6-edge-line,
+body.dark .flow-container .x6-edge .x6-edge-path,
+.dark .flow-container .x6-edge path[selector='line'],
+.dark .flow-container .x6-edge .x6-edge-line,
+.dark .flow-container .x6-edge .x6-edge-path {
+  stroke: #5b9cf5 !important;
+  stroke-width: 2px !important;
+  stroke-opacity: 0.9;
+}
+
+html.dark .flow-container .x6-edge path[selector='wrap'],
+body.dark .flow-container .x6-edge path[selector='wrap'],
+.dark .flow-container .x6-edge path[selector='wrap'],
+html.dark .flow-container .x6-edge > path:first-of-type,
+body.dark .flow-container .x6-edge > path:first-of-type,
+.dark .flow-container .x6-edge > path:first-of-type {
+  stroke: transparent !important;
+  stroke-opacity: 0 !important;
+}
+
+/* 兼容无 selector 属性的 X6 版本：第二条 path 为可见连线 */
+html.dark .flow-container .x6-edge > path:nth-child(2),
+body.dark .flow-container .x6-edge > path:nth-child(2),
+.dark .flow-container .x6-edge > path:nth-child(2) {
+  stroke: #5b9cf5 !important;
+  stroke-width: 2px !important;
+  stroke-opacity: 0.9;
+}
+
+/* 动态配置节点（侧栏预览 + 画布节点） */
+html.dark .flow-container .dynamic-config-node {
+  /* 保持组件自身颜色（由组件内联样式控制 border/background/boxShadow） */
+  box-shadow: 0 2px 10px rgb(0 0 0 / 32%);
+}
+
+html.dark .flow-container .dynamic-config-node:hover {
+  box-shadow: 0 4px 14px rgb(24 144 255 / 18%);
+}
+
+html.dark .flow-container .preview-label,
+html.dark .flow-container .default-text,
+html.dark .flow-container .config-header {
+  color: rgb(255 255 255 / 85%) !important;
+}
+
+html.dark .flow-container .preview-label {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+html.dark .flow-container .widget-type-indicator {
+  color: rgb(255 255 255 / 55%) !important;
+  background-color: #2a2a2a !important;
+  border-color: #434343 !important;
+}
+
+/* 媒体类节点 */
+html.dark .flow-container .image-node,
+html.dark .flow-container .video-node,
+html.dark .flow-container .audio-node,
+html.dark .flow-container .document-node,
+html.dark .flow-container .textbox-node {
+  background: #1f1f1f !important;
+  border-color: #434343 !important;
+  color: rgb(255 255 255 / 85%);
+}
+
+/* 节点内 Element 表单控件 */
+html.dark .flow-container .el-input__wrapper,
+html.dark .flow-container .el-textarea__inner,
+html.dark .flow-container .el-select__wrapper {
+  background-color: rgb(255 255 255 / 6%) !important;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 18%) inset !important;
+}
+
+html.dark .flow-container .el-input__inner,
+html.dark .flow-container .el-textarea__inner,
+html.dark .flow-container .el-select__selected-item,
+html.dark .flow-container .el-input__placeholder {
+  color: rgb(255 255 255 / 88%) !important;
+}
+
+html.dark .flow-container .el-form-item__label {
+  color: rgb(255 255 255 / 75%) !important;
+}
+
+/* 变量输入框（仅背景/边框/文字色，不改尺寸） */
+html.dark .flow-container .variable-input-wrapper .input-container {
+  background: rgb(255 255 255 / 8%) !important;
+  border-color: #434343 !important;
+}
+
+html.dark .flow-container .variable-input-wrapper .inline-input {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .flow-container .variable-input-wrapper .inline-input::placeholder {
+  color: rgb(255 255 255 / 35%);
+}
+
+html.dark .flow-container .variable-input-wrapper .inline-tag.text {
+  color: rgb(255 255 255 / 85%);
+  background: #2a2a2a;
+  border-color: #434343;
+}
+
+/* 节点底部执行信息 */
+html.dark .flow-container .success-message-display {
+  color: #73d13d;
+  background-color: rgb(82 196 26 / 12%);
+  border-color: rgb(82 196 26 / 35%);
+}
+
+html.dark .flow-container .error-message-display {
+  color: #ff7875;
+  background-color: rgb(255 77 79 / 12%);
+  border-color: rgb(255 77 79 / 35%);
+}
+
+html.dark .flow-container .executing-message-display {
+  color: #69b1ff;
+  background-color: rgb(24 144 255 / 12%);
+  border-color: rgb(24 144 255 / 35%);
+}
+
+html.dark .flow-container .pending-message-display {
+  color: rgb(255 255 255 / 72%);
+  background-color: #2a2a2a;
+  border-color: #434343;
+}
+
+html.dark .flow-container .queue-message-display {
+  color: #ffa940;
+  background-color: rgb(250 140 22 / 12%);
+  border-color: rgb(250 140 22 / 35%);
+}
+
+html.dark .flow-container .message-display .header,
+html.dark .flow-container .message-display .content {
+  color: inherit;
+}
+
+/* 右键菜单 */
+html.dark .flow-container .context-menu {
+  background: #1f1f1f !important;
+  border-color: #434343 !important;
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .flow-container .context-menu .menu-item {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .flow-container .context-menu .menu-item:hover {
+  background: #2a2a2a;
+}
+
+/* 节点错误提示 */
+html.dark .flow-container .node-error-box {
+  background: #2a1215;
+  border-color: #ff4d4f;
+}
+
+html.dark .flow-container .node-error-box .error-content {
+  color: rgb(255 255 255 / 85%);
+}
+
+html.dark .flow-container .node-error-box .error-node {
+  color: rgb(255 255 255 / 55%);
+}
+
+/* 任务列表浮层 */
+html.dark .flow-container .task-list-container {
+  background: #1f1f1f;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 45%);
+}
+
+html.dark .flow-container .task-list-content {
+  background: #1f1f1f;
+}
+
+html.dark .flow-container .task-list-header {
+  color: rgb(255 255 255 / 88%);
+  border-bottom-color: #303030;
+}
+
+html.dark .flow-container .task-item {
+  color: rgb(255 255 255 / 72%);
+  border-bottom-color: #303030;
+}
+
+html.dark .flow-container .task-selected {
+  background-color: rgb(24 144 255 / 18%) !important;
+  border-left-color: #177ddc !important;
+}
+
+html.dark .flow-container .task-estimated-time,
+html.dark .flow-container .task-actual-time,
+html.dark .flow-container .task-end-time,
+html.dark .flow-container .task-batch-no {
+  color: rgb(255 255 255 / 72%);
+}
+
+html.dark .flow-container .pagination-container {
+  border-top-color: #303030;
+}
+
+html.dark .flow-container .badge-in-execution {
+  color: #ffa940;
+  background-color: rgb(250 140 22 / 15%);
+  border-color: rgb(250 140 22 / 35%);
+}
+
+html.dark .flow-container .badge-success {
+  color: #73d13d;
+  background-color: rgb(82 196 26 / 15%);
+  border-color: rgb(82 196 26 / 35%);
+}
+
+html.dark .flow-container .badge-fail {
+  color: #ff7875;
+  background-color: rgb(255 77 79 / 15%);
+  border-color: rgb(255 77 79 / 35%);
+}
+
+html.dark .flow-container .badge-cancel {
+  color: rgb(255 255 255 / 65%);
+  background-color: #2a2a2a;
+  border-color: #434343;
+}
+
+html.dark .flow-container .delete-icon {
+  color: #ff7875;
+}
+
+html.dark .flow-container .delete-icon-disabled {
+  color: rgb(255 255 255 / 25%);
+}
+
+html.dark .flow-container .empty-tasks .el-empty__description {
+  color: rgb(255 255 255 / 45%);
+}
+
+/* 任务列表删除确认框 */
+html.dark .flow-task-delete-popconfirm.el-popper {
+  color: rgb(255 255 255 / 88%);
+  background: #262626 !important;
+  border: 1px solid #434343 !important;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 45%) !important;
+}
+
+html.dark .flow-task-delete-popconfirm .el-popconfirm__title {
+  color: rgb(255 255 255 / 88%);
+}
+
+/* 文本库 AIGC 弹窗内嵌画布 */
+html.dark .text-library-aigc-dialog.el-dialog,
+body.dark .text-library-aigc-dialog.el-dialog,
+.dark .text-library-aigc-dialog.el-dialog {
+  background: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 55%);
+}
+
+html.dark .text-library-aigc-dialog .el-dialog__header,
+body.dark .text-library-aigc-dialog .el-dialog__header,
+.dark .text-library-aigc-dialog .el-dialog__header {
+  border-bottom: 1px solid #303030;
+  margin-right: 0;
+  padding-bottom: 14px;
+}
+
+html.dark .text-library-aigc-dialog .el-dialog__title,
+body.dark .text-library-aigc-dialog .el-dialog__title,
+.dark .text-library-aigc-dialog .el-dialog__title {
+  color: rgb(255 255 255 / 92%);
+}
+
+html.dark .text-library-aigc-dialog .el-dialog__headerbtn .el-dialog__close,
+body.dark .text-library-aigc-dialog .el-dialog__headerbtn .el-dialog__close,
+.dark .text-library-aigc-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: rgb(255 255 255 / 65%);
+}
+
+html.dark .text-library-aigc-dialog .el-dialog__body,
+body.dark .text-library-aigc-dialog .el-dialog__body,
+.dark .text-library-aigc-dialog .el-dialog__body {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .text-library-aigc-dialog .el-dialog__footer,
+body.dark .text-library-aigc-dialog .el-dialog__footer,
+.dark .text-library-aigc-dialog .el-dialog__footer {
+  border-top: 1px solid #303030;
+}
+
+html.dark .text-library-aigc-dialog .el-select__wrapper,
+body.dark .text-library-aigc-dialog .el-select__wrapper,
+.dark .text-library-aigc-dialog .el-select__wrapper {
+  background-color: rgb(255 255 255 / 6%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 16%) inset;
+}
+
+html.dark .text-library-aigc-dialog .el-select__selected-item,
+body.dark .text-library-aigc-dialog .el-select__selected-item,
+.dark .text-library-aigc-dialog .el-select__selected-item {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .text-library-aigc-dialog .aigc-flow-container,
+body.dark .text-library-aigc-dialog .aigc-flow-container,
+.dark .text-library-aigc-dialog .aigc-flow-container {
+  border-color: #3d3d3d;
+  background: #1e1e1e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+html.dark .text-library-aigc-dialog .aigc-flow-container .zoom-controls,
+body.dark .text-library-aigc-dialog .aigc-flow-container .zoom-controls,
+.dark .text-library-aigc-dialog .aigc-flow-container .zoom-controls {
+  background: rgb(38 38 38 / 92%);
+  border: 1px solid #484848;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 40%);
+  backdrop-filter: blur(6px);
+}
+
+html.dark .text-library-aigc-dialog .aigc-flow-container .zoom-controls .el-button,
+body.dark .text-library-aigc-dialog .aigc-flow-container .zoom-controls .el-button,
+.dark .text-library-aigc-dialog .aigc-flow-container .zoom-controls .el-button {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: transparent;
+  --el-button-text-color: rgb(255 255 255 / 82%);
+  --el-button-hover-bg-color: rgb(255 255 255 / 10%);
+  --el-button-hover-text-color: #69b1ff;
+}
+
+html.dark .text-library-aigc-dialog .no-data-wrapper,
+body.dark .text-library-aigc-dialog .no-data-wrapper,
+.dark .text-library-aigc-dialog .no-data-wrapper {
+  background: #242424;
+  border: 1px dashed #404040;
+}
+
+html.dark .text-library-aigc-dialog .no-data-wrapper .el-empty__description,
+body.dark .text-library-aigc-dialog .no-data-wrapper .el-empty__description,
+.dark .text-library-aigc-dialog .no-data-wrapper .el-empty__description {
+  color: rgb(255 255 255 / 45%);
+}
+
+/* 编辑/新增组件抽屉（ConfigPanel） */
+html.dark .flow-container .config .el-drawer,
+body.dark .flow-container .config .el-drawer,
+.dark .flow-container .config .el-drawer {
+  background-color: #1f1f1f;
+}
+
+html.dark .flow-container .config .el-drawer__header,
+body.dark .flow-container .config .el-drawer__header,
+.dark .flow-container .config .el-drawer__header {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  color: rgb(255 255 255 / 92%);
+  border-bottom: 1px solid #303030;
+}
+
+html.dark .flow-container .config .el-drawer__title,
+body.dark .flow-container .config .el-drawer__title,
+.dark .flow-container .config .el-drawer__title {
+  color: rgb(255 255 255 / 92%);
+}
+
+html.dark .flow-container .config .el-drawer__close-btn,
+body.dark .flow-container .config .el-drawer__close-btn,
+.dark .flow-container .config .el-drawer__close-btn {
+  color: rgb(255 255 255 / 65%);
+}
+
+html.dark .flow-container .config .el-drawer__body,
+body.dark .flow-container .config .el-drawer__body,
+.dark .flow-container .config .el-drawer__body {
+  color: rgb(255 255 255 / 88%);
+  background-color: #1f1f1f;
+}
+
+html.dark .flow-container .config-panel,
+body.dark .flow-container .config-panel,
+.dark .flow-container .config-panel {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .flow-container .params-container,
+html.dark .flow-container .response-results-container,
+body.dark .flow-container .params-container,
+body.dark .flow-container .response-results-container,
+.dark .flow-container .params-container,
+.dark .flow-container .response-results-container {
+  background-color: #262626;
+  border-color: #434343;
+}
+
+html.dark .flow-container .param-item,
+html.dark .flow-container .response-result-item,
+body.dark .flow-container .param-item,
+body.dark .flow-container .response-result-item,
+.dark .flow-container .param-item,
+.dark .flow-container .response-result-item {
+  background-color: #2a2a2a;
+  border-color: #434343;
+}
+
+html.dark .flow-container .response-result-section,
+body.dark .flow-container .response-result-section,
+.dark .flow-container .response-result-section {
+  background-color: transparent;
+  border: none;
+}
+
+html.dark .flow-container .empty-params,
+html.dark .flow-container .empty-response,
+body.dark .flow-container .empty-params,
+body.dark .flow-container .empty-response,
+.dark .flow-container .empty-params,
+.dark .flow-container .empty-response {
+  color: rgb(255 255 255 / 45%);
+  background-color: #262626;
+  border-color: #434343;
+}
+
+html.dark .flow-container .param-header-row,
+html.dark .flow-container .response-header-row,
+html.dark .flow-container .add-more-params,
+html.dark .flow-container .add-more-response,
+body.dark .flow-container .param-header-row,
+body.dark .flow-container .response-header-row,
+body.dark .flow-container .add-more-params,
+body.dark .flow-container .add-more-response,
+.dark .flow-container .param-header-row,
+.dark .flow-container .response-header-row,
+.dark .flow-container .add-more-params,
+.dark .flow-container .add-more-response {
+  border-color: #434343;
+}
+
+html.dark .flow-container .config-form .param-form .el-form-item__label,
+html.dark .flow-container .config-form .response-form-item .el-form-item__label,
+body.dark .flow-container .config-form .param-form .el-form-item__label,
+body.dark .flow-container .config-form .response-form-item .el-form-item__label,
+.dark .flow-container .config-form .param-form .el-form-item__label,
+.dark .flow-container .config-form .response-form-item .el-form-item__label {
+  color: rgb(255 255 255 / 75%) !important;
+}
+
+html.dark .flow-container .config-form .type-buttons .el-button--default,
+html.dark .flow-container .config-form .event-options .el-button--default,
+body.dark .flow-container .config-form .type-buttons .el-button--default,
+body.dark .flow-container .config-form .event-options .el-button--default,
+.dark .flow-container .config-form .type-buttons .el-button--default,
+.dark .flow-container .config-form .event-options .el-button--default {
+  --el-button-bg-color: #2a2a2a;
+  --el-button-border-color: #434343;
+  --el-button-text-color: rgb(255 255 255 / 85%);
+  --el-button-hover-bg-color: #333;
+  --el-button-hover-border-color: #177ddc;
+  --el-button-hover-text-color: #69b1ff;
+}
+
+html.dark .flow-container .config-form .el-radio,
+body.dark .flow-container .config-form .el-radio,
+.dark .flow-container .config-form .el-radio {
+  --el-radio-text-color: rgb(255 255 255 / 85%);
+}
+
+html.dark .flow-container .config-form .param-form .el-input__wrapper,
+html.dark .flow-container .config-form .response-form-item .el-input__wrapper,
+body.dark .flow-container .config-form .param-form .el-input__wrapper,
+body.dark .flow-container .config-form .response-form-item .el-input__wrapper,
+.dark .flow-container .config-form .param-form .el-input__wrapper,
+.dark .flow-container .config-form .response-form-item .el-input__wrapper {
+  background-color: rgb(255 255 255 / 6%) !important;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 18%) inset !important;
+}
+
+html.dark .flow-container .config-form .param-form .el-input__inner,
+html.dark .flow-container .config-form .response-form-item .el-input__inner,
+body.dark .flow-container .config-form .param-form .el-input__inner,
+body.dark .flow-container .config-form .response-form-item .el-input__inner,
+.dark .flow-container .config-form .param-form .el-input__inner,
+.dark .flow-container .config-form .response-form-item .el-input__inner {
+  color: rgb(255 255 255 / 88%) !important;
+}
+
+html.dark .flow-container .config-form .option-delete-btn,
+body.dark .flow-container .config-form .option-delete-btn,
+.dark .flow-container .config-form .option-delete-btn {
+  color: #ff7875;
+}
+
+html.dark .flow-container .config-form .el-button.is-plain,
+body.dark .flow-container .config-form .el-button.is-plain,
+.dark .flow-container .config-form .el-button.is-plain {
+  --el-button-bg-color: rgb(255 255 255 / 4%);
+  --el-button-border-color: #434343;
+  --el-button-text-color: rgb(255 255 255 / 88%);
+  --el-button-hover-bg-color: rgb(255 255 255 / 10%);
+  --el-button-hover-border-color: #177ddc;
+  --el-button-hover-text-color: #69b1ff;
+}
+
+/* 选择变量弹窗（挂到 body，AIGC / 模板库共用） */
+html.dark .wcm-variable-selector-dialog.el-dialog,
+body.dark .wcm-variable-selector-dialog.el-dialog,
+.dark .wcm-variable-selector-dialog.el-dialog {
+  background: #1f1f1f;
+  border: 1px solid #434343;
+}
+
+html.dark .wcm-variable-selector-dialog .el-dialog__header,
+body.dark .wcm-variable-selector-dialog .el-dialog__header,
+.dark .wcm-variable-selector-dialog .el-dialog__header {
+  border-bottom: 1px solid #303030;
+}
+
+html.dark .wcm-variable-selector-dialog .el-dialog__title,
+body.dark .wcm-variable-selector-dialog .el-dialog__title,
+.dark .wcm-variable-selector-dialog .el-dialog__title {
+  color: rgb(255 255 255 / 92%);
+}
+
+html.dark .wcm-variable-selector-dialog .el-dialog__headerbtn .el-dialog__close,
+body.dark .wcm-variable-selector-dialog .el-dialog__headerbtn .el-dialog__close,
+.dark .wcm-variable-selector-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: rgb(255 255 255 / 65%);
+}
+
+html.dark .wcm-variable-selector-dialog .el-dialog__body,
+body.dark .wcm-variable-selector-dialog .el-dialog__body,
+.dark .wcm-variable-selector-dialog .el-dialog__body {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .wcm-variable-selector-dialog .section-title,
+body.dark .wcm-variable-selector-dialog .section-title,
+.dark .wcm-variable-selector-dialog .section-title {
+  color: rgb(255 255 255 / 88%);
+  border-bottom-color: #434343;
+}
+
+html.dark .wcm-variable-selector-dialog .text-library-search .el-input__wrapper,
+html.dark .wcm-variable-selector-dialog .text-library-search .el-select__wrapper,
+body.dark .wcm-variable-selector-dialog .text-library-search .el-input__wrapper,
+body.dark .wcm-variable-selector-dialog .text-library-search .el-select__wrapper,
+.dark .wcm-variable-selector-dialog .text-library-search .el-input__wrapper,
+.dark .wcm-variable-selector-dialog .text-library-search .el-select__wrapper {
+  background-color: rgb(255 255 255 / 6%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 18%) inset;
+}
+
+html.dark .wcm-variable-selector-dialog .text-library-search .el-input__inner,
+html.dark .wcm-variable-selector-dialog .text-library-search .el-select__selected-item,
+html.dark .wcm-variable-selector-dialog .text-library-search .el-select__placeholder,
+body.dark .wcm-variable-selector-dialog .text-library-search .el-input__inner,
+body.dark .wcm-variable-selector-dialog .text-library-search .el-select__selected-item,
+body.dark .wcm-variable-selector-dialog .text-library-search .el-select__placeholder,
+.dark .wcm-variable-selector-dialog .text-library-search .el-input__inner,
+.dark .wcm-variable-selector-dialog .text-library-search .el-select__selected-item,
+.dark .wcm-variable-selector-dialog .text-library-search .el-select__placeholder {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .wcm-variable-selector-dialog .field-item,
+body.dark .wcm-variable-selector-dialog .field-item,
+.dark .wcm-variable-selector-dialog .field-item {
+  color: rgb(255 255 255 / 85%);
+  background-color: #2a2a2a;
+  border-color: #434343;
+}
+
+html.dark .wcm-variable-selector-dialog .variable-item,
+body.dark .wcm-variable-selector-dialog .variable-item,
+.dark .wcm-variable-selector-dialog .variable-item {
+  background-color: #2a2a2a;
+  border-color: #434343;
+}
+
+html.dark .wcm-variable-selector-dialog .variable-field,
+html.dark .wcm-variable-selector-dialog .variable-name,
+body.dark .wcm-variable-selector-dialog .variable-field,
+body.dark .wcm-variable-selector-dialog .variable-name,
+.dark .wcm-variable-selector-dialog .variable-field,
+.dark .wcm-variable-selector-dialog .variable-name {
+  color: rgb(255 255 255 / 85%);
+}
+
+html.dark .wcm-variable-selector-dialog .clickable-field:hover,
+body.dark .wcm-variable-selector-dialog .clickable-field:hover,
+.dark .wcm-variable-selector-dialog .clickable-field:hover {
+  color: #69b1ff !important;
+  background-color: rgb(24 144 255 / 18%) !important;
+}
+
+html.dark .wcm-variable-selector-dialog .clickable-field:active,
+body.dark .wcm-variable-selector-dialog .clickable-field:active,
+.dark .wcm-variable-selector-dialog .clickable-field:active {
+  background-color: rgb(24 144 255 / 28%) !important;
+}
+
+html.dark .wcm-variable-selector-dialog .tip-text,
+body.dark .wcm-variable-selector-dialog .tip-text,
+.dark .wcm-variable-selector-dialog .tip-text {
+  color: rgb(255 255 255 / 45%);
+}
+
+html.dark .wcm-variable-selector-dialog .loading-item,
+body.dark .wcm-variable-selector-dialog .loading-item,
+.dark .wcm-variable-selector-dialog .loading-item {
+  background: linear-gradient(
+    90deg,
+    #2a2a2a 25%,
+    #363636 50%,
+    #2a2a2a 75%
+  );
+  background-size: 200% 100%;
+}
+
+html.dark .wcm-variable-selector-dialog .workflow-variable-list .variable-item,
+body.dark .wcm-variable-selector-dialog .workflow-variable-list .variable-item,
+.dark .wcm-variable-selector-dialog .workflow-variable-list .variable-item {
+  background-color: #2a2a2a;
+  border-color: #434343;
+}
+
+html.dark .wcm-variable-selector-dialog .workflow-variable-list .variable-item:hover,
+body.dark .wcm-variable-selector-dialog .workflow-variable-list .variable-item:hover,
+.dark .wcm-variable-selector-dialog .workflow-variable-list .variable-item:hover {
+  background-color: rgb(82 196 26 / 12%);
+}
+
+html.dark .wcm-variable-selector-dialog .el-empty__description,
+body.dark .wcm-variable-selector-dialog .el-empty__description,
+.dark .wcm-variable-selector-dialog .el-empty__description {
+  color: rgb(255 255 255 / 45%);
+}
+
+/* 文本库 ID 远程搜索下拉（teleport 到 body） */
+html.dark .wcm-variable-selector-select-popper.el-popper,
+body.dark .wcm-variable-selector-select-popper.el-popper,
+.dark .wcm-variable-selector-select-popper.el-popper {
+  background: #262626 !important;
+  border: 1px solid #434343 !important;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 45%) !important;
+}
+
+html.dark .wcm-variable-selector-select-popper .el-select-dropdown__item,
+body.dark .wcm-variable-selector-select-popper .el-select-dropdown__item,
+.dark .wcm-variable-selector-select-popper .el-select-dropdown__item {
+  color: rgb(255 255 255 / 88%);
+}
+
+html.dark .wcm-variable-selector-select-popper .el-select-dropdown__item.is-hovering,
+html.dark .wcm-variable-selector-select-popper .el-select-dropdown__item:hover,
+body.dark .wcm-variable-selector-select-popper .el-select-dropdown__item.is-hovering,
+body.dark .wcm-variable-selector-select-popper .el-select-dropdown__item:hover,
+.dark .wcm-variable-selector-select-popper .el-select-dropdown__item.is-hovering,
+.dark .wcm-variable-selector-select-popper .el-select-dropdown__item:hover {
+  background-color: rgb(255 255 255 / 10%);
+}
+
+html.dark .wcm-variable-selector-select-popper .el-select-dropdown__item.is-selected,
+body.dark .wcm-variable-selector-select-popper .el-select-dropdown__item.is-selected,
+.dark .wcm-variable-selector-select-popper .el-select-dropdown__item.is-selected {
+  color: #69b1ff;
+  font-weight: 600;
+}
+
+html.dark .wcm-variable-selector-select-popper .el-popper__arrow::before,
+body.dark .wcm-variable-selector-select-popper .el-popper__arrow::before,
+.dark .wcm-variable-selector-select-popper .el-popper__arrow::before {
+  background: #262626 !important;
+  border-color: #434343 !important;
+}

@@ -1,0 +1,2 @@
+ALTER TABLE `social_system_task_schedule` ADD COLUMN `delay_time_range` int COMMENT '延后执行时间范围（分钟），0=不延后，>0 时从 [1, delay_time_range] 随机出延迟分钟数' AFTER `task_category`;
+ALTER TABLE `social_system_schedule_template` ADD COLUMN `delay_time_range` int COMMENT '延后执行时间范围（分钟），0=不延后，>0 时从 [1, delay_time_range] 随机出延迟分钟数' AFTER `dept_id`;

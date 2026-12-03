@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.SystemPlanMapper">
+    <sql id="Base_Column_List_T">
+        <trim suffixOverrides=",">
+            plan_id, id as task_id, task_status, title as task_name, execution_time, colour
+        </trim>
+    </sql>
+
+
+    <select id="list" resultType="cn.callfans.social.api.config.api.vo.plan.PlanScheduleVo">
+        select <include refid="Base_Column_List_T"/>
+        from `social_task_comment`
+            <where>
+                <if test="null != ew.planId and ''!= ew.planId">
+                    AND `plan_id` <![CDATA[=]]> #{ew.planId}
+                </if>
+                <if test="null != ew.startTime and ''!= ew.startTime">
+                    AND `execution_time` <![CDATA[>=]]> #{ew.startTime}
+                </if>
+                <if test="null != ew.endTime and ''!= ew.endTime">
+                    AND `execution_time` <![CDATA[<=]]> #{ew.endTime}
+                </if>
+            </where>
+        union all
+        select <include refid="Base_Column_List_T"/>
+        from `social_task_follow`
+        <where>
+            <if test="null != ew.planId and ''!= ew.planId">
+                AND `plan_id` <![CDATA[=]]> #{ew.planId}
+            </if>
+            <if test="null != ew.startTime and ''!= ew.startTime">
+                AND `execution_time` <![CDATA[>=]]> #{ew.startTime}
+            </if>
+            <if test="null != ew.endTime and ''!= ew.endTime">
+                AND `execution_time` <![CDATA[<=]]> #{ew.endTime}
+            </if>
+        </where>
+        union all
+        select <include refid="Base_Column_List_T"/>
+        from `social_task_like`
+        <where>
+            <if test="null != ew.planId and ''!= ew.planId">
+                AND `plan_id` <![CDATA[=]]> #{ew.planId}
+            </if>
+            <if test="null != ew.startTime and ''!= ew.startTime">
+                AND `execution_time` <![CDATA[>=]]> #{ew.startTime}
+            </if>
+            <if test="null != ew.endTime and ''!= ew.endTime">
+                AND `execution_time` <![CDATA[<=]]> #{ew.endTime}
+            </if>
+        </where>
+        union all
+        select <include refid="Base_Column_List_T"/>
+        from `social_task_nurturing`
+        <where>
+            <if test="null != ew.planId and ''!= ew.planId">
+                AND `plan_id` <![CDATA[=]]> #{ew.planId}
+            </if>
+            <if test="null != ew.startTime and ''!= ew.startTime">
+                AND `execution_time` <![CDATA[>=]]> #{ew.startTime}
+            </if>
+            <if test="null != ew.endTime and ''!= ew.endTime">
+                AND `execution_time` <![CDATA[<=]]> #{ew.endTime}
+            </if>
+        </where>
+        union all
+        select <include refid="Base_Column_List_T"/>
+        from `social_task_posting`
+        <where>
+            <if test="null != ew.planId and ''!= ew.planId">
+                AND `plan_id` <![CDATA[=]]> #{ew.planId}
+            </if>
+            <if test="null != ew.startTime and ''!= ew.startTime">
+                AND `execution_time` <![CDATA[>=]]> #{ew.startTime}
+            </if>
+            <if test="null != ew.endTime and ''!= ew.endTime">
+                AND `execution_time` <![CDATA[<=]]> #{ew.endTime}
+            </if>
+        </where>
+    </select>
+
+    <select id="planScheduleList" resultType="cn.callfans.social.api.config.api.vo.plan.PlanScheduleVo">
+        select sts.id as 'scheduleId', sts.schedule_name as 'scheduleName', sts.task_id as 'taskId',
+               sts.execution_time as 'executionTime', sts.end_time as 'endTime', sts.task_colour as 'taskColour',
+               sts.schedule_type as 'scheduleType', task.task_status as 'taskStatus',
+            sts.repeat_interval as 'repeatInterval', task.app_id as 'appId', task.program_id as 'programId'
+        from social_system_plan plan
+                 left join social_system_task_schedule sts on sts.plan_id = plan.id
+            left join social_system_task task on task.schedule_id = sts.id
+        where plan.id <![CDATA[=]]> #{ew.planId} and sts.deleted <![CDATA[=]]> 0 and plan.deleted <![CDATA[=]]> 0
+    </select>
+</mapper>

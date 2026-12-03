@@ -1,0 +1,510 @@
+pipeline {
+    agent any
+    parameters {
+        choice(
+            name: 'GIT_REPO',
+            choices: ['gitlab', 'gitee'],
+            description: '''请手动选择代码仓库来源：
+gitlab = 内网 GitLab（https://172.25.1.219:8028/arm-service/callfans-standard.git，凭据 callfans-standard）
+gitee  = 外网 Gitee（https://gitee.com/callfans/callfans-standard.git，公开仓库，无需凭据）
+注意：分支列表来自 Jenkins 任务 SCM 配置的仓库，切换仓库后请确认所选分支/标签在该仓库中存在'''
+        )
+        gitParameter(
+            name: 'DEPLOY_BRANCH',
+            type: 'PT_BRANCH_TAG',
+            quickFilterEnabled: true,
+            branchFilter: 'origin/(.*)',
+            defaultValue: 'main',
+            description: '选择要构建的分支/标签（需在所选仓库中存在）'
+        )
+        choice(
+            name: 'ACTION',
+            choices: ['deploy', 'build', 'rollback'],
+            description: 'deploy=构建+推送+部署；build=只构建推送；rollback=回滚到最近一次升级点'
+        )
+        string(
+            name: 'VERSION',
+            defaultValue: '',
+            description: '发布版本号，格式 YYYYMMDD_HHMMSS；留空自动生成。作为镜像 tag，并写入 .env 的 VER（仅表示最近一次部署时间戳，不做版本判定）'
+        )
+        string(
+            name: 'ROLLBACK_POINT',
+            defaultValue: '',
+            description: 'ACTION=rollback 时可选：回滚点目录（数据目录/.callfans/rollback/<目录>）；留空表示回退到最近一次升级前的状态'
+        )
+    }
+    options {
+        timestamps()
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+    }
+    environment {
+        // 目标环境固定：上海侧只有一台服务器 172.25.1.214，不再作为构建参数暴露
+        SSH_CONFIG = 'callfans-prod'
+        HOST_IP = '172.25.1.214'
+        REGISTRY = '172.25.1.220/callfans'
+        REGISTRY_HOST = '172.25.1.220'
+        HARBOR_PROJECT = 'callfans'
+        IMAGE_NAME = 'callfans-admin'
+        JAR_NAME = 'callfans-standard.jar'
+        REMOTE_DIR = '/home/callfans/callfans_standard'
+        ADMIN_PORT = '8080'
+        TRIGGER_USER = "${currentBuild.getBuildCauses().userId}"
+        TRIGGERUSERNAME = "${currentBuild.getBuildCauses().userName}"
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    // ============================================================
+                    //  仓库来源配置：由 GIT_REPO 参数手动选择
+                    // ============================================================
+                    def gitSources = [
+                        'gitlab': [
+                            label        : '内网 GitLab',
+                            url          : 'https://172.25.1.219:8028/arm-service/callfans-standard.git',
+                            credentialsId: 'callfans-standard'
+                        ],
+                        'gitee' : [
+                            label        : '外网 Gitee',
+                            url          : 'https://gitee.com/callfans/callfans-standard.git',
+                            credentialsId: ''
+                        ]
+                    ]
+                    def src = gitSources[params.GIT_REPO]
+                    if (src == null) {
+                        error "未识别的仓库选项: ${params.GIT_REPO}，可选值: ${gitSources.keySet().join(' / ')}"
+                    }
+                    def branch = params.DEPLOY_BRANCH?.trim()
+                    if (!branch) {
+                        error '分支/标签为空，请重新选择 DEPLOY_BRANCH'
+                    }
+                    // gitParameter 可能返回 origin/xxx 形式，校验时统一去掉前缀
+                    def branchKey = branch.replaceFirst('^refs/heads/', '').replaceFirst('^origin/', '')
+
+                    echo '═══════════════════════════════════════════'
+                    echo '  代码仓库'
+                    echo '═══════════════════════════════════════════'
+                    echo "  仓库来源:     ${src.label} (${params.GIT_REPO})"
+                    echo "  仓库地址:     ${src.url}"
+                    echo "  分支/标签:    ${branch}"
+                    echo '═══════════════════════════════════════════'
+
+                    // ============================================================
+                    //  校验分支/标签在所选仓库中确实存在（避免选错仓库后构建到一半失败）
+                    // ============================================================
+                    writeFile file: '.git-askpass-ci', text: '''#!/bin/sh
+case "$1" in
+  *Username*) echo "$GIT_CI_USER" ;;
+  *) echo "$GIT_CI_PASS" ;;
+esac
+'''
+                    sh 'chmod +x .git-askpass-ci'
+                    def remoteRefs = ''
+                    try {
+                        if (src.credentialsId) {
+                            withCredentials([usernamePassword(
+                                credentialsId: src.credentialsId,
+                                usernameVariable: 'GIT_CI_USER',
+                                passwordVariable: 'GIT_CI_PASS'
+                            )]) {
+                                remoteRefs = sh(
+                                    script: "GIT_ASKPASS=\$PWD/.git-askpass-ci GIT_TERMINAL_PROMPT=0 git ls-remote --heads --tags ${src.url}",
+                                    returnStdout: true
+                                )
+                            }
+                        } else {
+                            remoteRefs = sh(
+                                script: "GIT_TERMINAL_PROMPT=0 git ls-remote --heads --tags ${src.url}",
+                                returnStdout: true
+                            )
+                        }
+                    } catch (Exception e) {
+                        error "无法访问仓库 ${src.label} (${src.url})，请检查网络连通性、仓库凭据或仓库地址：${e.message}"
+                    } finally {
+                        sh 'rm -f .git-askpass-ci'
+                    }
+
+                    def refNames = remoteRefs.readLines()
+                        .collect { it.split('\t')[-1]?.trim() }
+                        .findAll { it }
+                    def refExists = refNames.contains("refs/heads/${branchKey}".toString()) ||
+                        refNames.contains("refs/tags/${branchKey}".toString())
+                    if (!refExists) {
+                        def branches = refNames.findAll { it.startsWith('refs/heads/') }
+                            .collect { it.substring('refs/heads/'.length()) }
+                            .unique()
+                            .sort()
+                        echo '──────────── 该仓库可用分支（最多显示 50 个）────────────'
+                        branches.take(50).each { echo "  - ${it}" }
+                        error "仓库 ${src.label} 中不存在分支/标签 '${branch}'，请重新选择 DEPLOY_BRANCH"
+                    }
+                    echo "✓ 分支/标签校验通过: ${branchKey}"
+
+                    def remoteConfig = [url: src.url]
+                    if (src.credentialsId) {
+                        remoteConfig.credentialsId = src.credentialsId
+                    }
+                    checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: branch]],
+                        extensions: [],
+                        userRemoteConfigs: [remoteConfig]
+                    ])
+                    env.GIT_REPO_URL = src.url
+                    env.GIT_REPO_LABEL = src.label
+                    env.GIT_COMMIT_SHORT = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+                    env.GIT_COMMIT_FULL = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    // ============================================================
+                    //  版本号与镜像 tag：RELEASE_ID=YYYYMMDD_HHMMSS，镜像 tag 与版本同名
+                    // ============================================================
+                    def releaseId
+                    if (params.ACTION == 'rollback') {
+                        // 回滚按“回滚点目录”定位，留空由 rollback.sh 取最近一次
+                        releaseId = params.ROLLBACK_POINT?.trim() ?: 'rollback'
+                    } else {
+                        releaseId = params.VERSION?.trim()
+                        if (!releaseId) {
+                            releaseId = sh(
+                                script: "TZ=Asia/Shanghai date +%Y%m%d_%H%M%S",
+                                returnStdout: true
+                            ).trim()
+                        }
+                        if (!(releaseId ==~ /\d{8}_\d{6}/)) {
+                            error "VERSION 格式不合法: '${releaseId}'，应为 YYYYMMDD_HHMMSS"
+                        }
+                    }
+                    env.RELEASE_ID = releaseId
+                    env.FINAL_TAG = env.RELEASE_ID
+                    env.IMAGE_REF = "${env.REGISTRY}/${env.IMAGE_NAME}:${env.FINAL_TAG}"
+
+                    echo '═══════════════════════════════════════════'
+                    echo "  动作:         ${params.ACTION}"
+                    echo "  发布版本:     ${env.RELEASE_ID}"
+                    echo "  镜像:         ${env.IMAGE_REF}"
+                    echo '═══════════════════════════════════════════'
+                }
+            }
+        }
+        stage('Build') {
+            when {
+                expression { params.ACTION != 'rollback' }
+            }
+            steps {
+                echo "仓库: ${env.GIT_REPO_LABEL} (${params.GIT_REPO})"
+                echo "分支: ${params.DEPLOY_BRANCH}"
+                echo "触发者: ${env.TRIGGERUSERNAME}"
+                echo "版本: ${env.RELEASE_ID}"
+                sh '/var/jenkins_home/maven395/bin/mvn -B clean package -DskipTests'
+            }
+            post {
+                failure {
+                    error 'Maven 打包失败，终止流水线'
+                }
+            }
+        }
+        stage('Docker Build') {
+            when {
+                expression { params.ACTION != 'rollback' }
+            }
+            steps {
+                script {
+                    dir('admin') {
+                        sh "docker build -t ${env.IMAGE_NAME}:${env.FINAL_TAG} ."
+                        sh "docker tag ${env.IMAGE_NAME}:${env.FINAL_TAG} ${env.IMAGE_REF}"
+                    }
+                }
+            }
+            post {
+                failure {
+                    error 'Docker 构建失败，终止流水线'
+                }
+            }
+        }
+        stage('Docker Push') {
+            when {
+                expression { params.ACTION != 'rollback' }
+            }
+            steps {
+                script {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'harbor-credentials',
+                        usernameVariable: 'HARBOR_USER',
+                        passwordVariable: 'HARBOR_PASS'
+                    )]) {
+                        sh """
+                            echo \$HARBOR_PASS | docker login ${env.REGISTRY_HOST} -u \$HARBOR_USER --password-stdin
+                            docker push ${env.IMAGE_REF}
+                        """
+                        sh "docker logout ${env.REGISTRY_HOST}"
+                    }
+                }
+            }
+        }
+        // ================================================================
+        //  记录构建信息到共享目录 (供发版流水线使用)
+        // ================================================================
+        stage('Record Build') {
+            when {
+                expression { params.ACTION != 'rollback' }
+            }
+            steps {
+                script {
+                    def digest = sh(
+                        script: "docker inspect --format='{{index .RepoDigests 0}}' ${env.IMAGE_REF} 2>/dev/null | sed 's/.*@//' || echo ''",
+                        returnStdout: true
+                    ).trim()
+                    if (!digest) {
+                        digest = sh(
+                            script: "docker inspect --format='{{.Id}}' ${env.IMAGE_REF} 2>/dev/null || echo 'unknown'",
+                            returnStdout: true
+                        ).trim()
+                    }
+                    def sqlList = []
+                    if (fileExists('db')) {
+                        def sqlFiles = findFiles(glob: 'db/**/*.sql')
+                        sqlFiles.each { sqlList << it.path }
+                    }
+                    def configList = []
+                    if (fileExists('admin/src/main/resources')) {
+                        def cfgFiles = findFiles(glob: 'admin/src/main/resources/**/*')
+                        cfgFiles.each { configList << it.path }
+                    }
+                    def scriptList = []
+                    if (fileExists('deploy')) {
+                        def shFiles = findFiles(glob: 'deploy/**/*.sh')
+                        shFiles.each { scriptList << it.path }
+                    }
+                    def record = [
+                        project    : 'callfans-admin',
+                        type       : 'backend',
+                        buildNumber: env.BUILD_NUMBER,
+                        buildUrl   : env.BUILD_URL,
+                        gitCommit  : env.GIT_COMMIT_FULL,
+                        gitBranch  : params.DEPLOY_BRANCH,
+                        timestamp  : new Date().format("yyyy-MM-dd'T'HH:mm:ssXXX"),
+                        triggeredBy: env.TRIGGERUSERNAME,
+                        releaseId  : env.RELEASE_ID,
+                        action     : params.ACTION,
+                        source     : [
+                            type     : 'harbor',
+                            registry : env.REGISTRY_HOST,
+                            project  : env.HARBOR_PROJECT,
+                            imageName: env.IMAGE_NAME,
+                            imageTag : env.FINAL_TAG,
+                            digest   : digest
+                        ],
+                        extraFiles : [
+                            sql    : sqlList,
+                            configs: configList,
+                            scripts: scriptList
+                        ]
+                    ]
+                    def recordDir = '/var/jenkins_home/build-records/callfans-admin'
+                    sh "mkdir -p ${recordDir}"
+                    writeJSON file: "${recordDir}/latest.json", json: record
+                    echo "✓ 构建记录已写入: ${recordDir}/latest.json"
+                    echo "  镜像: ${env.IMAGE_REF}"
+                    echo "  版本: ${env.RELEASE_ID}"
+                }
+            }
+        }
+        // ================================================================
+        //  Deploy：调用服务器 install.sh / upgrade.sh / rollback.sh
+        // ================================================================
+        stage('Deploy') {
+            when {
+                expression { params.ACTION != 'build' }
+            }
+            steps {
+                script {
+                    deployProd()
+                }
+            }
+        }
+        stage('Verify') {
+            steps {
+                script {
+                    // 部署后始终校验；build-only 与 rollback 不做版本一致性校验
+                    if (params.ACTION == 'deploy') {
+                        verifyProd()
+                    } else {
+                        echo "[verify] ACTION=${params.ACTION}，跳过版本校验"
+                    }
+                }
+            }
+        }
+        stage('Cleanup') {
+            when {
+                expression { params.ACTION != 'rollback' }
+            }
+            steps {
+                script {
+                    sh """
+                        docker rmi ${env.IMAGE_NAME}:${env.FINAL_TAG} || true
+                        docker rmi ${env.IMAGE_REF} || true
+                    """
+                    sh "docker image prune -f || true"
+                }
+            }
+        }
+    }
+    post {
+        success {
+            script {
+                currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.TRIGGERUSERNAME} [${params.GIT_REPO}] [${params.ACTION}] [${env.RELEASE_ID}]"
+            }
+            echo "--------------------------------------------------"
+            echo " ✅ 流水线执行成功"
+            echo "    动作: ${params.ACTION}"
+            echo "    版本: ${env.RELEASE_ID}"
+            echo "    镜像: ${env.IMAGE_REF}"
+            echo "    分支: ${params.DEPLOY_BRANCH}"
+            echo "    触发: ${env.TRIGGERUSERNAME}"
+            echo "--------------------------------------------------"
+        }
+        failure {
+            echo "--------------------------------------------------"
+            echo " ❌ 流水线执行失败，请查看控制台日志"
+            echo "    动作: ${params.ACTION}"
+            echo "    版本: ${env.RELEASE_ID}"
+            echo "--------------------------------------------------"
+        }
+    }
+}
+
+// ================================================================
+//  远端执行封装（Publish over SSH）
+// ================================================================
+def remoteExec(String sshConfig, String command, int timeoutMinutes) {
+    sshPublisher(
+        failOnError: true,
+        publishers: [
+            sshPublisherDesc(
+                configName: sshConfig,
+                verbose: true,
+                transfers: [
+                    sshTransfer(
+                        execCommand: command,
+                        // Publish over SSH 的 execTimeout 单位是毫秒
+                        execTimeout: timeoutMinutes * 60 * 1000
+                    )
+                ]
+            )
+        ]
+    )
+}
+
+// ================================================================
+//  部署：调用服务器脚本发布 / 回滚（无 releases/current，版本以 .env 的 ADMIN_IMAGE 为准）
+// ================================================================
+def deployProd() {
+    def sshServer = env.SSH_CONFIG
+
+    echo '═══════════════════════════════════════════'
+    echo '  部署参数（服务器脚本：install.sh / upgrade.sh / rollback.sh）'
+    echo '═══════════════════════════════════════════'
+    echo "  SSH 配置:     ${sshServer}"
+    echo "  远程目录:     ${env.REMOTE_DIR}"
+    echo "  动作:         ${params.ACTION}"
+    echo "  版本:         ${env.RELEASE_ID}"
+    echo "  镜像:         ${env.IMAGE_REF}"
+    echo '═══════════════════════════════════════════'
+
+    if (params.ACTION == 'rollback') {
+        // rollback.sh 没有 --to：按回滚点目录定位，留空默认最近一次升级
+        def point = params.ROLLBACK_POINT?.trim()
+        def pointCheck = point ? """
+if [ ! -d '${point}' ] && [ ! -d '${env.REMOTE_DIR}/${point}' ]; then
+  echo "[error] 回滚点不存在: ${point}" >&2
+  exit 2
+fi
+""" : ''
+        def cmd = """
+set -e
+cd ${env.REMOTE_DIR}
+./rollback.sh --list
+${pointCheck}
+if [ -n "${point}" ]; then
+  ./rollback.sh --point "${point}" -y
+else
+  ./rollback.sh -y
+fi
+echo "[rollback] 当前部署标识(VER)=\$(grep -E '^VER=' .env | tail -n 1 | cut -d= -f2-)"
+./rollback.sh --list
+"""
+        remoteExec(sshServer, cmd, 20)
+        return
+    }
+
+    // 服务器脚本不做镜像拉取：由 Jenkins 先把镜像拉到本地并 retag 成 .env 使用的短名
+    def precheck = """
+set -e
+cd ${env.REMOTE_DIR}
+if ! docker image inspect ${env.IMAGE_NAME}:${env.RELEASE_ID} >/dev/null 2>&1; then
+  echo "[precheck] 本地无 ${env.IMAGE_NAME}:${env.RELEASE_ID}，从 Harbor 拉取并 retag"
+  docker pull ${env.IMAGE_REF}
+  docker tag ${env.IMAGE_REF} ${env.IMAGE_NAME}:${env.RELEASE_ID}
+fi
+echo "[precheck] 镜像就绪: ${env.IMAGE_NAME}:${env.RELEASE_ID}"
+if [ -f .env ]; then
+  echo "[precheck] 当前部署标识(VER)=\$(grep -E '^VER=' .env | tail -n 1 | cut -d= -f2-)"
+else
+  echo "[precheck] 尚未初始化（无 .env），将执行首次安装"
+fi
+"""
+    remoteExec(sshServer, precheck, 20)
+
+    // install.sh / upgrade.sh 实际入参：--version + --admin-image；upgrade 用 --skip-db 跳过 DB dump
+    def deploy = """
+set -e
+cd ${env.REMOTE_DIR}
+chmod +x install.sh upgrade.sh rollback.sh 2>/dev/null || true
+# [CHANGE] 是否首次安装只看结构与镜像键：无 .datadir/.env，或 .env 里 ADMIN_IMAGE 为空
+CUR_ADMIN="\$(grep -E '^ADMIN_IMAGE=' .env 2>/dev/null | tail -n 1 | cut -d= -f2-)"
+if [ ! -f .datadir ] || [ ! -f .env ] || [ -z "\$CUR_ADMIN" ]; then
+  echo "[deploy] 首次安装/纳入版本管理: ${env.RELEASE_ID}（当前 ADMIN_IMAGE=\${CUR_ADMIN:-未设置}）"
+  if [ -f .env ]; then
+    ./install.sh -y --skip-images --skip-db --host-ip ${env.HOST_IP} --version ${env.RELEASE_ID} --admin-image ${env.IMAGE_NAME}:${env.RELEASE_ID}
+  else
+    ./install.sh -y --host-ip ${env.HOST_IP} --version ${env.RELEASE_ID} --admin-image ${env.IMAGE_NAME}:${env.RELEASE_ID}
+  fi
+else
+  echo "[deploy] 升级 ${env.IMAGE_NAME} -> ${env.RELEASE_ID}（当前 ADMIN_IMAGE=\$CUR_ADMIN）"
+  ./upgrade.sh --version ${env.RELEASE_ID} --admin-image ${env.IMAGE_NAME}:${env.RELEASE_ID} --skip-db -y --retention 3
+fi
+"""
+    remoteExec(sshServer, deploy, 30)
+}
+
+// ================================================================
+//  部署后校验
+// ================================================================
+def verifyProd() {
+    def sshServer = env.SSH_CONFIG
+    // [CHANGE] 校验目标服务的镜像 key 与运行中镜像，不再校验 VER
+    def target = "${env.IMAGE_NAME}:${env.RELEASE_ID}"
+    def cmd = """
+set -e
+cd ${env.REMOTE_DIR}
+IMG=\$(grep -E '^ADMIN_IMAGE=' .env | tail -n 1 | cut -d= -f2-)
+echo "[verify] ADMIN_IMAGE=\$IMG  期望=${target}"
+[ "\$IMG" = "${target}" ] || [ "\${IMG##*/}" = "${target}" ] || { echo "[error] ADMIN_IMAGE=\$IMG，期望 ${target}" >&2; exit 4; }
+CID=\$(docker ps -q --filter 'name=callfans-admin' | head -n 1)
+[ -n "\$CID" ] || { echo "[error] callfans-admin 未运行" >&2; exit 5; }
+RUN_IMG=\$(docker inspect -f '{{.Config.Image}}' \$CID)
+echo "[verify] 运行中镜像=\$RUN_IMG"
+[ "\$RUN_IMG" = "${target}" ] || [ "\${RUN_IMG##*/}" = "${target}" ] || { echo "[error] 运行中镜像 \$RUN_IMG，期望 ${target}" >&2; exit 6; }
+docker ps --format '{{.Names}} {{.Status}}' | grep 'callfans-admin' || true
+echo "[verify] restarts=\$(docker inspect -f '{{.RestartCount}}' \$CID)"
+curl -fsS --max-time 10 http://127.0.0.1:${env.ADMIN_PORT}/actuator/health || echo '[warn] admin 健康检查未通过（服务器脚本只校验容器 Running）'
+"""
+    remoteExec(sshServer, cmd, 5)
+}

@@ -1,0 +1,439 @@
+// ============================================================================
+// CALLFANS 制品拼装 Pipeline
+//
+// 用途：将前端制品 + 后端镜像 + 配置/SQL 一键拼装为交付制品包
+// 使用：Build with Parameters → 输入 VERSION（如 3.5.2）
+// 输出：callfans-standard-v<VERSION>.tar.gz + .sha256
+//
+// 前置条件：
+//   1. 后端仓库 deploy/ 目录结构完整（含 services.yaml）
+//   2. Jenkins 凭据 harbor-credentials 已配置
+//   3. 前端 Job 已归档制品（copyArtifacts 插件）
+//   4. Harbor 上已有对应 VERSION 的业务服务镜像
+// ============================================================================
+pipeline {
+    agent any
+    // ======================== 参数 ========================
+    parameters {
+        string(
+            name: 'VERSION',
+            defaultValue: '',
+            description: '制品版本号，格式 X.Y.Z（如 3.5.2）',
+            trim: true
+        )
+    }
+    // ======================== 环境变量 ========================
+    environment {
+        // ---------- 按团队实际情况修改以下变量 ----------
+        HARBOR_REGISTRY = '172.25.1.220'
+        HARBOR_PROJECT  = 'callfans'
+        FRONTEND_JOB    = 'callfans-web/build'   // 前端 Jenkins Job 名称
+        // ------------------------------------------------
+        ARTIFACT_NAME   = "callfans-standard-v${params.VERSION}"
+        PKG_DIR         = 'callfans-standard'
+        BUILD_TIME      = sh(
+            script: "date -u '+%Y-%m-%dT%H:%M:%SZ'",
+            returnStdout: true
+        ).trim()
+    }
+    // ======================== Stages ========================
+    stages {
+        // ----------------------------------------------------
+        stage('① 校验版本号') {
+            steps {
+                script {
+                    if (!params.VERSION?.trim()) {
+                        error('VERSION 参数不能为空，请输入版本号（如 3.5.2）')
+                    }
+                    if (!(params.VERSION ==~ /^\d+\.\d+\.\d+$/)) {
+                        error("版本号格式错误: '${params.VERSION}'，应为 X.Y.Z 格式")
+                    }
+                    echo "✓ 版本号校验通过: ${params.VERSION}"
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('② 拉取原料') {
+            parallel {
+                stage('拉取后端仓库') {
+                    steps {
+                        echo '正在拉取后端仓库（deploy/ 配置 & SQL）...'
+                        checkout scm
+                        // 验证 deploy/services.yaml 存在
+                        sh '[ -f deploy/services.yaml ] || (echo "错误: deploy/services.yaml 不存在" && exit 1)'
+                        echo '✓ 后端仓库拉取完成'
+                    }
+                }
+                stage('拉取前端制品') {
+                    steps {
+                        echo "正在从 ${env.FRONTEND_JOB} 拉取前端制品..."
+                        copyArtifacts(
+                            projectName: env.FRONTEND_JOB,
+                            selector: lastSuccessful(),
+                            optional: false
+                        )
+                        echo '✓ 前端制品拉取完成'
+                    }
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('③ 组装目录结构') {
+            steps {
+                script {
+                    echo '正在组装制品目录...'
+                    // 清理 & 创建标准目录
+                    sh """
+                        rm -rf ${PKG_DIR}
+                        mkdir -p ${PKG_DIR}/images
+                        mkdir -p ${PKG_DIR}/mysql/init
+                        mkdir -p ${PKG_DIR}/server
+                    """
+                    // 复制安装脚本
+                    sh """
+                        [ -f deploy/install.sh  ] && cp deploy/install.sh  ${PKG_DIR}/ || echo '警告: install.sh 不存在'
+                        [ -f deploy/install.bat ] && cp deploy/install.bat ${PKG_DIR}/ || echo '警告: install.bat 不存在'
+                    """
+                    // 复制 MySQL 配置和初始化 SQL
+                    sh """
+                        if [ -d deploy/mysql ]; then
+                            cp -r deploy/mysql/* ${PKG_DIR}/mysql/
+                        else
+                            echo '警告: deploy/mysql/ 目录不存在'
+                        fi
+                    """
+                    // 复制服务配置文件
+                    sh """
+                        if [ -d deploy/server ]; then
+                            cp -r deploy/server/* ${PKG_DIR}/server/
+                        else
+                            echo '警告: deploy/server/ 目录不存在'
+                        fi
+                    """
+                    // 处理前端制品（根据实际前端产物命名规则调整）
+                    sh """
+                        FRONTEND_TAR=\$(ls callfans-web-*.tar.gz 2>/dev/null | head -1)
+                        if [ -n "\$FRONTEND_TAR" ]; then
+                            mkdir -p ${PKG_DIR}/images/nginx/html
+                            tar -xzf "\$FRONTEND_TAR" -C ${PKG_DIR}/images/nginx/html/
+                            cp "\$FRONTEND_TAR" ${PKG_DIR}/images/nginx/
+                            echo "前端制品: \$FRONTEND_TAR → images/nginx/"
+                        else
+                            echo '警告: 未找到前端制品文件（callfans-web-*.tar.gz）'
+                        fi
+                    """
+                    echo '✓ 目录结构组装完成'
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('④ 拉取 Docker 镜像') {
+            steps {
+                script {
+                    echo '正在从 Harbor 拉取 Docker 镜像...'
+                    def servicesConfig = readYaml file: 'deploy/services.yaml'
+                    docker.withRegistry(
+                        "https://${env.HARBOR_REGISTRY}",
+                        'harbor-credentials'
+                    ) {
+                        // 拉取基础设施镜像
+                        if (servicesConfig.infrastructure) {
+                            servicesConfig.infrastructure.each { img ->
+                                def fullImage = "${img.image}:${img.tag}"
+                                def imgDir = "${PKG_DIR}/images/${img.name}"
+                                echo "  拉取基础设施镜像: ${fullImage}"
+                                sh """
+                                    mkdir -p ${imgDir}
+                                    docker pull ${fullImage}
+                                    docker save ${fullImage} -o ${imgDir}/${img.name}.tar
+                                """
+                            }
+                        }
+                        // 拉取业务服务镜像（tag = VERSION）
+                        if (servicesConfig.services) {
+                            servicesConfig.services.each { svc ->
+                                def fullImage = "${svc.image}:${params.VERSION}"
+                                def imgDir = "${PKG_DIR}/images/${svc.name}"
+                                echo "  拉取业务服务镜像: ${fullImage}"
+                                sh """
+                                    mkdir -p ${imgDir}
+                                    docker pull ${fullImage}
+                                    docker save ${fullImage} -o ${imgDir}/${svc.name}.tar
+                                """
+                            }
+                        }
+                    }
+                    echo '✓ 所有镜像拉取完成'
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('⑤ 生成 manifest.yaml') {
+            steps {
+                script {
+                    echo '正在生成 manifest.yaml...'
+                    def servicesConfig = readYaml file: 'deploy/services.yaml'
+                    def buildId = "${env.BUILD_TAG ?: env.BUILD_ID}"
+                    // 收集镜像信息
+                    def imagesBlock = ''
+                    if (servicesConfig.infrastructure) {
+                        servicesConfig.infrastructure.each { img ->
+                            def digest = sh(
+                                script: "docker inspect ${img.image}:${img.tag} --format='{{index .RepoDigests 0}}' 2>/dev/null | sed 's/.*@//' || echo 'unknown'",
+                                returnStdout: true
+                            ).trim()
+                            imagesBlock += """  ${img.name}:
+    image: ${img.image}
+    tag: "${img.tag}"
+    digest: "${digest}"
+"""
+                        }
+                    }
+                    if (servicesConfig.services) {
+                        servicesConfig.services.each { svc ->
+                            def digest = sh(
+                                script: "docker inspect ${svc.image}:${params.VERSION} --format='{{index .RepoDigests 0}}' 2>/dev/null | sed 's/.*@//' || echo 'unknown'",
+                                returnStdout: true
+                            ).trim()
+                            imagesBlock += """  ${svc.name}:
+    image: ${svc.image}
+    tag: "${params.VERSION}"
+    digest: "${digest}"
+"""
+                        }
+                    }
+                    // 收集 MySQL 文件
+                    def mysqlConfs = sh(
+                        script: """
+                            for f in ${PKG_DIR}/mysql/conf/*; do
+                                [ -f "\$f" ] || continue
+                                rel="mysql/conf/\$(basename \$f)"
+                                hash=\$(sha256sum "\$f" | awk '{print \$1}')
+                                echo "    - path: \${rel}"
+                                echo "      sha256: \\"\${hash}\\""
+                            done
+                        """,
+                        returnStdout: true
+                    ).trim()
+                    def mysqlSqls = sh(
+                        script: """
+                            for f in ${PKG_DIR}/mysql/init/*.sql; do
+                                [ -f "\$f" ] || continue
+                                rel="mysql/init/\$(basename \$f)"
+                                hash=\$(sha256sum "\$f" | awk '{print \$1}')
+                                echo "    - path: \${rel}"
+                                echo "      sha256: \\"\${hash}\\""
+                            done
+                        """,
+                        returnStdout: true
+                    ).trim()
+                    // 收集服务配置
+                    def serverBlock = ''
+                    sh(script: "ls -d ${PKG_DIR}/server/*/ 2>/dev/null", returnStdout: true).trim().eachLine { svcDir ->
+                        def svcName = sh(script: "basename ${svcDir}", returnStdout: true).trim()
+                        def confs = sh(
+                            script: """
+                                for f in ${svcDir}conf/*; do
+                                    [ -f "\$f" ] || continue
+                                    rel="server/${svcName}/conf/\$(basename \$f)"
+                                    hash=\$(sha256sum "\$f" | awk '{print \$1}')
+                                    echo "      - path: \${rel}"
+                                    echo "        sha256: \\"\${hash}\\""
+                                done
+                            """,
+                            returnStdout: true
+                        ).trim()
+                        if (confs) {
+                            serverBlock += """  - service: ${svcName}
+    confs:
+${confs}
+"""
+                        }
+                    }
+                    // 收集前端制品
+                    def frontendBlock = ''
+                    def frontendTar = sh(
+                        script: "ls ${PKG_DIR}/images/nginx/callfans-web-*.tar.gz 2>/dev/null | head -1 | xargs basename 2>/dev/null || echo ''",
+                        returnStdout: true
+                    ).trim()
+                    if (frontendTar) {
+                        def fHash = sh(
+                            script: "sha256sum ${PKG_DIR}/images/nginx/${frontendTar} | awk '{print \$1}'",
+                            returnStdout: true
+                        ).trim()
+                        frontendBlock = """  - name: callfans-web
+    source: "${frontendTar}"
+    sha256: "${fHash}"
+"""
+                    }
+                    // 拼装 manifest.yaml
+                    writeFile file: "${PKG_DIR}/manifest.yaml", text: """# CALLFANS 制品清单
+# ==================== 基础信息 ====================
+version: "${params.VERSION}"
+build_time: "${BUILD_TIME}"
+build_id: "${buildId}"
+# ==================== Docker 镜像清单 ====================
+images:
+${imagesBlock}
+# ==================== MySQL 文件清单 ====================
+mysql:
+  confs:
+${mysqlConfs}
+  init_sqls:
+${mysqlSqls}
+# ==================== 服务配置文件清单 ====================
+server:
+${serverBlock}
+# ==================== 前端制品清单 ====================
+frontend:
+${frontendBlock}
+"""
+                    echo '✓ manifest.yaml 生成完成'
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('⑥ 生成 CHANGELOG.md') {
+            steps {
+                script {
+                    echo '正在从 Git 提交记录生成 CHANGELOG.md...'
+                    def commitLog = sh(
+                        script: 'git log --oneline -20',
+                        returnStdout: true
+                    ).trim()
+                    def dateToday = sh(
+                        script: "date '+%Y-%m-%d'",
+                        returnStdout: true
+                    ).trim()
+                    writeFile file: "${PKG_DIR}/CHANGELOG.md", text: """# CALLFANS 制品变更记录
+> 本文件由 Jenkins Pipeline 自动生成，基于最近 20 条 Git 提交记录。
+> 发布前请人工补充各分类（SQL 变更 / 配置变更 / 镜像变更 / 前端变更）详情。
+## v${params.VERSION} (${dateToday})
+### 提交记录
+${commitLog}
+### SQL 变更
+<!-- 人工补充：本次版本涉及的 SQL 新增/修改 -->
+### 配置变更
+<!-- 人工补充：本次版本涉及的配置项修改 -->
+### 镜像变更
+<!-- 人工补充：本次版本涉及的镜像版本变化 -->
+### 前端变更
+<!-- 人工补充：本次版本涉及的前端功能上线/改版 -->
+---
+"""
+                    echo '✓ CHANGELOG.md 生成完成'
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('⑦ 完整性校验') {
+            steps {
+                script {
+                    echo '========================================'
+                    echo '  开始完整性校验'
+                    echo '========================================'
+                    def errors = 0
+                    def warnings = 0
+                    // 1. manifest.yaml 存在
+                    if (sh(script: "[ -f ${PKG_DIR}/manifest.yaml ] && echo ok || echo fail", returnStdout: true).trim() != 'ok') {
+                        echo '✗ [E-1] 缺少 manifest.yaml'
+                        errors++
+                    } else {
+                        echo '✓ [1] manifest.yaml 存在'
+                    }
+                    // 2. CHANGELOG.md 存在
+                    if (sh(script: "[ -f ${PKG_DIR}/CHANGELOG.md ] && echo ok || echo fail", returnStdout: true).trim() != 'ok') {
+                        echo '⚠ [W-2] 缺少 CHANGELOG.md'
+                        warnings++
+                    } else {
+                        echo '✓ [2] CHANGELOG.md 存在'
+                    }
+                    // 3. images/ 非空
+                    def imgCount = sh(script: "find ${PKG_DIR}/images -name '*.tar' | wc -l", returnStdout: true).trim()
+                    if (imgCount == '0') {
+                        echo '✗ [E-3] images/ 目录无镜像文件'
+                        errors++
+                    } else {
+                        echo "✓ [3] images/ 包含 ${imgCount} 个镜像文件"
+                    }
+                    // 4. mysql/init/ 至少有 1 个 SQL 文件
+                    def sqlCount = sh(script: "find ${PKG_DIR}/mysql/init -name '*.sql' 2>/dev/null | wc -l", returnStdout: true).trim()
+                    if (sqlCount == '0') {
+                        echo '✗ [E-4] mysql/init/ 无 SQL 文件'
+                        errors++
+                    } else {
+                        echo "✓ [4] mysql/init/ 包含 ${sqlCount} 个 SQL 文件"
+                    }
+                    // 5. services.yaml 中声明的服务镜像都已拉取
+                    def servicesConfig = readYaml file: 'deploy/services.yaml'
+                    if (servicesConfig.services) {
+                        servicesConfig.services.each { svc ->
+                            def tarPath = "${PKG_DIR}/images/${svc.name}/${svc.name}.tar"
+                            if (sh(script: "[ -f ${tarPath} ] && echo ok || echo fail", returnStdout: true).trim() != 'ok') {
+                                echo "✗ [E-5] 缺失镜像文件: ${tarPath}"
+                                errors++
+                            }
+                        }
+                    }
+                    // 6. server/ 下每个服务都有 conf/ 目录
+                    sh(script: "ls -d ${PKG_DIR}/server/*/ 2>/dev/null", returnStdout: true).trim().eachLine { svcDir ->
+                        def svcName = sh(script: "basename ${svcDir}", returnStdout: true).trim()
+                        if (sh(script: "[ -d ${svcDir}conf ] && echo ok || echo fail", returnStdout: true).trim() != 'ok') {
+                            echo "⚠ [W-6] 服务 ${svcName} 缺少 conf/ 目录"
+                            warnings++
+                        }
+                    }
+                    // 总结
+                    echo '========================================'
+                    if (errors > 0) {
+                        echo "✗ 校验失败: ${errors} 个阻断项, ${warnings} 个警告"
+                        error("制品包不完整，构建中止。请修复上述阻断项后重新构建。")
+                    } else {
+                        echo "✓ 校验通过 (${warnings} 个警告)"
+                    }
+                    echo '========================================'
+                }
+            }
+        }
+        // ----------------------------------------------------
+        stage('⑧ 打包归档') {
+            steps {
+                script {
+                    echo "正在打包 ${ARTIFACT_NAME}.tar.gz ..."
+                    sh """
+                        tar -czf ${ARTIFACT_NAME}.tar.gz ${PKG_DIR}/
+                        sha256sum ${ARTIFACT_NAME}.tar.gz > ${ARTIFACT_NAME}.tar.gz.sha256
+                    """
+                    archiveArtifacts artifacts: "${ARTIFACT_NAME}.tar.gz*", fingerprint: true
+                    def tarSize = sh(
+                        script: "du -h ${ARTIFACT_NAME}.tar.gz | awk '{print \$1}'",
+                        returnStdout: true
+                    ).trim()
+                    echo '========================================'
+                    echo "  制品构建成功！"
+                    echo "  文件: ${ARTIFACT_NAME}.tar.gz"
+                    echo "  大小: ${tarSize}"
+                    echo "  版本: v${params.VERSION}"
+                    echo "  构建: ${env.BUILD_TAG ?: env.BUILD_ID}"
+                    echo '========================================'
+                }
+            }
+        }
+    }
+    // ======================== Post Actions ========================
+    post {
+        success {
+            echo "✓ ${ARTIFACT_NAME}.tar.gz 构建完成，可在构建页下载"
+        }
+        failure {
+            echo '✗ 构建失败，请检查各阶段日志定位问题'
+        }
+        cleanup {
+            // 清理 Docker 镜像缓存，释放磁盘
+            sh '''
+                docker image prune -f 2>/dev/null || true
+                rm -rf callfans-standard 2>/dev/null || true
+            '''
+        }
+    }
+}

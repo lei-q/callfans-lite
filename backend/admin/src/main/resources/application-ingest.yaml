@@ -1,0 +1,68 @@
+# ============================================================
+# APP 通知采集与上送 - 接收方配置（技术设计 v0.2）
+# 前缀：rx.*
+# 由 ingest-server 模块携带，admin 引入后自动生效
+# ============================================================
+
+rx:
+  # 鉴权开关：校验 Authorization: Bearer <tokenId>（注册接口签发的 token）
+  auth:
+    token-verify-enabled: true
+    device-id-header-required: true
+
+  # AES-256-GCM 加密
+  # 密钥建议走环境变量注入：export RX_AES_KEY_B64=...
+  # 未注入时 aysKeyB64 为空，AesGcmCipher 不可用，客户端可提交明文
+  security:
+    aes-key-b64: ${RX_AES_KEY_B64:}
+    aes-enabled: true
+
+  # 三级限流（Redis Lua 令牌桶）
+  rate-limit:
+    device-per-sec: 20
+    device-burst: 60
+    ip-per-sec: 120
+    ip-burst: 240
+    global-per-sec: 5000
+    global-burst: 10000
+
+  # 载荷大小/格式硬约束（契约 C-01 ~ C-12）
+  payload:
+    max-batch-bytes: 262144          # 256 KB（批次语义上限，当前由 max-content-length 实际兜底）
+    # 解压后上限：需同时容纳「单个最大字符串 + JSON 结构开销」
+    max-decompressed-bytes: 2097152  # 2 MB
+    max-compression-ratio: 50
+    max-batch-events: 50
+    # Jackson StreamReadConstraints
+    jackson-max-depth: 8
+    # 其他服务组件会上报 base64 图片（诊断采样等），32KB 会直接被 Jackson 拒绝：
+    # "String length (...) exceeds the maximum length (32768)"。放宽到 1MB
+    jackson-max-string-length: 1048576 # 1 MB
+    jackson-max-number-length: 32
+    jackson-max-name-length: 256
+
+  # 心跳参数
+  heartbeat:
+    min-interval-ms: 300000  # 5 分钟内重复心跳静默 204
+    ttl-seconds: 300         # Redis 心跳 key 过期时间
+
+  # 诊断采样：客户端会周期性上报非空样本，放开非空限制
+  diag:
+    allow-non-empty: true
+
+  # TTL 保留策略
+  retention:
+    event-ttl-days: 7
+    batch-ttl-days: 7
+
+  # 请求安全（gzip / Content-Length 兜底）
+  security-headers:
+    allow-gzip: true
+    # 请求体总长上限：要容纳 base64 图片（1MB 字符串 + JSON 开销）
+    max-content-length: 2097152  # 2 MB
+
+  # Killswitch：true 时所有 /v1/** 返回 503 SERVICE_UNAVAILABLE
+  killswitch: false
+
+  # 审计队列容量
+  audit-queue-capacity: 1024

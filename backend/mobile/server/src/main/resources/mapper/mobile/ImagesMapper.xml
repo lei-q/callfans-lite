@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.mobile.server.impl.image.mapper.ImagesMapper">
+
+    <resultMap type="cn.callfans.mobile.api.service.image.dto.PageSelectImageDTO" id="ImagePageResultMap">
+        <result column="img_id" property="imgId" jdbcType="VARCHAR"/>
+        <result column="img_name" property="imgName" jdbcType="VARCHAR"/>
+        <result column="img_version" property="imgVersion" jdbcType="VARCHAR"/>
+        <result column="vague_search_result" property="vagueSearchResult" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" jdbcType="TIMESTAMP"/>
+        <result column="device_num" property="deviceNum" javaType="INTEGER"/>
+    </resultMap>
+
+
+    <select id="selectPage" resultMap="ImagePageResultMap">
+        SELECT
+        a.`img_id`,
+        a.`img_name`,
+        a.`img_version`,
+        CONCAT(
+        a.`img_name`, ':', a.`img_version` ) AS `vague_search_result`,
+        a.`create_time`,
+        COUNT(b.`id`) AS `device_num`
+        FROM
+        `mobile_images` a LEFT JOIN `mobile_device` b ON a.`img_id` = b.`image_id`
+        <where>
+                a.`deleted` <![CDATA[<>]]> 1
+                <if test="null != con.imgName and '' != con.imgName">
+                   and a.`img_name` like CONCAT('%', '${ con.imgName }', '%')
+                </if>
+                <if test="null != con.vagueSearchContent and '' != con.vagueSearchContent">
+                   and (a.`img_name` like CONCAT('%', '${ con.vagueSearchContent }', '%') or a.`img_version` like CONCAT('%', '${ con.vagueSearchContent }', '%'))
+                </if>
+            </where>
+        GROUP BY a.`img_id`,  a.`img_name`, a.`img_version`,`vague_search_result`, a.`create_time`
+    </select>
+</mapper>

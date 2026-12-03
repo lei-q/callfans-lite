@@ -1,0 +1,892 @@
+<script lang="ts" setup>
+import type { VxeTableGridOptions } from '#/adapter/vxe-table';
+
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
+import { useRouter } from 'vue-router';
+
+import { ArrowDown } from '@element-plus/icons-vue';
+import { Page } from '@vben/common-ui';
+import { $t } from '@vben/locales';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { formatProcessUrl } from '#/utils/asset-url';
+import {
+  resolveBlobDownloadResponse,
+  triggerBrowserFileDownload,
+} from '#/utils/file-download';
+
+import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import {
+  cancelTaskApi,
+  deleteTaskApi,
+  downloadTaskApi,
+  downloadTaskDocumentsApi,
+  executeTaskApi,
+  getAccountDetailApi,
+  getApplicationManagementDuplicateApi,
+  getApplicationManagementPageApi,
+  getTaskPageApi,
+} from '#/api';
+import { useAccountPromotionScrcpyStore, useDictStore } from '#/store';
+
+import {
+  getFormOptions,
+  type CascaderOption,
+  type OptionItem,
+  type TaskLogRow,
+  type TaskRow,
+  useColumns,
+} from './task-table-config';
+import { getTaskLogPageTaskId } from './task-log-nav';
+import Promotion from './component/Promotion/index.vue';
+import FeishuExport from './component/FeishuExport/index.vue';
+import TaskLogViewer from './component/TaskLogViewer/index.vue';
+import TaskDetailDrawer from './component/TaskDetailDrawer/index.vue';
+
+type DictNode = { children?: OptionItem[] };
+type FormValues = {
+  appIds?: number | number[];
+  appTaskType?: number[][];
+  deviceIp?: string;
+  executionTimeRange?: string[];
+  failReason?: string;
+  groupId?: number;
+  projectName?: string;
+  taskStatus?: string;
+  taskTypeIds?: string | string[];
+  title?: string;
+  userName?: string;
+};
+
+const props = withDefaults(
+  defineProps<{
+    showTaskTypeTabs?: boolean;
+  }>(),
+  {
+    showTaskTypeTabs: false,
+  },
+);
+
+const router = useRouter();
+const dictStore = useDictStore();
+const scrcpyStore = useAccountPromotionScrcpyStore();
+const dictInfo = computed(() => dictStore.dictInfo || {});
+const showTaskTypeTabs = computed(() => !!props.showTaskTypeTabs);
+
+/** 矩阵带入的设备；点「选中」后才会带 deviceIds 去搜索 */
+const matrixDevices = ref<Array<{ deviceId: string; deviceIp?: string }>>([]);
+const matrixFilterActive = ref(false);
+/** 矩阵异常任务跳转：默认选中任务 id，搜索传 taskIds；名称仅展示 */
+const matrixTaskId = ref<number | string | undefined>();
+const matrixTaskName = ref<string | undefined>();
+
+// 进页即带上 taskId，避免表格首查打出全量
+const pendingAtSetup = scrcpyStore.pendingMatrixTask;
+if (pendingAtSetup?.taskId != null) {
+  const pending = scrcpyStore.consumePendingMatrixTask();
+  matrixTaskId.value = pending?.taskId;
+  matrixTaskName.value = pending?.taskName;
+  matrixFilterActive.value = true;
+}
+
+const appOptions = ref<OptionItem[]>([]);
+const taskTypeOptions = ref<OptionItem[]>([]);
+const allTaskTypeGroupedData = ref<Record<string, OptionItem[]>>({});
+const cascaderOptions = computed<CascaderOption[]>(() => {
+  return Object.entries(allTaskTypeGroupedData.value).map(([key, list]) => {
+    const app = appOptions.value.find((a) => String(a.id) === key);
+    return {
+      label: app?.applicationName ?? key,
+      value: String(key),
+      children: list.map((item: any) => ({
+        label: item.applicationType,
+        value: String(item.id),
+      })),
+    };
+  });
+});
+const taskStatusOptions = ref<OptionItem[]>([]);
+const activeTaskType = ref('');
+
+const promotionRef = ref<any>();
+/** 任务详情抽屉：合并原展开子表格与「查看」弹窗 */
+const detailDrawerVisible = ref(false);
+const detailTask = ref<null | TaskRow>(null);
+/** 飞书导出弹窗 */
+const feishuExportVisible = ref(false);
+const feishuExportTaskIds = ref<Array<number | string>>([]);
+const tableColumns = useColumns(onActionClick);
+
+const [Grid, gridApi] = useVbenVxeGrid({
+  formOptions: getFormOptions([], [], {}),
+  showSearchForm: true,
+  gridEvents: {
+    // 点击行即打开详情抽屉；按钮、链接、复选框等交互元素不触发
+    cellClick: ({ row, $event }: any) => {
+      const target = $event?.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'a, button, img, input, .el-checkbox, .el-image, .vxe-cell--checkbox',
+        )
+      ) {
+        return;
+      }
+      viewTask(row as TaskRow);
+    },
+  },
+  gridOptions: {
+    id: 'Task',
+    columns: tableColumns,
+    checkboxConfig: {
+      reserve: true,
+    },
+    rowConfig: {
+      keyField: 'id',
+    },
+    pagerConfig: {
+      enabled: true,
+      pageSize: 20,
+      pageSizes: [10, 20, 50, 100],
+      layouts: ['PrevPage', 'JumpNumber', 'NextPage', 'Sizes', 'Total'],
+    },
+    proxyConfig: {
+      response: {
+        result: 'items',
+        total: 'total',
+      },
+      ajax: {
+        query: async ({ page }, formValues: FormValues) => {
+          const { appTaskType: _, ...rest } = formValues;
+
+          const cascaderRaw = formValues.appTaskType || [];
+          const cascaderValue: number[][] = Array.isArray(cascaderRaw)
+            ? cascaderRaw
+            : [];
+
+          const response: any = await getTaskPageApi({
+            ...rest,
+            appIds:
+              cascaderValue.length > 0
+                ? [...new Set(cascaderValue.map(([id]) => id))]
+                : undefined,
+            taskTypeIds: props.showTaskTypeTabs
+              ? activeTaskType.value || undefined
+              : cascaderValue.length > 0
+                ? cascaderValue.map(([, id]) => id)
+                : undefined,
+            // 异常任务跳转：只传 taskIds；下一步带设备：传 deviceIds
+            deviceIds:
+              matrixFilterActive.value && matrixTaskId.value == null
+                ? matrixDevices.value.map((d) => d.deviceId).filter(Boolean)
+                : undefined,
+            taskIds:
+              matrixFilterActive.value && matrixTaskId.value != null
+                ? [matrixTaskId.value]
+                : undefined,
+            current: page.currentPage,
+            size: page.pageSize,
+          });
+          const payload = response?.data;
+          return {
+            items: payload.records || [],
+            total: payload.total || 0,
+          };
+        },
+      },
+    },
+    customConfig: { storage: true },
+    toolbarConfig: {
+      custom: true,
+      refresh: true,
+      resizable: true,
+      search: true,
+      zoom: true,
+    },
+  } as VxeTableGridOptions,
+});
+
+function getStatusEnum(row: Partial<TaskLogRow & TaskRow>) {
+  if (row.taskStatusEnum) return row.taskStatusEnum;
+  const matched = taskStatusOptions.value.find((item) => {
+    return item.name === row.taskStatus || item.content === row.taskStatus;
+  });
+  return matched?.name || row.taskStatus || '';
+}
+
+type StatusTagType = 'danger' | 'info' | 'primary' | 'success' | 'warning';
+
+function getStatusTagType(
+  row: Partial<TaskLogRow & TaskRow>,
+): StatusTagType {
+  const status = getStatusEnum(row);
+  if (status === 'SUCCESS') return 'success';
+  if (status === 'FAIL' || status === 'TIMEOUT') return 'danger';
+  if (status === 'IN_EXECUTION') return 'warning';
+  if (status === 'IN_QUEUE') return 'primary';
+  if (status === 'CANCEL') return 'info';
+  if (status === 'BE_EXECUTED') return 'info';
+  return 'info';
+}
+
+function applyFormOptions() {
+  gridApi.setState({
+    formOptions: getFormOptions(
+      taskStatusOptions.value,
+      cascaderOptions.value,
+      {
+        handleReset: async () => {
+          await gridApi.formApi.resetForm();
+          const values = await gridApi.formApi.getValues();
+          gridApi.formApi.setLatestSubmissionValues(values as any);
+          await gridApi.reload(values as any);
+        },
+      },
+    ),
+  });
+}
+
+async function loadAppOptions() {
+  try {
+    const response: any = await getApplicationManagementPageApi({
+      applicationStatus: 0,
+      current: 1,
+      size: 10000,
+    });
+    const payload = response?.data;
+    appOptions.value = payload.records || [];
+  } catch {
+    /* error toasted by interceptor */
+  }
+}
+
+async function loadTaskTypeOptions() {
+  try {
+    const response: any = await getApplicationManagementDuplicateApi({
+      applicationStatus: 0,
+      current: 1,
+      size: 10000,
+      systemConfig: 1,
+    });
+    // 不传 appId 时返回全部分组数据: { [applicationManagementId]: OptionItem[] }
+    allTaskTypeGroupedData.value = response?.data || response || {};
+
+    // 提取扁平列表用于 tabs 和 resolveProgramId 查找
+    const flatList: OptionItem[] = Object.values(
+      allTaskTypeGroupedData.value,
+    ).flat();
+    taskTypeOptions.value = flatList;
+
+    if (
+      props.showTaskTypeTabs &&
+      !activeTaskType.value &&
+      taskTypeOptions.value.length
+    ) {
+      activeTaskType.value = taskTypeOptions.value[0]?.applicationType || '';
+    }
+  } catch {
+    /* error toasted by interceptor */
+  }
+}
+
+function onTaskTypeTabChange(value: string | number) {
+  activeTaskType.value = String(value || '');
+}
+
+function syncDictOptions() {
+  const dict = dictInfo.value as Record<string, DictNode>;
+  taskStatusOptions.value = dict.TASK_STATUS?.children || [];
+  applyFormOptions();
+}
+
+function getSelectedRows() {
+  const grid = (gridApi as any).grid;
+  const current = (grid?.getCheckboxRecords?.() || []) as TaskRow[];
+  const reserve = (grid?.getCheckboxReserveRecords?.() || []) as TaskRow[];
+  const rows = [...reserve, ...current];
+  const rowMap = new Map<number, TaskRow>();
+  rows.forEach((row) => {
+    if (row?.id) rowMap.set(row.id, row);
+  });
+  return [...rowMap.values()];
+}
+
+async function reloadMainList() {
+  await (gridApi.reload?.() || gridApi.query?.());
+}
+
+function applyIncomingFromMatrix() {
+  const pending = scrcpyStore.consumePendingMatrixTask();
+  if (!pending?.devices?.length && pending?.taskId == null) return;
+
+  matrixDevices.value = pending.devices?.length ? pending.devices : [];
+  matrixTaskId.value = pending.taskId;
+  matrixTaskName.value = pending.taskName;
+  // 带 taskId：默认选中并用 taskIds 搜索；只带设备：等用户点「选中」
+  matrixFilterActive.value = pending.taskId != null;
+  if (matrixFilterActive.value) void reloadMainList();
+}
+
+/** 点「选中」：用带入的 deviceIds / taskIds 搜索；再点取消该筛选 */
+function handleSelectMatrixDevices() {
+  if (!matrixDevices.value.length && matrixTaskId.value == null) return;
+  matrixFilterActive.value = !matrixFilterActive.value;
+  void reloadMainList();
+}
+
+function clearMatrixDevices() {
+  matrixDevices.value = [];
+  matrixTaskId.value = undefined;
+  matrixTaskName.value = undefined;
+  if (matrixFilterActive.value) {
+    matrixFilterActive.value = false;
+    void reloadMainList();
+  }
+}
+
+async function executeTask(
+  id: number,
+  child: Record<string, any> = {},
+  options: { reloadMain?: boolean } = {},
+) {
+  const { reloadMain = true } = options;
+  await executeTaskApi({ child, id });
+  ElMessage.success($t('task.operationSuccess'));
+  if (reloadMain) {
+    await reloadMainList();
+  }
+}
+
+async function cancelTask(row: TaskRow) {
+  await ElMessageBox.confirm($t('task.confirmCancel'), $t('common.prompt'), {
+    cancelButtonText: $t('common.no'),
+    confirmButtonText: $t('common.yes'),
+    type: 'warning',
+  });
+  try {
+    await cancelTaskApi({ id: row.id });
+    ElMessage.success($t('task.operationSuccess'));
+    await reloadMainList();
+  } catch {
+    /* error toasted by interceptor */
+  }
+}
+
+async function deleteTasks(taskIds: number[]) {
+  try {
+    await deleteTaskApi({ taskIds });
+    ElMessage.success($t('task.operationSuccess'));
+    await reloadMainList();
+  } catch {
+    /* error toasted by interceptor */
+  }
+}
+
+async function deleteTask(row: TaskRow) {
+  await ElMessageBox.confirm(
+    `${$t('task.confirmDelete')}?`,
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
+  await deleteTasks([row.id]);
+}
+
+async function batchDelete() {
+  const selectedRows = getSelectedRows();
+  if (!selectedRows.length) {
+    ElMessage.warning($t('task.pleaseSelectTask'));
+    return;
+  }
+  await ElMessageBox.confirm(
+    `${$t('task.confirmDelete')}?`,
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
+  await deleteTasks(selectedRows.map((item) => item.id));
+}
+
+async function exportTasks() {
+  const selectedRows = getSelectedRows();
+  if (!selectedRows.length) {
+    ElMessage.warning($t('task.pleaseSelectTask'));
+    return;
+  }
+  await ElMessageBox.confirm(
+    $t('task.confirmBatchExport'),
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
+  const response = await downloadTaskApi({
+    taskIds: selectedRows.map((item) => item.id),
+  });
+  const { blob, filename } = resolveBlobDownloadResponse(
+    response,
+    `task-export-${Date.now()}.xlsx`,
+  );
+  triggerBrowserFileDownload(
+    blob,
+    filename || `task-export-${Date.now()}.xlsx`,
+  );
+  ElMessage.success($t('task.operationSuccess'));
+}
+
+// 数据汇总导出
+async function exportSummaryTasks() {
+  const selectedRows = getSelectedRows();
+  if (!selectedRows.length) {
+    ElMessage.warning($t('task.pleaseSelectTask'));
+    return;
+  }
+  await ElMessageBox.confirm(
+    $t('task.confirmSummaryExport'),
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
+
+  const response = await downloadTaskDocumentsApi({
+    taskIds: selectedRows.map((item) => item.id),
+  });
+  const { blob, filename } = resolveBlobDownloadResponse(
+    response,
+    `task-export-${Date.now()}.xlsx`,
+  );
+  triggerBrowserFileDownload(
+    blob,
+    filename || `task-export-${Date.now()}.xlsx`,
+  );
+  ElMessage.success($t('task.operationSuccess'));
+}
+
+/** 数据汇总导出下拉：直接导出 / 导出到飞书文档 */
+function handleSummaryExportCommand(command: 'direct' | 'feishu') {
+  if (command === 'feishu') {
+    const selectedRows = getSelectedRows();
+    if (!selectedRows.length) {
+      ElMessage.warning($t('task.pleaseSelectTask'));
+      return;
+    }
+    feishuExportTaskIds.value = selectedRows.map((item) => item.id);
+    feishuExportVisible.value = true;
+    return;
+  }
+  void exportSummaryTasks();
+}
+
+function viewTask(row: TaskRow) {
+  detailTask.value = row;
+  detailDrawerVisible.value = true;
+}
+
+function handleDetailEditSchedule(row: TaskLogRow) {
+  if (detailTask.value) void editSchedule(detailTask.value, row);
+}
+
+function handleDetailExecuteNow(row: TaskLogRow) {
+  if (detailTask.value) void executeTask(detailTask.value.id, row);
+}
+
+async function onActionClick({ code, row }: { code: string; row: TaskRow }) {
+  switch (code) {
+    case 'execute': {
+      await executeTask(row.id);
+      break;
+    }
+    case 'cancel': {
+      await cancelTask(row);
+      break;
+    }
+    case 'delete': {
+      await deleteTask(row);
+      break;
+    }
+    case 'view': {
+      await viewTask(row);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/** 点「状态」直接在当前页右侧抽屉里看日志（含执行中的任务：实时刷新） */
+const logDrawerVisible = ref(false);
+const logDrawerTaskId = ref<number | string>('');
+const logDrawerTitle = ref('');
+
+function viewLog(row: TaskLogRow) {
+  const taskId = getTaskLogPageTaskId(row);
+  if (taskId == null || taskId === '') {
+    ElMessage.warning($t('common.noData'));
+    return;
+  }
+  logDrawerTaskId.value = taskId;
+  logDrawerTitle.value = `${$t('task.runningLogTitle')} · ${(row as any).deviceIp || ''} ${(row as any).taskStatus || ''}`.trim();
+  logDrawerVisible.value = true;
+}
+
+function openLogInNewWindow() {
+  const resolved = router.resolve({
+    name: 'Tasklog',
+    query: { taskId: logDrawerTaskId.value },
+  });
+  window.open(resolved.href, '_blank');
+}
+
+async function editSchedule(parent: TaskRow, row: TaskLogRow) {
+  if (!row?.scheduleId) {
+    ElMessage.warning($t('task.taskNotLinkedSchedule'));
+    return;
+  }
+  if (!row?.accId) {
+    ElMessage.warning($t('task.accountNotExist'));
+    return;
+  }
+
+  const response: any = await getAccountDetailApi(row.accId);
+  const detail = response?.data || {};
+  const listRow = { ...parent, ...row } as Record<string, any>;
+  if (!listRow.deviceIp && !detail.deviceIp) {
+    ElMessage.warning($t('task.deviceBindingError'));
+    return;
+  }
+
+  const accId = row.accId;
+
+  promotionRef.value?.open({
+    accountId: accId,
+    accountInfo: {
+      ...detail,
+      ...listRow,
+      accId,
+      accountId: accId,
+      id: accId,
+    },
+    parentTaskId: parent.id,
+  });
+}
+
+watch(
+  dictInfo,
+  () => {
+    syncDictOptions();
+  },
+  { deep: true },
+);
+
+watch(
+  () => activeTaskType.value,
+  (value, oldValue) => {
+    if (!showTaskTypeTabs.value || !value || value === oldValue) return;
+    void reloadMainList();
+  },
+);
+
+onMounted(async () => {
+  await Promise.all([loadAppOptions(), loadTaskTypeOptions()]);
+  syncDictOptions();
+  applyFormOptions();
+  applyIncomingFromMatrix();
+});
+
+onActivated(() => {
+  applyIncomingFromMatrix();
+});
+
+watch(
+  () => scrcpyStore.pendingMatrixTask,
+  (pending) => {
+    if (!pending) return;
+    void nextTick(() => applyIncomingFromMatrix());
+  },
+);
+
+function disposeTaskEmbeddedScrcpy() {
+  promotionRef.value?.close?.();
+}
+
+onBeforeUnmount(disposeTaskEmbeddedScrcpy);
+onDeactivated(disposeTaskEmbeddedScrcpy);
+</script>
+
+<template>
+  <Page auto-content-height>
+    <div
+      v-if="showTaskTypeTabs && taskTypeOptions.length"
+      class="task-type-tabs-wrap"
+    >
+      <el-tabs v-model="activeTaskType" @tab-change="onTaskTypeTabChange">
+        <el-tab-pane
+          v-for="item in taskTypeOptions"
+          :key="item.applicationType"
+          :label="item.applicationType"
+          :name="item.applicationType"
+        >
+          <template #label>
+            <div class="task-type-tab-label">
+              <img
+                v-if="item.logoPath"
+                class="task-type-tab-logo"
+                :src="formatProcessUrl(item.logoPath)"
+                alt=""
+              />
+              <span>{{ item.applicationType }}</span>
+            </div>
+          </template>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <div
+      v-if="matrixDevices.length || matrixTaskId != null"
+      class="matrix-device-bar"
+    >
+      <div class="matrix-device-ips">
+        <span v-if="matrixTaskId != null" class="matrix-device-ip">
+          {{ matrixTaskName || matrixTaskId }}
+        </span>
+        <template v-else>
+          <span
+            v-for="item in matrixDevices"
+            :key="item.deviceId || item.deviceIp"
+            class="matrix-device-ip"
+          >
+            {{ item.deviceIp || item.deviceId }}
+          </span>
+        </template>
+      </div>
+      <el-button size="small" type="primary" @click="handleSelectMatrixDevices">
+        {{
+          matrixFilterActive ? $t('task.matrixSelected') : $t('common.selected')
+        }}
+      </el-button>
+      <el-button size="small" text @click="clearMatrixDevices">
+        {{ $t('common.cancel') }}
+      </el-button>
+    </div>
+
+    <Grid>
+      <template #toolbar-actions>
+        <div class="toolbar-actions">
+          <el-button type="danger" @click="batchDelete">
+            {{ $t('task.batchDelete') }}
+          </el-button>
+          <el-tooltip :content="$t('task.exportTip')" placement="top">
+            <el-button type="warning" @click="exportTasks">
+              {{ $t('task.export') }}
+            </el-button>
+          </el-tooltip>
+          <el-tooltip
+            :content="$t('task.summaryExportTip')"
+            placement="top"
+          >
+            <el-dropdown trigger="click" class="ml-3">
+              <el-button type="primary">
+                {{ $t('task.summaryExport') }}
+                <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    @click="handleSummaryExportCommand('direct')"
+                  >
+                    {{ $t('task.summaryExportDirect') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    @click="handleSummaryExportCommand('feishu')"
+                  >
+                    {{ $t('task.summaryExportFeishu') }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </el-tooltip>
+        </div>
+      </template>
+
+      <template #taskStatus="{ row }">
+        <el-tag
+          v-if="row.taskStatus"
+          :type="getStatusTagType(row)"
+          effect="light"
+          size="small"
+        >
+          {{ row.taskStatus }}
+        </el-tag>
+        <span v-else>-</span>
+      </template>
+
+      <template #action="{ row }">
+        <div class="task-action-cell">
+          <el-button
+            v-if="
+              row.rpaJobId &&
+              ['BE_EXECUTED', 'FAIL', 'CANCEL'].includes(
+                row.taskStatusEnum || '',
+              )
+            "
+            class="task-action-btn task-action-btn--primary"
+            link
+            @click="executeTask(row.id)"
+          >
+            {{ $t('task.executeNow') }}
+          </el-button>
+          <el-button
+            v-if="
+              ['IN_EXECUTION', 'IN_QUEUE'].includes(row.taskStatusEnum || '')
+            "
+            class="task-action-btn task-action-btn--danger"
+            link
+            @click="cancelTask(row)"
+          >
+            {{ $t('common.cancel') }}
+          </el-button>
+          <el-button
+            v-if="
+              !['IN_EXECUTION', 'IN_QUEUE'].includes(row.taskStatusEnum || '')
+            "
+            class="task-action-btn task-action-btn--danger"
+            link
+            @click="deleteTask(row)"
+          >
+            {{ $t('common.delete') }}
+          </el-button>
+          <el-button
+            class="task-action-btn task-action-btn--primary"
+            link
+            @click="viewTask(row)"
+          >
+            {{ $t('task.view') }}
+          </el-button>
+        </div>
+      </template>
+    </Grid>
+
+    <Promotion ref="promotionRef" />
+    <TaskDetailDrawer
+      v-model="detailDrawerVisible"
+      :task="detailTask"
+      @edit-schedule="handleDetailEditSchedule"
+      @execute-now="handleDetailExecuteNow"
+      @view-log="viewLog"
+    />
+    <FeishuExport v-model="feishuExportVisible" :task-ids="feishuExportTaskIds" />
+
+    <!-- 任务日志抽屉：点状态直接看；执行中的任务每 2 秒刷新新增内容 -->
+    <el-drawer
+      v-model="logDrawerVisible"
+      destroy-on-close
+      direction="rtl"
+      size="min(900px, 90vw)"
+      :title="logDrawerTitle"
+    >
+      <template #header>
+        <div class="task-log-drawer__head">
+          <span>{{ logDrawerTitle }}</span>
+          <el-button link type="primary" @click="openLogInNewWindow">新窗口打开</el-button>
+        </div>
+      </template>
+      <TaskLogViewer :task-id="logDrawerTaskId" />
+    </el-drawer>
+  </Page>
+</template>
+
+<style scoped>
+.task-type-tabs-wrap {
+  margin-bottom: 8px;
+}
+
+.task-type-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-type-tab-logo {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  object-fit: cover;
+}
+
+.toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.CANCEL {
+  color: rgb(0 0 0 / 25%);
+}
+
+.SUCCESS {
+  color: #52c41a;
+}
+
+.FAIL {
+  color: #da1e28;
+}
+
+.matrix-device-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+}
+
+.matrix-device-ips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.matrix-device-ip {
+  color: var(--el-text-color-primary);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-action-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+:deep(.task-action-btn--primary.el-button.is-link) {
+  color: var(--el-color-primary);
+}
+
+:deep(.task-action-btn--danger.el-button.is-link) {
+  color: var(--el-color-danger);
+}
+</style>

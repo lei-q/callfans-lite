@@ -1,0 +1,68 @@
+-- =============================================================
+-- 任务管理列表按 deviceIds 查询慢 —— social_system_task_log 覆盖索引
+-- 背景:任务管理分页接口 SystemTaskController#findPage 传入 deviceIds 时很慢。
+--
+-- 根因不是"单纯缺一个索引",而是 findPage 跑了两条独立 SQL:
+--   A) SELECT * ... WHERE deleted=0 AND device_id IN (...)   ← device_id 无索引,全表扫
+--   B) SELECT * ... WHERE deleted=0 [AND suite_id] [AND device_ip] [AND acc_id]
+--      只传 deviceIds 时 B 的三个条件全部失效 → 退化成 WHERE deleted=0 全表扫,
+--      且 SELECT * 会把 task_pics/task_documents/ai_log/ai_photos 四个 JSON
+--      大字段与 post_link TEXT 一并读出,而代码实际只用 system_task_id / acc_id 两列。
+--
+-- B 才是主因 —— 它根本没带 device_id 条件,任何 device_id 索引都救不了。
+-- 因此本次配套改动:代码侧把 A/B 合并成一条查询,让 device_id 真正进 WHERE
+--   (见 SystemTaskServiceImpl#findPage);
+-- 本脚本提供这条合并后查询所需的覆盖索引。
+--
+-- 现有索引均不以 device_id 开头,撑不起该查询:
+--   PRIMARY(id)
+--   idx_task_log_post_time(post_link(64), create_time)
+--   idx_task_log_task_id(system_task_id)
+--   idx_task_log_deleted_create_time(deleted, create_time)   ← db/26
+--
+-- 本次新增 idx_task_log_device_cover (device_id, deleted, suite_id, acc_id, system_task_id)
+--   device_id      等值/IN 前缀,驱动定位
+--   deleted        恒为 =0(@TableLogic 自动追加),紧跟其后
+--   suite_id       可选等值(accGroupId 筛选),留在索引内继续收窄
+--   acc_id         可选 IN(账号筛选),同时是输出列
+--   system_task_id 输出列 —— 以上全部在索引内 → 覆盖索引(Using index),
+--                  不回表、不读任何 JSON 大字段
+--
+-- 成本:五列均为 bigint/int 窄列,约 36 字节/行(InnoDB 二级索引隐含带 PK id)。
+--
+-- 关于 device_ip 未纳入索引:MP 的 .like() 生成 LIKE '%x%' 前导通配,
+--   任何索引都无法用于过滤;加前缀索引只能当覆盖列用,反而把索引撑到 ~300 字节/行。
+--   "按 deviceId 查"这一主场景完全用不到 device_ip,故不纳入。
+--   若后续 deviceIp + deviceIds 组合筛选也频繁,再单独评估。
+--
+-- 变更日期:2026-10-22
+-- =============================================================
+
+-- 执行前先看体量 —— 行数很大时直接 ALTER 会长时间锁表,建议走在线 DDL
+-- (pt-online-schema-change / gh-ost),DDL 语句本身不变:
+--   SELECT COUNT(*) AS cnt FROM social_system_task_log;
+--   SELECT table_rows,
+--          ROUND(data_length  / 1024 / 1024) AS data_mb,
+--          ROUND(index_length / 1024 / 1024) AS index_mb
+--     FROM information_schema.tables
+--    WHERE table_schema = DATABASE()
+--      AND table_name   = 'social_system_task_log';
+
+ALTER TABLE social_system_task_log
+    ADD INDEX idx_task_log_device_cover (device_id, deleted, suite_id, acc_id, system_task_id);
+
+-- -------------------------------------------------------------
+-- 验证:key 应为 idx_task_log_device_cover,type 为 range,
+--       Extra 含 "Using index"(覆盖索引)且不含 "Using filesort"
+-- EXPLAIN SELECT system_task_id, acc_id
+--     FROM social_system_task_log
+--    WHERE deleted = 0
+--      AND device_id IN (123)
+--    LIMIT 20;
+--
+-- 对比:改动前这条查询是 type=ALL(全表扫),改动后应变为 type=range。
+--
+-- 说明:本索引解决的是"按设备查任务"的定位成本。
+--   db/26 的 idx_task_log_deleted_create_time 解决的是列表排序撑爆 sort buffer,
+--   两者职责不同,不冲突,可并存。
+-- =============================================================

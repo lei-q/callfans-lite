@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.MaterialLibraryFolderOrgMapper">
+
+    <select id="getFolderListAndNum" resultType="cn.callfans.social.api.config.api.entities.MaterialFolder">
+        select
+            mf.id,
+            mf.folder_name,
+            mf.parent_id ,
+            mf.update_time,
+            mf.sort_index,
+            count(mlfo.material_library_id) as folder_file_num
+        from
+            social_material_folder mf
+                left join social_material_library_folder_org mlfo on
+                mf.id = mlfo.material_folder_id and mlfo.deleted <![CDATA[!=]]> 1
+        where
+            mf.deleted <![CDATA[!=]]> 1
+        GROUP by
+            mf.id,
+            mf.folder_name ,
+            mf.parent_id
+    </select>
+</mapper>

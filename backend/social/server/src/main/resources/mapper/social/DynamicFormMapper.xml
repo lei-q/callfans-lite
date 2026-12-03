@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.DynamicFormMapper">
+
+    <select id="queryDynamicFormTable"
+            resultType="cn.callfans.social.api.config.api.vo.app.DynamicFormColumnVO">
+        <choose>
+            <when test="_databaseId == 'sqlite'">
+        SELECT 'system_task' AS tableName, p.name AS field, p.type AS `type`, '' AS `comment`
+        FROM pragma_table_info('system_task') p
+            </when>
+            <otherwise>
+        SELECT
+            TABLE_NAME AS `tableName`,
+            COLUMN_NAME AS `field`,
+            COLUMN_TYPE AS `type`,
+            COLUMN_COMMENT AS `comment`
+        FROM
+            INFORMATION_SCHEMA.COLUMNS
+        WHERE
+            TABLE_SCHEMA = 'social_media'
+          AND TABLE_NAME = 'system_task';
+            </otherwise>
+        </choose>
+    </select>
+    <select id="queryDynamicFormById" resultType="cn.callfans.social.api.config.api.entities.DynamicForm">
+        SELECT
+        id,
+        program_name AS programName,
+        logo_path AS logoPath,
+        application_management_id AS applicationManagementId,
+        form,
+        form2,
+        script_id AS scriptId,
+        extended_column AS extendedColumn,
+        is_display_task AS isDisplayTask
+        FROM
+        social_app_form
+        WHERE
+        id = #{id}
+    </select>
+
+    <select id="listAppType" resultType="cn.callfans.social.api.config.api.vo.app.ApplicationTypeVO">
+        select af.id,
+               af.system_config,
+               af.logo_path,
+               af.program_name as `applicationType`,
+               af.application_management_id as `applicationManagementId`
+        from social_app_form af
+        left join social_application_management am on af.application_management_id = am.id
+        <where>
+            am.application_status = 0 and af.deleted <![CDATA[<>]]> 1 and am.deleted <![CDATA[<>]]> 1
+            and af.program_name <![CDATA[<>]]> '信息同步' and af.program_name <![CDATA[<>]]> '信息修改'
+            <if test="applicationIds != null and applicationIds.size() > 0">
+                and am.id in
+                <foreach collection="applicationIds" item="applicationId" open="(" separator="," close=")">
+                    #{applicationId,jdbcType=BIGINT}
+                </foreach>
+            </if>
+        </where>
+
+    </select>
+</mapper>

@@ -1,0 +1,216 @@
+def getArtifactName() {
+    if (params.DEPLOY_ENV == 'test-solo') {
+        return "social_web_solo_v2-${params.DEPLOY_BRANCH}-${new Date().format('yyyyMMddHHmmss', TimeZone.getTimeZone('Asia/Shanghai'))}"
+    } else {
+        return "social_web_v2-${params.DEPLOY_BRANCH}-${new Date().format('yyyyMMddHHmmss', TimeZone.getTimeZone('Asia/Shanghai'))}"
+    }
+}
+pipeline {
+    agent any
+
+	 // 参数必须声明在pipeline顶层块
+    parameters {
+        choice(
+            name: 'DEPLOY_ENV',          // 参数名称
+            choices: ['dev', 'test', 'test-solo'], // 可选值
+            description: '部署环境选择'   // 参数描述
+        )
+        gitParameter(
+            name: 'DEPLOY_BRANCH',
+            type: 'PT_BRANCH_TAG',
+            quickFilterEnabled: true, // 关键：启用快速过滤
+            branchFilter: 'origin/(.*)', // 过滤远程分支
+            defaultValue: 'master',
+            description: '选择要部署的分支'
+        )
+        // 手动选择代码仓库来源（gitlab / gitee 两套仓库同步维护）
+        choice(
+            name: 'REPO_SOURCE',
+            choices: ['gitlab', 'gitee'],
+            description: '代码仓库来源(手动选择要拉取的仓库)'
+        )
+        string(
+            name: 'GIT_CREDENTIALS_ID',
+            defaultValue: '',
+            description: '拉取私有仓库使用的 Jenkins 凭据ID（Gitee必填，留空则使用节点默认凭据）'
+        )
+    }
+	tools {
+		nodejs "Node_Js" // 与全局配置别名一致
+	}
+    options {
+        timeout(time: 30, unit: 'MINUTES')  // 全局超时设置
+        retry(0)                            // 失败自动重试次数
+        timestamps()                        // 日志时间戳
+    }
+    environment {
+        // 配置全局环境变量
+        GIT_REPO = 'git@172.25.1.219:arm-front/social-media-web-vue3.git'
+        GITEE_REPO = 'https://gitee.com/callfans/social-media-web-vue3.git'
+		TAR_GZ_DIR = 'deploy/social_web_v2'
+        BUILD_TIMESTAMP = new Date().format('yyyyMMddHHmmss', TimeZone.getTimeZone('Asia/Shanghai'))		// 时间戳格式
+        ARTIFACT_NAME = getArtifactName()  // 动态文件名
+		TRIGGER_USER = "${currentBuild.getBuildCauses().userId}"  // 获取用户ID
+		TRIGGERUSERNAME = "${currentBuild.getBuildCauses().userName}"  // 获取用户名
+    }
+
+    stages {
+        stage('Fetch Branches') {
+            steps {
+                script {
+                    // 获取所有远程分支（排除HEAD指针）
+                    def branches = sh(
+                        script: 'git ls-remote --heads origin | cut -f2 | sed "s|refs/heads/||"',
+                        returnStdout: true
+                    ).trim().split('\n')
+
+                    // 过滤非标准分支
+                    branches = branches.findAll {
+                        it ==~ /(main|master|release\/v\d+|feature\/.*)/
+                    }
+                    // 更新参数选项
+                    // currentBuild.rawBuild.getAction(ParametersAction)
+                    // .getParameter('DEPLOY_BRANCH')
+                    // .setChoices(branches)
+                }
+            }
+        }
+		// ---------------------- 阶段1：代码拉取 ----------------------
+        stage('Checkout') {
+            steps {
+                script {
+                    // 根据手动选择的仓库来源决定拉取地址
+                    def repoUrl = params.REPO_SOURCE == 'gitee' ? env.GITEE_REPO : env.GIT_REPO
+                    def userRemoteConfig = [url: repoUrl]
+                    if (params.GIT_CREDENTIALS_ID?.trim()) {
+                        userRemoteConfig.credentialsId = params.GIT_CREDENTIALS_ID.trim()
+                    }
+                    echo "仓库来源: ${params.REPO_SOURCE} -> ${repoUrl}"
+                    checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: params.DEPLOY_BRANCH]],
+                        extensions: [],
+                        userRemoteConfigs: [userRemoteConfig]
+                    ])
+                }
+            }
+        }
+        // ---------------------- 阶段2：编译打包 ----------------------
+         stage('Build') {
+	steps {
+		echo "当前构建环境: ${params.DEPLOY_ENV}"
+				sh 'npm i -g corepack';
+				sh 'pnpm install --no-frozen-lockfile';
+				// 动态生成构建命令
+				echo "执行命令: pnpm build --mode ${params.DEPLOY_ENV}"
+		echo "执行构建命令: pnpm --filter web-ele build --mode ${params.DEPLOY_ENV}"
+
+                sh "pnpm build"
+	}
+}
+		// ---------------------- 阶段2.1：将制品打包 ----------------------
+        stage('Package') {
+			steps {
+				sh "mv apps/web-ele/dist.zip ${ARTIFACT_NAME}.zip"
+            }
+        }
+		// ---------------------- 阶段3：归档制品 ----------------------
+        stage('Archive') {
+			steps {
+                 archiveArtifacts artifacts: "${ARTIFACT_NAME}.zip", onlyIfSuccessful: true;
+            }
+        }
+        stage('Record Build') {
+            steps {
+                script {
+                    def jobName = env.JOB_NAME.split('/')[-1]
+                    def record = [
+                        project:'social-media-web', type:'frontend',
+                        buildNumber:env.BUILD_NUMBER, buildUrl:env.BUILD_URL,
+                        gitBranch:params.DEPLOY_BRANCH,
+                        timestamp:new Date().format("yyyy-MM-dd'T'HH:mm:ssXXX"),
+                        triggeredBy:env.TRIGGERUSERNAME,
+                        source:[type:'jenkins', jobName:jobName, buildNumber:env.BUILD_NUMBER, artifactPath:"${ARTIFACT_NAME}.zip"]
+                    ]
+                    sh "mkdir -p /var/jenkins_home/build-records/social-media-web"
+                    writeJSON file:'/var/jenkins_home/build-records/social-media-web/latest.json', json: record
+                    echo "✓ 构建记录已写入"
+                }
+            }
+        }
+		// ---------------------- 阶段4：部署到服务器 ----------------------
+        stage('Deploy') {
+            steps {
+                script {
+					// 根据环境选择目标服务器
+					def sshServer = [
+						'dev': 'nginx-dev',
+						'test': 'nginx-test',
+						'test-solo': 'nginx-test'
+					][params.DEPLOY_ENV]
+					// 获取环境特定的部署路径
+					def deployPath = [
+						'dev': "${env.TAR_GZ_DIR}",          // 开发环境按任务名称目录存储
+						'test': "${env.TAR_GZ_DIR}",         // 测试环境按分支存储
+						'test-solo': "deploy/social_web_solo_v2", // 测试独立环境
+						'prod': "${env.TAR_GZ_DIR}"          // 生产环境固定路径
+					][params.DEPLOY_ENV]
+                    // 使用Publish Over SSH插件传输文件
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: "${sshServer}",  // Jenkins中配置的服务器连接名称
+                                transfers: [
+                                    sshTransfer(
+                                          sourceFiles: "${ARTIFACT_NAME}.zip",
+                                        remoteDirectory: "${deployPath}",
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                }
+            }
+        }
+		// ---------------------- 阶段5：更新介质 ----------------------
+        stage('Update') {
+			steps {
+                script {
+					// 根据环境选择目标服务器
+					def sshServer = [
+						'dev': 'nginx-dev',
+						'test': 'nginx-test',
+						'test-solo': 'nginx-test'
+					][params.DEPLOY_ENV]
+					// 获取环境特定的部署路径
+					def deployPath = [
+						'dev': "${env.TAR_GZ_DIR}",          // 开发环境按任务名称目录存储
+						'test': "${env.TAR_GZ_DIR}",         // 测试环境按分支存储
+						'test-solo': "deploy/social_web_solo_v2", // 测试独立环境
+						'prod': "${env.TAR_GZ_DIR}"          // 生产环境固定路径
+					][params.DEPLOY_ENV]
+                    // 使用Publish Over SSH插件
+                    sshPublisher(
+                        publishers: [
+                            sshPublisherDesc(
+                                configName: "${sshServer}",  // Jenkins中配置的服务器连接名称
+                                transfers: [
+                                    sshTransfer(
+                                        execCommand: "cd data/${deployPath}; bash -x deploy.sh"
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                }
+            }
+        }
+    }
+	post {
+		success {
+			script {
+				currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.TRIGGERUSERNAME} [${params.DEPLOY_ENV}] [${params.DEPLOY_BRANCH}]"
+			}
+		}
+	}
+}

@@ -1,0 +1,101 @@
+export const TimeZoneGroups = [
+  [
+    {
+      label: "美洲",
+      prop: "AMERICAS",
+      children: [
+        { label: "加拿大 • 多伦多", value: "America/Toronto", flag: "Canada", abbr: "CAN_TOR" },
+        { label: "加拿大 • 温哥华", value: "America/Vancouver", flag: "Canada", abbr: "CAN_VAN" },
+        { label: "美国 • 洛杉矶", value: "America/Los_Angeles", flag: "USA", abbr: "US_LAX" },
+        { label: "美国 • 丹佛", value: "America/Denver", flag: "USA", abbr: "US_DEN" },
+        { label: "美国 • 凤凰城", value: "America/Phoenix", flag: "USA", abbr: "US_PHX" },
+        { label: "美国 • 芝加哥", value: "America/Chicago", flag: "USA", abbr: "US_CHI" },
+        { label: "美国 • 纽约", value: "America/New_York", flag: "USA", abbr: "US_NYC" },
+        { label: "美国 • 安克雷奇", value: "America/Anchorage", flag: "USA", abbr: "US_ANC" },
+        { label: "美国 • 夏威夷", value: "Pacific/Honolulu", flag: "USA", abbr: "US_HNL" },
+        { label: "墨西哥 • 墨西哥城", value: "America/Mexico_City", flag: "Mexico", abbr: "MEX_MEX" },
+        { label: "巴西 • 圣保罗", value: "America/Sao_Paulo", flag: "Brazil", abbr: "BRA_SAO" },
+        {
+          label: "阿根廷 • 布宜诺斯艾利斯",
+          value: "America/Argentina/Buenos_Aires",
+          flag: "Argentina",
+          abbr: "ARG_BUE",
+        },
+      ],
+    },
+  ],
+  [
+    {
+      label: "欧洲（西欧/中欧）",
+      prop: "EUROPE_WEST_CENTRAL",
+      children: [
+        { label: "英国 • 伦敦", value: "Europe/London", flag: "UK", abbr: "GB_LON" },
+        { label: "爱尔兰 • 都柏林", value: "Europe/Dublin", flag: "Ireland", abbr: "IE_DUB" },
+        { label: "法国 • 巴黎", value: "Europe/Paris", flag: "France", abbr: "FR_PAR" },
+        { label: "比利时 • 布鲁塞尔", value: "Europe/Brussels", flag: "Belgium", abbr: "BE_BRU" },
+        { label: "荷兰 • 阿姆斯特丹", value: "Europe/Amsterdam", flag: "Netherlands", abbr: "NL_AMS" },
+        { label: "德国 • 柏林", value: "Europe/Berlin", flag: "Germany", abbr: "DE_BER" },
+        { label: "瑞士 • 苏黎世", value: "Europe/Zurich", flag: "Switzerland", abbr: "CH_ZRH" },
+        { label: "匈牙利 • 布达佩斯", value: "Europe/Budapest", flag: "Hungary", abbr: "HU_BUD" },
+        { label: "奥地利 • 维也纳", value: "Europe/Vienna", flag: "Austria", abbr: "AT_VIE" },
+        { label: "捷克 • 布拉格", value: "Europe/Prague", flag: "CzechRepublic", abbr: "CZ_PRG" },
+        { label: "波兰 • 华沙", value: "Europe/Warsaw", flag: "Poland", abbr: "PL_WAR" },
+      ],
+    },
+    {
+      label: "非洲",
+      prop: "AFRICA",
+      children: [
+        { label: "摩洛哥 • 卡萨布兰卡", value: "Africa/Casablanca", flag: "Morocco", abbr: "MA_CAS" },
+        { label: "埃及 • 开罗", value: "Africa/Cairo", flag: "Egypt", abbr: "EG_CAI" },
+        { label: "南非 • 约翰内斯堡", value: "Africa/Johannesburg", flag: "SouthAfrica", abbr: "ZA_JNB" },
+      ],
+    },
+  ],
+  [
+    {
+      label: "欧洲（南/北/东）",
+      prop: "EUROPE_SOUTH_NORTH_EAST",
+      children: [
+        { label: "西班牙 • 马德里", value: "Europe/Madrid", flag: "Spain", abbr: "ES_MAD" },
+        { label: "葡萄牙 • 里斯本", value: "Europe/Lisbon", flag: "Portugal", abbr: "PT_LIS" },
+        { label: "意大利 • 罗马", value: "Europe/Rome", flag: "Italy", abbr: "IT_ROM" },
+        { label: "瑞典 • 斯德哥尔摩", value: "Europe/Stockholm", flag: "Sweden", abbr: "SE_STO" },
+        { label: "芬兰 • 赫尔辛基", value: "Europe/Helsinki", flag: "Finland", abbr: "FI_HEL" },
+        { label: "丹麦 • 哥本哈根", value: "Europe/Copenhagen", flag: "Denmark", abbr: "DK_CPH" },
+        { label: "克罗地亚 • 萨格勒布", value: "Europe/Zagreb", flag: "Croatia", abbr: "HR_ZAG" },
+        { label: "保加利亚 • 索非亚", value: "Europe/Sofia", flag: "Bulgaria", abbr: "BG_SOF" },
+        { label: "希腊 • 雅典", value: "Europe/Athens", flag: "Greece", abbr: "GR_ATH" },
+        { label: "土耳其 • 伊斯坦布尔", value: "Europe/Istanbul", flag: "Turkey", abbr: "TR_IST" },
+        { label: "乌克兰 • 基辅", value: "Europe/Kyiv", flag: "Ukraine", abbr: "UA_KIV" },
+        { label: "俄罗斯 • 莫斯科", value: "Europe/Moscow", flag: "Russia", abbr: "RU_MOS" },
+      ],
+    },
+    {
+      label: "中东",
+      prop: "MIDDLE_EAST",
+      children: [
+        { label: "阿联酋 • 迪拜", value: "Asia/Dubai", flag: "UAE", abbr: "AE_DXB" },
+        { label: "沙特 • 利雅得", value: "Asia/Riyadh", flag: "SaudiArabia", abbr: "SA_RUH" },
+      ],
+    },
+  ],
+  [
+    {
+      label: "亚洲及其他",
+      prop: "ASIA_PACIFIC",
+      children: [
+        { label: "中国 • 上海", value: "Asia/Shanghai", flag: "China", abbr: "CN_SHA" },
+        { label: "中国 • 香港", value: "Asia/Hong_Kong", flag: "HongKong", abbr: "CN_HKG" },
+        { label: "日本 • 东京", value: "Asia/Tokyo", flag: "Japan", abbr: "JP_TKY" },
+        { label: "韩国 • 首尔", value: "Asia/Seoul", flag: "SouthKorea", abbr: "KR_SEL" },
+        { label: "越南 • 胡志明市", value: "Asia/Ho_Chi_Minh", flag: "Vietnam", abbr: "VN_HCM" },
+        { label: "泰国 • 曼谷", value: "Asia/Bangkok", flag: "Thailand", abbr: "TH_BKK" },
+        { label: "马来西亚 • 吉隆坡", value: "Asia/Kuala_Lumpur", flag: "Malaysia", abbr: "MY_KUL" },
+        { label: "新加坡", value: "Asia/Singapore", flag: "Singapore", abbr: "SG_SIN" },
+        { label: "印度 • 加尔各答", value: "Asia/Kolkata", flag: "India", abbr: "IN_DEL" },
+        { label: "澳大利亚 • 悉尼", value: "Australia/Sydney", flag: "Australia", abbr: "AU_SYD" },
+      ],
+    },
+  ],
+];

@@ -1,0 +1,384 @@
+{
+  "mobileDeviceModels" : [
+    {
+      "brand": "HONOR",
+      "title": "荣耀",
+      "categories": [
+        {
+          "model": "ADT-AN00",
+          "deice_name": "荣耀X40 GT"
+        },
+        {
+          "model": "ANN-AN00",
+          "deice_name": "HONOR 80"
+        },
+        {
+          "model": "ANP-AN00",
+          "deice_name": "HONOR 80 Pro"
+        },
+        {
+          "model": "DIO-AN00",
+          "deice_name": "荣耀X40i"
+        },
+        {
+          "model": "ELZ-AN10",
+          "deice_name": "ELZ-AN10"
+        },
+        {
+          "model": "LSA-AN00",
+          "deice_name": "HONOR 60"
+        },
+        {
+          "model": "RKY-AN10",
+          "deice_name": "荣耀Play7T"
+        },
+        {
+          "model": "RNA-AN00",
+          "deice_name": "RNA-AN00"
+        },
+        {
+          "model": "TFY-AN00",
+          "deice_name": "TFY-AN00"
+        },
+        {
+          "model": "TNA-AN00",
+          "deice_name": "HONOR 60 Pro"
+        },
+        {
+          "model": "YOK-AN10",
+          "deice_name": "YOK-AN10"
+        },
+        {
+          "model": "BMH-AN10",
+          "deice_name": "BMH-AN10"
+        },
+        {
+          "model": "OXF-AN00",
+          "deice_name": "OXF-AN00"
+        } ]
+    },
+    {
+      "brand": "samsung",
+      "title": "三星",
+      "categories": [{
+        "model": "SM-N9860",
+        "deice_name": "玑10 的 Galaxy Note20 Ultra 5G"
+      },
+        {
+          "model": "SM-E5260",
+          "deice_name": "玑10 的 F52"
+        },
+        {
+          "model": "SM-G9860",
+          "deice_name": "玑 的 S20+"
+        },
+        {
+          "model": "SM-S908E",
+          "deice_name": "Galaxy S22 Ultra"
+        },
+        {
+          "model": "SM-S906E",
+          "deice_name": "Galaxy S22+"
+        },
+        {
+          "model": "SM-G9910",
+          "deice_name": "Galaxy S21 5G"
+        },
+        {
+          "model": "SM-G991B",
+          "deice_name": "Galaxy S21 5G"
+        },
+        {
+          "model": "SM-G991B",
+          "deice_name": "Galaxy S21 5G"
+        },
+        {
+          "model": "SM-S901E",
+          "deice_name": "Galaxy S22"
+        }]
+    },
+    {
+      "brand": "realme",
+      "title": "真我",
+      "categories": [{
+        "model": "RMX2111",
+        "deice_name": "realme V5 5G"
+      },
+        {
+          "model": "RMX2117",
+          "deice_name": "realme Q2 5G"
+        },
+        {
+          "model": "RMX2121",
+          "deice_name": "realme X7 Pro"
+        },
+        {
+          "model": "RMX2176",
+          "deice_name": "realme X7 5G"
+        },
+        {
+          "model": "RMX3092",
+          "deice_name": "realme V15 5G"
+        },
+        {
+          "model": "RMX3161",
+          "deice_name": "realme Q3 5G"
+        },
+        {
+          "model": "RMX3430",
+          "deice_name": "narzo 50A"
+        } ]
+    },
+    {
+      "brand": "Xiaomi",
+      "title": "小米",
+      "categories": [ {
+        "model": "M2102K1AC",
+        "deice_name": "M2102K1AC"
+      },
+        {
+          "model": "2109119BC",
+          "deice_name": "2109119BC"
+        },
+        {
+          "model": "2106118C",
+          "deice_name": "2106118C"
+        },
+        {
+          "model": "2112123AC",
+          "deice_name": "Xiaomi 12X"
+        },
+        {
+          "model": "M2102K1C",
+          "deice_name": "M2102K1C"
+        },
+        {
+          "model": "2201122C",
+          "deice_name": "Xiaomi 12 Pro"
+        },
+        {
+          "model": "M2007J1SC",
+          "deice_name": "Mi 10 Ultra"
+        },
+        {
+          "model": "Mi 10 Pro",
+          "deice_name": "Mi 10 Pro"
+        },
+        {
+          "model": "2206123SC",
+          "deice_name": "Xiaomi 12S"
+        },
+        {
+          "model": "Mi 10",
+          "deice_name": "Mi 10"
+        },
+        {
+          "model": "2206122SC",
+          "deice_name": "Xiaomi 12S Pro"
+        },
+        {
+          "model": "2109119BC",
+          "deice_name": "Xiaomi Civi 1S"
+        } ]
+    },
+    {
+      "brand": "OPPO",
+      "title": "OPPO",
+      "categories": [{
+        "model": "PCLM50",
+        "deice_name": "OPPO K7"
+      },
+        {
+          "model": "PCRM00",
+          "deice_name": "OPPO Reno3 Pro 5G"
+        },
+        {
+          "model": "PDCM00",
+          "deice_name": "OPPO Reno3 5G"
+        },
+        {
+          "model": "PDKM00",
+          "deice_name": "OPPO A92s 5G"
+        },
+        {
+          "model": "PDNT00",
+          "deice_name": "OPPO Reno4 Pro 5G"
+        },
+        {
+          "model": "PDPM00",
+          "deice_name": "OPPO Reno4 5G"
+        },
+        {
+          "model": "PDYM20",
+          "deice_name": "OPPO A72 5G"
+        },
+        {
+          "model": "PECM30",
+          "deice_name": "OPPO A53 5G"
+        },
+        {
+          "model": "PEYM00",
+          "deice_name": "OPPO K9 Pro 5G"
+        },
+        {
+          "model": "PFGM00",
+          "deice_name": "OPPO A93s 5G"
+        },
+        {
+          "model": "PFUM10",
+          "deice_name": "OPPO A96 5G"
+        },
+        {
+          "model": "CPH2333",
+          "deice_name": "OPPO A96"
+        } ]
+    },
+    {
+      "brand": "nubia",
+      "title": "nubia",
+      "categories": [{
+        "model": "NX667J",
+        "deice_name": "NX667J"
+      } ]
+    },
+    {
+      "brand": "motorola",
+      "title": "motorola",
+      "categories": [ {
+        "model": "moto g stylus 5G",
+        "deice_name": "moto g stylus 5G"
+      }]
+    },
+    {
+      "brand": "google",
+      "title": "google",
+      "categories": [{
+        "model": "Pixel 6",
+        "deice_name": "Pixel 6"
+      },
+        {
+          "model": "Pixel 9 Pro",
+          "deice_name": "Pixel 9 Pro"
+        },
+        {
+          "model": "Pixel 8 Pro",
+          "deice_name": "Pixel 8 Pro"
+        },
+        {
+          "model": "Pixel 9 Pro XL",
+          "deice_name": "Pixel 9 Pro XL"
+        },
+        {
+          "model": "Pixel 6 Pro",
+          "deice_name": "Pixel 6 Pro"
+        },
+        {
+          "model": "Pixel 5",
+          "deice_name": "Pixel 5"
+        } ]
+    },
+    {
+      "brand": "ZTE",
+      "title": "中兴",
+      "categories": [{
+        "model": "ZTE A2121",
+        "deice_name": "ZTE A2121"
+      } ]
+    },
+    {
+      "brand": "vivo",
+      "title": "vivo",
+      "categories": [{
+        "model": "V2118",
+        "deice_name": "V2118"
+      },
+        {
+          "model": "V1981A",
+          "deice_name": "V1981A"
+        },
+        {
+          "model": "V1986A",
+          "deice_name": "V1986A"
+        },
+        {
+          "model": "V1986A",
+          "deice_name": "V1986A"
+        },
+        {
+          "model": "V2024A",
+          "deice_name": "V2024A"
+        },
+        {
+          "model": "V2055A",
+          "deice_name": "V2055A"
+        },
+        {
+          "model": "V2131A",
+          "deice_name": "V2131A"
+        },
+        {
+          "model": "V2148A",
+          "deice_name": "V2148A"
+        },
+        {
+          "model": "V2207",
+          "deice_name": "V2207"
+        } ]
+    },
+    {
+      "brand": "HUAWEI",
+      "title": "华为",
+      "categories": [ {
+        "model": "STG-AL00",
+        "deice_name": "STG-AL00"
+      }]
+    },
+    {
+      "brand": "Redmi",
+      "title": "红米",
+      "categories": [
+        {
+          "model": "M2103K19C",
+          "deice_name": "M2103K19C"
+        },
+        {
+          "model": "22081212C",
+          "deice_name": "Redmi K50 Ultra"
+        },
+        {
+          "model": "21091116AC",
+          "deice_name": "Redmi Note 11 5G"
+        },
+        {
+          "model": "M2007J17C",
+          "deice_name": "M2007J17C"
+        },
+        {
+          "model": "M2012K11C",
+          "deice_name": "M2012K11C"
+        },
+        {
+          "model": "22011211C",
+          "deice_name": "Redmi K50 Pro"
+        },
+        {
+          "model": "22021211RC",
+          "deice_name": "Redmi K40S"
+        },
+        {
+          "model": "21091116C",
+          "deice_name": "Redmi Note 11 Pro"
+        },
+        {
+          "model": "22041216C",
+          "deice_name": "Redmi Note 11T Pro"
+        }
+      ]
+    },
+    {
+      "brand": "OTHER",
+      "title": "其他",
+      "categories": []
+    }
+  ]
+}

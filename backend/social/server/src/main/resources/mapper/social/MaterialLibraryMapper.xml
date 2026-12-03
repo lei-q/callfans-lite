@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.MaterialLibraryMapper">
+
+
+
+    <select id="pageList" resultType="cn.callfans.social.api.config.api.entities.MaterialLibrary">
+        select
+            DISTINCT ml.*
+        from
+        social_material_library ml
+        left join social_material_library_folder_org mlfo on ml.id = mlfo.material_library_id and mlfo.deleted <![CDATA[!=]]> 1
+        left join social_material_label_org mlo on ml.id = mlo.material_library_id and mlo.deleted <![CDATA[!=]]> 1
+<!--        <choose>-->
+<!--            <when test="'ALL' != ew.materialClassify">-->
+<!--                left join material_library_folder_org mlfo on ml.id = mlfo.material_library_id and mlfo.deleted <![CDATA[!=]]> 1-->
+<!--                left join material_label_org mlo on ml.id = mlo.material_library_id and mlo.deleted <![CDATA[!=]]> 1-->
+<!--            </when>-->
+<!--            <when test="'UNCLASSIFIED' == ew.materialClassify or (!ew.onlyFolderIds.isEmpty() and ew.tagIds.isEmpty())">-->
+<!--                left join material_library_folder_org mlfo on ml.id = mlfo.material_library_id and mlfo.deleted <![CDATA[!=]]> 1-->
+<!--            </when>-->
+<!--            <when test="'UNLABELED' == ew.materialClassify or (!ew.tagIds.isEmpty() and ew.onlyFolderIds.isEmpty())">-->
+<!--                left join material_label_org mlo on ml.id = mlo.material_library_id and mlo.deleted <![CDATA[!=]]> 1-->
+<!--            </when>-->
+<!--        </choose>-->
+        <where>
+            <choose>
+                <when test="ew.materialClassify != null and '' != ew.materialClassify and 'RECYCLE_BIN' == ew.materialClassify">
+                    ml.deleted <![CDATA[=]]> 1
+                </when>
+                <otherwise>
+                    ml.deleted <![CDATA[!=]]> 1
+                </otherwise>
+            </choose>
+            <if test="ew.materialClassify != null and '' != ew.materialClassify and 'UNCLASSIFIED' == ew.materialClassify">
+                and (mlfo.material_folder_id is null or mlfo.material_folder_id <![CDATA[=]]> 0)
+            </if>
+            <if test="ew.materialClassify != null and '' != ew.materialClassify and 'UNLABELED' == ew.materialClassify">
+                and mlo.id is null
+            </if>
+            <if test="ew.materialClassify != null and '' != ew.materialClassify and 'UNSCORED' == ew.materialClassify">
+                and ml.file_score = 0
+            </if>
+            <if test="ew.fileName != null and '' != ew.fileName">
+                and ml.file_name LIKE CONCAT('%', '${ew.fileName}', '%')
+            </if>
+            <if test="ew.fileScores != null and '' != ew.fileScores and !ew.fileScores.isEmpty()">
+                and ml.file_score in
+                <foreach collection="ew.fileScores" item="fileScore" open="(" separator="," close=")">
+                    #{fileScore}
+                </foreach>
+            </if>
+            <if test="ew.onlyFolderIds != null and '' != ew.onlyFolderIds and !ew.onlyFolderIds.isEmpty()">
+                and mlfo.material_folder_id in
+                <foreach collection="ew.onlyFolderIds" item="folderId" open="(" separator="," close=")">
+                    #{folderId}
+                </foreach>
+            </if>
+            <if test="ew.tagIds != null and '' != ew.tagIds and !ew.tagIds.isEmpty()">
+                and mlo.material_label_id in
+                <foreach collection="ew.tagIds" item="tagId" open="(" separator="," close=")">
+                    #{tagId}
+                </foreach>
+            </if>
+        </where>
+        order by ml.create_time desc
+    </select>
+
+    <select id="selectRecycleBinLibs" resultType="cn.callfans.social.api.config.api.entities.MaterialLibrary">
+        select
+            DISTINCT ml.*
+        from
+        social_material_library ml
+        <where>
+            ml.deleted <![CDATA[=]]> 1
+        </where>
+    </select>
+
+    <update id="updateRecycleBinLibs">
+        update social_material_library set deleted <![CDATA[=]]> 0
+        <where>
+            deleted <![CDATA[=]]> 1
+            <if test="null != ew.ids and '' != ew.ids">
+                AND `id` in
+                <foreach collection="ew.ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+    </update>
+
+    <delete id="deleteBatchByIds">
+        delete from social_material_library
+        <where>
+            deleted <![CDATA[=]]> 1
+            <if test="ids != null and ids.size() > 0 and !ids.isEmpty()">
+                and id in
+                <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+        </where>
+
+    </delete>
+</mapper>

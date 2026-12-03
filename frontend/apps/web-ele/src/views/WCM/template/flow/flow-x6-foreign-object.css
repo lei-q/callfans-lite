@@ -1,0 +1,11 @@
+/**
+ * X6 vue-shape 节点 foreignObject 占位修复（文本 / 动态配置 / 音视频等全部节点）。
+ * X6 会给 body / foContent 写 width/height: 100%（内联 + 全局样式），
+ * 在 Vben 高大画布下偶发把百分比参照到错误包含块，body 会撑满整屏高度。
+ */
+#graph-container .x6-graph-svg foreignObject > body,
+#graph-container .x6-graph-svg foreignObject > body > div {
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+}

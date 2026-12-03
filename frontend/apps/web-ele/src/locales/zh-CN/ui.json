@@ -1,0 +1,8 @@
+{
+  "ui": {
+    "formRules": {
+      "required": "{0}不能为空",
+      "selectRequired": "请选择{0}"
+    }
+  }
+}

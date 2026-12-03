@@ -1,0 +1,87 @@
+<script lang="ts" setup>
+import { computed, ref, watch } from 'vue';
+
+import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
+import { useWatermark } from '@vben/hooks';
+import { BasicLayout, LockScreen, UserDropdown } from '@vben/layouts';
+import { preferences } from '@vben/preferences';
+import { useAccessStore, useUserStore } from '@vben/stores';
+import { useAuthStore } from '#/store';
+import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
+import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
+// 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复
+// import NotificationCenter from '#/components/layout/NotificationCenter.vue';
+import LoginForm from '#/views/_core/authentication/login.vue';
+
+const userStore = useUserStore();
+const authStore = useAuthStore();
+const accessStore = useAccessStore();
+const { destroyWatermark, updateWatermark } = useWatermark();
+const pwdOpen = ref(false);
+const userMenus = [{ handler: () => { pwdOpen.value = true; }, text: '修改密码' }];
+
+const avatar = computed(() => {
+  return userStore.userInfo?.avatar ?? preferences.app.defaultAvatar;
+});
+
+async function handleLogout() {
+  await authStore.logout();
+}
+watch(
+  () => preferences.app.watermark,
+  async (enable) => {
+    if (enable) {
+      await updateWatermark({
+        content: `${userStore.userInfo?.username} - ${userStore.userInfo?.realName}`,
+      });
+    } else {
+      destroyWatermark();
+    }
+  },
+  {
+    immediate: true,
+  },
+);
+</script>
+
+<template>
+  <BasicLayout @clear-preferences-and-logout="handleLogout">
+    <template #logo-text><span class="logo-text-empty"></span></template>
+    <template #header-right-45>
+      <CloudPhoneLink />
+    </template>
+    <!-- 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复 -->
+    <!-- <template #notification>
+      <NotificationCenter />
+    </template> -->
+    <template #user-dropdown>
+      <UserDropdown
+        :avatar
+        :text="userStore.userInfo?.realName"
+        :description="userStore.userInfo?.desc || ''"
+        tag-text="Pro"
+        :menus="userMenus"
+        @logout="handleLogout"
+      />
+    </template>
+    <template #extra>
+      <ChangePasswordDialog v-model="pwdOpen" />
+      <AuthenticationLoginExpiredModal
+        v-model:open="accessStore.loginExpired"
+        :avatar
+      >
+        <LoginForm />
+      </AuthenticationLoginExpiredModal>
+    </template>
+
+    <template #lock-screen>
+      <LockScreen :avatar @to-login="handleLogout" />
+    </template>
+  </BasicLayout>
+</template>
+
+<style scoped>
+.logo-text-empty {
+  display: none;
+}
+</style>

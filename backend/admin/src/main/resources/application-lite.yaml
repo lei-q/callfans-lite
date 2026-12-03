@@ -1,0 +1,85 @@
+# Lite（桌面版）profile：用 SPRING_PROFILES_ACTIVE=lite 启用（会替换默认的 local profile）
+# 这里只放「默认零中间件」的开关，不放任何凭据。
+server:
+  # 桌面版只监听本机（默认值是 0.0.0.0，会暴露给局域网）
+  address: 127.0.0.1
+
+callfans:
+  lite:
+    # 每台机器生成自己的令牌签名密钥（不使用配置文件里写死的默认值）
+    generate-secrets: true
+    open-browser: ${CALLFANS_OPEN_BROWSER:false}
+    script:
+      # 本地脚本执行器（取代 RPA 服务）：脚本目录 = sma_autoui 检出目录；Python 需 3.12 且已装 sma-autoui 依赖
+      enabled: true
+      home: ${CALLFANS_SCRIPT_HOME:}
+      python: ${CALLFANS_PYTHON:python3}
+      max-concurrency: 8
+    cloud:
+      # 平台账号登录：Keycloak consumer Realm 的公开客户端（授权码 + PKCE，回调为本机回环地址 13200–13209）
+      issuer: https://sso.callfansai.com/realms/consumer
+      client-id: callfans-lite-desktop
+      api-base: https://account.callfansai.com/api/v1
+      # 企业租户（B2B）账号：business Realm 的公开客户端（平台里的应用 callfans-lite-biz）
+      business:
+        issuer: https://sso.callfansai.com/realms/business
+        client-id: callfans-lite-business
+        api-base: https://console.callfansai.com/api/v1
+  home: ${CALLFANS_HOME:${user.home}/CallFans}
+  protocol:
+    # standard 的「协议服务」（VMess 转 SOCKS5）：Lite 自带一个同形接口（LiteProtocolController + Xray 内核），ProtocolClient 指到本机
+    host: 127.0.0.1
+    port: ${server.port:13200}
+  rpa:
+    # Java 里的 RpaClient（Forest）指向本机执行器，不再有 RPA 服务
+    baseUrl: http://127.0.0.1:${server.port:13200}/rpa-local
+    logUrl: ""
+
+  datacenter:
+    # 数据中心账号用户指标(粉丝/关注/互动)来源：Lite 没有 TDengine，读本机 SQLite 表 social_s_xhs_user_info_ocr
+    # auto = callfans.tdengine.url 为空走 sqlite、非空走 tdengine；这里显式固定为 sqlite
+    user-metrics-source: sqlite
+  cache:
+    # local = 随应用启动内置 Redis 兼容进程；redis = 使用 spring.data.redis.* 指向的外部 Redis
+    mode: local
+    # local:
+    #   binary: ~/CallFans/runtime/redis/redis-server   # 安装包会放在这里
+    #   dir: ~/CallFans/cache                            # AOF 数据目录
+    #   persist: true
+  cloud:
+    # Lite 默认不连任何云机平台：关闭云机 ADB 隧道与保活任务（它们会请求第三方开放平台，并在 0.0.0.0 上开端口）。
+    # 需要接入云机时，在这里打开并通过环境变量 CLOUD_ACCESS_KEY / CLOUD_SECRET_KEY 提供凭据（不要写进配置文件）。
+    adb:
+      enabled: false
+      keep-alive-job-enabled: false
+  job:
+    # xxl = 连接 XXL-JOB 调度中心；local = 本机定时器（LocalJobScheduler，不启动 XXL 执行器）
+    mode: local
+    local:
+      pool-size: 8
+      # 静态任务：原先由运维在 XXL-JOB 调度中心手工建的任务。【现网 cron 未知，下面的频率是按任务内容估计的，等你导出现网 job_info 后核对】
+      # 动态任务（计划/任务排期/调度事件/模板/直播监控等）由业务代码创建，存在 SQLite 表 lite_job，不在这里配置。
+      static-jobs:
+        - { handler: taskScanServiceJob, cron: "*/5 * * * * ?" }
+        - { handler: accountServiceJob, cron: "0 0/5 * * * ?" }
+        - { handler: activeTimesServiceJob, cron: "0 0/10 * * * ?" }
+        - { handler: accountCurrentActiveTimeEndingScan, cron: "0 0/5 * * * ?" }
+        - { handler: deviceIpMonitorJob, cron: "0 0/5 * * * ?" }
+        - { handler: networkServiceJob, cron: "0 0/5 * * * ?" }
+        - { handler: PostNumServiceJob, cron: "0 0 * * * ?" }
+        - { handler: deleteMaterial, cron: "0 0 3 * * ?" }
+        - { handler: armServerStateJob, cron: "0 0/5 * * * ?", enabled: false }
+  db:
+    # sqlite = 单个 SQLite 文件代替三个 MySQL 库；mysql = 沿用 spring.datasource.dynamic.*（高性能模式）
+    mode: sqlite
+    # sqlite:
+    #   path: ~/CallFans/db/app.sqlite
+    #   pool-size: 8
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 5s
+  datasource:
+    dynamic:
+      # 关闭 dynamic-datasource：Lite 只有一个库，@DS 注解不再起作用（见 SqliteDataSourceConfig）
+      enabled: false

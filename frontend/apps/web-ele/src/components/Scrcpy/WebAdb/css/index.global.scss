@@ -1,0 +1,59 @@
+/* Teleport 到 body，需非 scoped */
+.scrcpy-device-info-tooltip {
+  max-width: 380px;
+  pointer-events: none;
+
+  /*
+   * table 布局：所有 label 落入同一列，列宽由最宽 label 自动撑开，
+   * 各行天然对齐且不写死宽度，适配不同语言的国际化文案长度。
+   */
+  .scrcpy-device-info-tooltip__content {
+    display: table;
+  }
+
+  .scrcpy-device-info-tooltip__row {
+    display: table-row;
+    font-size: 12px;
+    line-height: 22px;
+    text-align: left;
+  }
+
+  .scrcpy-device-info-tooltip__label,
+  .scrcpy-device-info-tooltip__value {
+    display: table-cell;
+  }
+
+  .scrcpy-device-info-tooltip__label {
+    white-space: nowrap;
+    padding-right: 10px;
+  }
+
+  .scrcpy-device-info-tooltip__value {
+    word-break: break-all;
+  }
+}
+
+/* 仅大屏 WebAdb 右上角菜单：自额头下方展开 */
+.scrcpy-large-op-dropdown.el-popper {
+  margin-top: 6px !important;
+  margin-left: 0 !important;
+  max-height: min(72vh, 560px);
+  overflow-y: auto;
+}
+
+/* ROTATE 子菜单：右箭头 + 右侧展开不覆盖父菜单 */
+.rotate-submenu-item {
+  .rotate-trigger {
+    justify-content: space-between;
+  }
+
+  .submenu-arrow {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.scrcpy-rotate-sub-dropdown.el-popper {
+  margin-left: 0 !important;
+}

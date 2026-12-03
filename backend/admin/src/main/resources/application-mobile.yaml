@@ -1,0 +1,72 @@
+mobile:
+  lease:
+    enable: true
+    dhcp:
+      # 盒子租借服务的宿主机，Arm392000 / Lease 客户端都从这里取地址
+      url: ${DHCP_URL:172.25.0.247}
+      port: ${DHCP_PORT:8000}
+  cache:
+    envPrefix: callfans-admin
+  aibox:
+    new-device:
+      # 单条 adb 改机指令超时（毫秒）：超时即强制终止进程，并按「命令执行超时」返回失败原因
+      adb-command-timeout-ms: 15000
+      # adb connect 超时（毫秒）：设备离线时尽快失败，不再逐条命令各等一轮
+      adb-connect-timeout-ms: 8000
+      # 单台设备整条改机链路的耗时预算（毫秒），超出即中断并返回明确原因
+      device-budget-ms: 120000
+      # 是否启用盒子实况预检：容器未运行时直接返回原因；实况接口异常时自动降级跳过预检
+      precheck-enabled: true
+      # 盒子实况中视为「运行中」的状态关键字（逗号分隔，命中即视为运行中）
+      # 默认值 Up,RUNNING 来自 docker 状态文案，需在线上用真实盒子实况确认后再定稿
+      running-status-keywords: Up,RUNNING
+      # 批量接口同步等待上限（毫秒）：超时未完成的设备按「处理中」返回，后台继续执行
+      batch-total-timeout-ms: 120000
+  c_arm_392000:
+    baseUrl: ${C_ARM_BASE_URL:}
+    port: ${C_ARM_PORT:7003}
+    phone: ${C_ARM_PHONE:}
+    mm: ${C_ARM_PASSWORD:}
+    bmc_cookie: ${BMC_COOKIE:}
+  data:
+    encryptKey: ${DATA_ENCRYPT_KEY:}
+  bmc:
+    default-url: /cgi-bin/bmcc.cgi
+    port: 11080
+    node-user: ${BMC_NODE_USER:}
+    node-password: ${BMC_NODE_PASSWORD:}
+  app:
+    # 安装包所在的对象存储桶（桶名要符合 S3 规范，不能带斜杠）
+    apk-bucket: ${APK_BUCKET:apk-bucket}
+    # 安装包在桶内的对象前缀，可为空
+    apk-object-prefix: ${APK_OBJECT_PREFIX:}
+    # often-file-path: /home/swift/data/often-app/
+  docker:
+    # 仅 network 仍在使用；env / server / cert 仅供已整体注释的 DockerRemote 使用
+    network: android_macvlan
+#  proxy_ip: ${PROXY_IP:10.0.3.227}
+#  proxy_port: ${PROXY_PORT:1080}
+
+gy:
+  oss:
+    bucketName: ${OSS_BUCKET:social-media}
+    # Lite 不使用对象存储密钥（本地磁盘模式）
+
+--- #######  mybtis-plus
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true # 虽然默认为 true ，但是还是显示去指定下。
+    # 走 SLF4J，SQL 是 DEBUG 级日志：logging.level.cn.callfans=info 时不会输出全量 SQL
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  type-aliases-package: cn.callfans.mobile.api.entities,cn.callfans.ingest.server.dao.entity
+  mapper-locations: classpath*:mapper/**/*Mapper.xml
+  global-config:
+    banner: false # 关闭控制台的 Banner 打印
+    db-config:
+      id-type: NONE # “智能”模式，基于 IdTypeEnvironmentPostProcessor + 数据源的类型，自动适配成 AUTO、INPUT 模式。
+      logic-delete-value: 1
+      logic-not-delete-value: 0 # 逻辑未删除值(默认为 0)
+#    db-config:
+#      table-prefix: t_
+mybatis-plus-join:
+  banner: false # 关闭控制台的 Banner 打印

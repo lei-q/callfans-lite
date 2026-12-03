@@ -1,0 +1,113 @@
+{
+  "highPerformance": {
+    "title": "Cài đặt hiệu năng cao",
+    "currentMode": "Chế độ đang chạy",
+    "modeStandard": "Chế độ tiêu chuẩn",
+    "modeHigh": "Chế độ hiệu năng cao",
+    "standard": "Tiêu chuẩn",
+    "mode": "Chế độ",
+    "pendingRestart": "Có thay đổi đang chờ khởi động lại. Nhấp \"Áp dụng và khởi động lại\" bên dưới để có hiệu lực.",
+    "insecure": "Quyền của tệp cấu hình quá rộng nên bị bỏ qua (đang chạy chế độ tiêu chuẩn). Hãy giới hạn ~/CallFans/config/runtime.json chỉ cho chủ sở hữu (chmod 600) hoặc lưu lại.",
+    "corrupt": "Tệp cấu hình không đọc được hoặc không hợp lệ nên bị bỏ qua (đang chạy chế độ tiêu chuẩn). Lưu lại để sửa.",
+    "noShell": "Không chạy trong ứng dụng desktop: sau khi lưu và áp dụng, hãy tự khởi động lại CallFans Lite để có hiệu lực.",
+    "pendingImpl": "Chưa triển khai (cần trình hướng dẫn di chuyển)",
+    "switchBtn": "Chuyển sang dùng",
+    "test": "Kiểm tra kết nối",
+    "save": "Lưu",
+    "saveInfoOnly": "Lưu thông tin kết nối",
+    "saved": "Đã lưu",
+    "cancel": "Hủy",
+    "unsaved": "Bộ nhớ đệm hoặc bộ lập lịch có thay đổi chưa lưu. Hãy lưu trước.",
+    "manualRestart": "Đã ghi nhận thay đổi. Đây không phải ứng dụng desktop, hãy tự thoát và mở lại CallFans Lite để có hiệu lực.",
+    "rolledBack": "Cấu hình mới không khởi động được và đã tự động hoàn tác về cấu hình dùng được trước đó.",
+    "portChanged": "Cổng cũ đang bị chiếm khi khởi động lại nên đã dùng cổng mới. Bạn có thể cần đăng nhập lại.",
+    "cache": {
+      "title": "Bộ nhớ đệm",
+      "internal": "Tiêu chuẩn (tích hợp)",
+      "external": "Redis bên ngoài",
+      "desc": "Chế độ tiêu chuẩn dùng tiến trình tương thích Redis tích hợp; chế độ hiệu năng cao dùng Redis bên ngoài của bạn. Dữ liệu cache hiện có không được di chuyển.",
+      "host": "Máy chủ",
+      "port": "Cổng",
+      "database": "Chỉ số cơ sở dữ liệu",
+      "password": "Mật khẩu",
+      "ssl": "Bật SSL/TLS",
+      "embeddedRunning": "Tiến trình tương thích Redis tích hợp đang chạy"
+    },
+    "job": {
+      "title": "Lịch tác vụ",
+      "internal": "Tiêu chuẩn (bộ lập lịch cục bộ)",
+      "desc": "Chế độ tiêu chuẩn lập lịch cục bộ; chế độ hiệu năng cao kết nối XXL-JOB admin. Tác vụ động được lưu ở nơi khác nên phải tạo lại sau khi chuyển.",
+      "adminAddresses": "Địa chỉ trung tâm điều phối",
+      "adminUser": "Tài khoản quản trị",
+      "adminPassword": "Mật khẩu quản trị",
+      "executorIp": "IP trình thực thi",
+      "executorIpHint": "Để trống để tự phát hiện",
+      "executorPort": "Cổng trình thực thi",
+      "dynamicWarning": "Có {n} tác vụ động cục bộ sẽ không được chuyển sang trung tâm điều phối, cần tạo lại sau khi chuyển.",
+      "confirmCheck": "Tôi hiểu rằng cần tạo lại các tác vụ này sau khi chuyển",
+      "confirmFirst": "Hãy đánh dấu xác nhận: tác vụ động cục bộ sẽ không được chuyển"
+    },
+    "storage": {
+      "title": "Lưu trữ tệp",
+      "internal": "Tiêu chuẩn (ổ đĩa cục bộ)",
+      "external": "MinIO bên ngoài",
+      "desc": "Hiện chỉ có thể nhập, kiểm tra và lưu thông tin kết nối, chưa thể chuyển: cần trình hướng dẫn di chuyển (sẽ có sau).",
+      "endpoint": "Địa chỉ dịch vụ",
+      "bucketPrefix": "Tiền tố bucket"
+    },
+    "db": {
+      "title": "Cơ sở dữ liệu",
+      "internal": "Tiêu chuẩn (SQLite cục bộ)",
+      "external": "MySQL bên ngoài",
+      "desc": "Hiện chỉ có thể nhập, kiểm tra và lưu thông tin kết nối, chưa thể chuyển (cần trình hướng dẫn di chuyển). Kiểm tra chỉ đọc, xem ba CSDL có tồn tại và có trống không.",
+      "host": "Máy chủ",
+      "port": "Cổng",
+      "username": "Tên người dùng",
+      "password": "Mật khẩu"
+    },
+    "secret": {
+      "set": "Đã đặt",
+      "change": "Đổi",
+      "clear": "Xóa",
+      "keep": "Giữ nguyên",
+      "willClear": "Nhập giá trị mới; lưu để trống sẽ xóa"
+    },
+    "apply": {
+      "btn": "Áp dụng và khởi động lại",
+      "title": "Áp dụng và khởi động lại",
+      "confirmBtn": "Áp dụng và khởi động lại",
+      "confirmIntro": "Cấu hình bộ nhớ đệm / lịch tác vụ đã lưu sẽ được áp dụng và backend tích hợp khởi động lại:",
+      "interrupt": "Dịch vụ gián đoạn ngắn, các yêu cầu đang xử lý sẽ lỗi",
+      "noMigrate": "Dữ liệu cache không được di chuyển (Redis bên ngoài bắt đầu trống)",
+      "relogin": "Bạn có thể cần đăng nhập lại",
+      "manual": "Không phải ứng dụng desktop: hãy tự khởi động lại sau khi áp dụng"
+    },
+    "rollback": {
+      "btn": "Khôi phục chế độ tiêu chuẩn",
+      "title": "Khôi phục chế độ tiêu chuẩn",
+      "confirmBtn": "Khôi phục và khởi động lại",
+      "confirm": "Bộ nhớ đệm và lịch tác vụ sẽ chuyển về chế độ tiêu chuẩn (tích hợp) và backend khởi động lại. Thông tin kết nối được giữ. Tiếp tục?"
+    },
+    "restarting": {
+      "stopping": "Đang khởi động lại backend…",
+      "waiting": "Đang chờ dịch vụ sẵn sàng…",
+      "elapsed": "Đã chờ {n} giây",
+      "done": "Đã khởi động lại; cấu hình mới đã có hiệu lực",
+      "timeout": "Hết thời gian chờ backend. Ứng dụng desktop sẽ tự hoàn tác cấu hình nếu khởi động thất bại; hãy làm mới trang sau ít phút.",
+      "failed": "Yêu cầu khởi động lại thất bại"
+    },
+    "errors": {
+      "hostRequired": "Vui lòng nhập máy chủ",
+      "hostFormat": "Chỉ nhập tên máy chủ hoặc IP, không kèm giao thức, cổng, đường dẫn hay tài khoản",
+      "portRange": "Cổng phải trong khoảng 1–65535",
+      "dbIndex": "Chỉ số CSDL phải từ 0–255",
+      "addressRequired": "Vui lòng nhập địa chỉ trung tâm điều phối",
+      "urlFormat": "Địa chỉ phải bắt đầu bằng http:// hoặc https:// và không chứa tài khoản (phân tách bằng dấu phẩy, tối đa 5)",
+      "groupId": "groupId phải là số nguyên dương",
+      "appname": "Chỉ gồm chữ, số, dấu chấm, gạch dưới và gạch nối (tối đa 64)",
+      "bucket": "Chỉ gồm chữ thường, số, dấu chấm và gạch nối",
+      "dbName": "Tên CSDL: chỉ chữ, số, gạch dưới và gạch nối (tối đa 64)",
+      "illegalChar": "Chứa ký tự không hợp lệ như xuống dòng"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <!-- 日志存放路径 -->
+	<property name="log.path" value="${CALLFANS_LOG_DIR:-./logs}" />
+    <!-- 日志输出格式（带颜色） -->
+	<property name="log.pattern" value="%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd HH:mm:ss.SSS}} | %highlight(%5p ${PID:- }) | %boldYellow(%thread) %boldGreen(%-40.40logger{39}) | %m%n" />
+
+
+	<!-- 控制台输出 -->
+	<appender name="console" class="ch.qos.logback.core.ConsoleAppender">
+		<encoder>
+			<pattern>${log.pattern}</pattern>
+		</encoder>
+	</appender>
+
+    <!-- ============ SSO 日志（用户登录访问） ============ -->
+	<!-- SSO INFO 日志输出 -->
+	<appender name="sso_info" class="ch.qos.logback.core.rolling.RollingFileAppender">
+	    <file>${log.path}/callfans-sso.log</file>
+		<rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+			<fileNamePattern>${log.path}/callfans-sso.%d{yyyy-MM-dd}.log</fileNamePattern>
+			<maxHistory>10</maxHistory>
+		</rollingPolicy>
+		<encoder>
+			<pattern>${log.pattern}</pattern>
+		</encoder>
+	</appender>
+
+    <!-- ============ Standard 日志（合并 INFO + ERROR） ============ -->
+	<appender name="file_standard" class="ch.qos.logback.core.rolling.RollingFileAppender">
+	    <file>${log.path}/callfans-standard.log</file>
+		<rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+			<fileNamePattern>${log.path}/callfans-standard.%d{yyyy-MM-dd}.log</fileNamePattern>
+			<maxHistory>10</maxHistory>
+		</rollingPolicy>
+		<encoder>
+			<pattern>${log.pattern}</pattern>
+		</encoder>
+<!--		<filter class="ch.qos.logback.core.filter.EvaluatorFilter">-->
+<!--			<evaluator class="ch.qos.logback.classic.boolex.GEventEvaluator">-->
+<!--				<expression>logger.startsWith("cn.callfans.social.api.config.server.job")</expression>-->
+<!--			</evaluator>-->
+<!--			<onMatch>DENY</onMatch>-->
+<!--			<onMismatch>NEUTRAL</onMismatch>-->
+<!--		</filter>-->
+	</appender>
+
+
+    <!-- Job任务日志输出 -->
+    <appender name="file_scan_job" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${log.path}/callfans-standard-scan-job.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>${log.path}/callfans-standard-scan-job.%d{yyyy-MM-dd}.log</fileNamePattern>
+            <maxHistory>10</maxHistory>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${log.pattern}</pattern>
+        </encoder>
+    </appender>
+
+	<!-- 系统模块日志级别控制  -->
+	<logger name="cn.callfans" level="info" />
+	<!-- Spring日志级别控制  -->
+	<logger name="org.springframework" level="warn" />
+
+    <!-- Job任务日志 -->
+    <logger name="cn.callfans.social.api.config.server.job" level="info" additivity="false">
+        <appender-ref ref="file_scan_job"/>
+    </logger>
+
+    <!-- 根日志配置（控制台 + 文件） -->
+	<root level="INFO">
+		<appender-ref ref="console" />
+		<appender-ref ref="file_standard" />
+	</root>
+</configuration>

@@ -1,0 +1,364 @@
+package cn.callfans.admin.lite;
+
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Lite 的 USB / 局域网真机接入：定期执行 {@code adb devices -l}，把在线的设备写进 mobile_device（设备页读的就是这张表），
+ * 拔出或离线的置为 OFFLINE。设备挂在一个固定的「本机」伪服务器（mobile_arm_server）下——设备分页查询要求每台设备都有所属服务器。
+ * <ul>
+ *   <li>adb 的位置：{@code callfans.adb.path} → {@code <callfans.home>/runtime/adb/adb} → 常见安装位置 → PATH。找不到时每分钟提示一次，设备页保持为空。</li>
+ *   <li>只处理 adb 状态为 device 的设备；unauthorized（手机上没点「允许 USB 调试」）会记日志但不入库。</li>
+ *   <li>序列号形如 ip:port 的是局域网设备（asset_source=LOCAL_LAN），其余为 USB（LOCAL_USB）。</li>
+ *   <li>所有外部命令都用参数数组调用（不经 shell），序列号先按白名单字符校验。</li>
+ * </ul>
+ */
+@Component
+@ConditionalOnProperty(name = "callfans.lite.usb.enabled", havingValue = "true", matchIfMissing = true)
+public class LiteAdbDeviceService {
+    private static final Log log = LogFactory.getLog(LiteAdbDeviceService.class);
+    static final Pattern SERIAL = Pattern.compile("^[A-Za-z0-9._:\\-]{1,64}$");
+    static final String SERVER_NAME = "本机";
+
+    public record AdbDevice(String serial, String state, Map<String, String> attrs) { }
+
+    private final JdbcTemplate jdbc;
+    private final String configuredAdb;
+    private final String home;
+    @Value("${callfans.adb.search-system:true}")
+    private boolean searchSystem;
+    private volatile String adbPath;
+    private long lastMissingWarn;
+    private long serverId = -1;
+    private long nodeId = -1;
+    private final Map<String, Long> lastDetailRefresh = new HashMap<>();
+    private final Set<String> warnedUnauthorized = new HashSet<>();
+
+    public LiteAdbDeviceService(JdbcTemplate jdbc,
+                                @Value("${callfans.adb.path:}") String configuredAdb,
+                                @Value("${callfans.home:${user.home}/CallFans}") String home) {
+        this.jdbc = jdbc;
+        this.configuredAdb = configuredAdb;
+        this.home = home;
+    }
+
+    // ------------------------------------------------------------------ 解析（纯函数，便于测试）
+
+    /** 解析 {@code adb devices -l} 的输出。 */
+    static List<AdbDevice> parseDevices(String out) {
+        List<AdbDevice> r = new ArrayList<>();
+        for (String line : out.split("\\R")) {
+            line = line.trim();
+            if (line.isEmpty() || line.startsWith("List of devices") || line.startsWith("*")) continue;
+            String[] p = line.split("\\s+");
+            if (p.length < 2) continue;
+            Map<String, String> attrs = new HashMap<>();
+            for (int i = 2; i < p.length; i++) {
+                int c = p[i].indexOf(':');
+                if (c > 0) attrs.put(p[i].substring(0, c), p[i].substring(c + 1));
+            }
+            r.add(new AdbDevice(p[0], p[1], attrs));
+        }
+        return r;
+    }
+
+    static String parseWmSize(String out) {
+        Matcher m = Pattern.compile("(?:Override|Physical) size:\\s*(\\d+x\\d+)").matcher(out);
+        String last = null;
+        while (m.find()) { if (last == null || out.contains("Override size: " + m.group(1))) last = m.group(1); }
+        return last;
+    }
+
+    static Integer parseBattery(String out) {
+        Matcher m = Pattern.compile("(?m)^\\s*level:\\s*(\\d+)").matcher(out);
+        return m.find() ? Integer.valueOf(m.group(1)) : null;
+    }
+
+    // ------------------------------------------------------------------ adb
+
+    String locateAdb() {
+        if (adbPath != null) return adbPath;
+        List<String> cands = new ArrayList<>();
+        boolean win = System.getProperty("os.name", "").toLowerCase().contains("win");
+        String exe = win ? "adb.exe" : "adb";
+        if (!configuredAdb.isBlank()) cands.add(configuredAdb);
+        cands.add(Paths.get(home, "runtime", "adb", exe).toString());
+        if (!searchSystem) { /* 只用配置的和自己下载的 */ }
+        else if (!win) cands.addAll(List.of("/opt/homebrew/bin/adb", "/usr/local/bin/adb", System.getProperty("user.home") + "/Library/Android/sdk/platform-tools/adb"));
+        String path = searchSystem ? System.getenv("PATH") : null;
+        if (path != null) for (String d : path.split(java.io.File.pathSeparator)) cands.add(Paths.get(d, exe).toString());
+        for (String c : cands) {
+            Path p = Paths.get(c);
+            if (Files.isRegularFile(p) && Files.isExecutable(p)) { adbPath = c; log.info("使用 adb：" + c); writeShim(c); return c; }
+        }
+        return null;
+    }
+
+    /** Lite 专用的 adb server 端口：ARM 服务器上的网络设备走它，和你电脑上其他 adb 工具（Android Studio、scrcpy 等）用的 5037 隔离，不受它们残留的 offline 连接影响。 */
+    @Value("${callfans.adb.dedicated-server-port:15037}")
+    private int dedicatedPort;
+
+    public int dedicatedPort() { return dedicatedPort; }
+
+    /** 应用退出时关掉 Lite 专用的 adb server（不碰系统默认的 5037）。 */
+    @jakarta.annotation.PreDestroy
+    void stopDedicatedServer() {
+        String adb = adbPath;
+        if (adb != null) run(4, true, adb, "kill-server");
+    }
+
+    /** 执行命令并返回标准输出；超时或失败返回 null。 */
+    String run(int timeoutSec, String... args) { return run(timeoutSec, false, args); }
+
+    /** dedicated=true 时命令发给 Lite 专用的 adb server。 */
+    String run(int timeoutSec, boolean dedicated, String... args) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(args).redirectErrorStream(true);
+            if (dedicated) pb.environment().put("ANDROID_ADB_SERVER_PORT", String.valueOf(dedicatedPort));
+            Process p = pb.start();
+            byte[] out = p.getInputStream().readAllBytes();
+            if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) { p.destroyForcibly(); return null; }
+            return new String(out, StandardCharsets.UTF_8);
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private String shell(String adb, String serial, String... cmd) {
+        List<String> a = new ArrayList<>(List.of(adb, "-s", serial, "shell"));
+        a.addAll(Arrays.asList(cmd));
+        String out = run(8, a.toArray(new String[0]));
+        return out == null ? "" : out.trim();
+    }
+
+
+    private volatile String shimFor;
+
+    /**
+     * 在 {@code <home>/runtime/bin/adb} 放一个转发脚本（桌面版启动后端时会把该目录放在 PATH 最前面）。
+     * 原因：社媒模块里很多旧代码直接 {@code Runtime.exec("adb ...")}（有的还带 {@code -P 5037}），而从 Finder 启动的应用 PATH 里没有 adb，
+     * 且 Lite 的设备连接在专用 adb server 上。脚本把这些调用转到 Lite 找到的那个 adb，去掉开头的 {@code -P}，并固定用专用 server。
+     * 只在 macOS/Linux 生成（Windows 版随后处理）。
+     */
+    void writeShim(String adb) {
+        if (adb == null || adb.equals(shimFor) || System.getProperty("os.name", "").toLowerCase().contains("win")) return;
+        try {
+            Path dir = Paths.get(home, "runtime", "bin");
+            Files.createDirectories(dir);
+            String q = adb.replace("'", "'\\''");
+            String sh = "#!/bin/bash\n"
+                    + "# CallFans Lite 生成，请勿手改：把旧代码里直接写的 `adb ...`（含 `-P 5037`）转到 Lite 的 adb 与专用 adb server\n"
+                    + "opts=()\n"
+                    + "while [ $# -gt 0 ]; do\n"
+                    + "  case \"$1\" in\n"
+                    + "    -P) shift; [ $# -gt 0 ] && shift;;\n"
+                    + "    -P[0-9]*) shift;;\n"
+                    + "    -s|-H|-t|-L) opts+=(\"$1\"); shift; [ $# -gt 0 ] && { opts+=(\"$1\"); shift; };;\n"
+                    + "    -*) opts+=(\"$1\"); shift;;\n"
+                    + "    *) break;;\n"
+                    + "  esac\n"
+                    + "done\n"
+                    + "export ANDROID_ADB_SERVER_PORT=" + dedicatedPort + "\n"
+                    + "exec '" + q + "' \"${opts[@]}\" \"$@\"\n";
+            Path f = dir.resolve("adb");
+            Path tmp = Files.createTempFile(dir, ".adb-", ".tmp");
+            Files.writeString(tmp, sh, StandardCharsets.UTF_8);
+            tmp.toFile().setExecutable(true, false);
+            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            shimFor = adb;
+            log.info("已生成 adb 转发脚本：" + f);
+        } catch (Exception e) {
+            log.warn("生成 adb 转发脚本失败：" + e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ adb 运行时下载
+
+    @Value("${callfans.adb.auto-download:true}")
+    private boolean autoDownload;
+    private volatile boolean downloading;
+    private long lastDownloadAttempt;
+
+    /** 找不到 adb 时在后台线程下载（失败后每 10 分钟重试一次）。 */
+    private void maybeDownloadAdb() {
+        if (!autoDownload || downloading || System.currentTimeMillis() - lastDownloadAttempt < 600_000) return;
+        downloading = true;
+        lastDownloadAttempt = System.currentTimeMillis();
+        Thread t = new Thread(() -> {
+            try {
+                log.info("开始下载 adb 运行时…");
+                Path p = AdbRuntimeInstaller.install(Paths.get(home, "runtime", "adb"));
+                adbPath = p.toString();
+                log.info("adb 已安装：" + p);
+                writeShim(adbPath);
+            } catch (Exception e) {
+                log.warn("下载 adb 失败：" + e.getMessage());
+            } finally {
+                downloading = false;
+            }
+        }, "adb-installer");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // ------------------------------------------------------------------ 同步
+
+    @Scheduled(fixedDelay = 3000, initialDelay = 8000)
+    public void scan() {
+        try {
+            String adb = locateAdb();
+            if (adb == null) {
+                maybeDownloadAdb();
+                if (System.currentTimeMillis() - lastMissingWarn > 60_000) {
+                    lastMissingWarn = System.currentTimeMillis();
+                    log.warn("没有找到 adb，USB/局域网真机暂时无法接入（" + (downloading ? "正在下载" : "可设置 callfans.adb.path，或把 adb 放到 " + home + "/runtime/adb/") + "）");
+                }
+                return;
+            }
+            String out = run(6, adb, "devices", "-l");
+            if (out == null) { log.warn("adb devices 超时或失败，本轮跳过"); return; }
+            sync(adb, parseDevices(out));
+        } catch (RuntimeException e) {
+            log.warn("同步真机失败：" + e.getMessage(), e);
+        }
+    }
+
+    synchronized void sync(String adb, List<AdbDevice> found) {
+        long sid = ensureLocalServer();
+        Set<String> online = new HashSet<>();
+        // 已导入的 ARM 服务器设备（asset_source=LOCAL_ARM）会被 adb connect 成 ip:port 出现在列表里，它们由投屏服务按需连接，不属于「本机真机」
+        Set<String> managedTargets = new HashSet<>();
+        jdbc.query("SELECT device_ip, device_port FROM mobile_device WHERE asset_source='LOCAL_ARM' AND deleted=0 AND device_ip IS NOT NULL",
+                rs -> { managedTargets.add(rs.getString(1) + ":" + (rs.getString(2) == null || rs.getString(2).isBlank() ? "5555" : rs.getString(2))); });
+        for (AdbDevice d : found) {
+            if (managedTargets.contains(d.serial())) continue;
+            if (!SERIAL.matcher(d.serial()).matches()) { log.warn("忽略序列号不合规的设备：" + d.serial()); continue; }
+            if ("unauthorized".equals(d.state())) {
+                if (warnedUnauthorized.add(d.serial())) log.warn("设备 " + d.serial() + " 未授权：请在手机上点「允许 USB 调试」");
+                continue;
+            }
+            warnedUnauthorized.remove(d.serial());
+            if (!"device".equals(d.state())) continue;
+            online.add(d.serial());
+            upsertOnline(adb, sid, d);
+        }
+        // 不在列表里的本机设备置离线（下面的循环之后再同步分组）
+        List<Map<String, Object>> mine = jdbc.queryForList(
+                "SELECT id, device_code FROM mobile_device WHERE arm_id = ? AND deleted = 0 AND device_status <> 'OFFLINE'", sid);
+        for (Map<String, Object> r : mine) {
+            if (!online.contains(String.valueOf(r.get("device_code")))) {
+                jdbc.update("UPDATE mobile_device SET device_status='OFFLINE', update_time=datetime('now','localtime') WHERE id=?", r.get("id"));
+                log.info("设备已离线：" + r.get("device_code"));
+            }
+        }
+        jdbc.update("UPDATE mobile_device SET node_id=?, node_ip='127.0.0.1' WHERE arm_id=? AND deleted=0 AND (node_id IS NULL OR node_id<>?)", nodeId, sid, nodeId);
+        syncSuite(sid);
+    }
+
+    private void upsertOnline(String adb, long sid, AdbDevice d) {
+        List<Map<String, Object>> ex = jdbc.queryForList("SELECT id, device_status FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", d.serial(), sid);
+        long now = System.currentTimeMillis();
+        boolean lan = d.serial().contains(":");
+        if (ex.isEmpty()) {
+            Map<String, String> info = details(adb, d);
+            jdbc.update("INSERT INTO mobile_device (device_code, device_name, device_ip, device_idx, serial_number, brand, manufacturer, model, model_name, device_mode, device_category, device_aliases, "
+                            + "system_version, resolution_ratio, battery, device_status, create_time, creator_id, deleted, is_real_phone, asset_source, arm_id, node_id, node_ip) "
+                            + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ONLINE', datetime('now','localtime'), '1', 0, '1', ?, ?, ?, '127.0.0.1')",
+                    d.serial(), info.get("name"), d.serial(), d.serial(), d.serial(), info.get("brand"), info.get("manufacturer"), info.get("model"), info.get("model"), info.get("model"),
+                    category(info), info.get("name"),
+                    info.get("android"), info.get("size"), info.get("battery"), lan ? "LOCAL_LAN" : "LOCAL_USB", sid, nodeId);
+            lastDetailRefresh.put(d.serial(), now);
+            log.info("发现新设备：" + d.serial() + "（" + info.get("name") + "）");
+        } else {
+            Object id = ex.get(0).get("id");
+            boolean wasOffline = !"ONLINE".equals(ex.get(0).get("device_status"));
+            jdbc.update("UPDATE mobile_device SET device_status='ONLINE', update_time=datetime('now','localtime') WHERE id=?", id);
+            if (wasOffline) log.info("设备重新上线：" + d.serial());
+            if (wasOffline || now - lastDetailRefresh.getOrDefault(d.serial(), 0L) > 60_000) {   // 电量等一分钟刷新一次
+                Map<String, String> info = details(adb, d);
+                jdbc.update("UPDATE mobile_device SET battery=?, resolution_ratio=COALESCE(?, resolution_ratio), system_version=COALESCE(?, system_version) WHERE id=?",
+                        info.get("battery"), info.get("size"), info.get("android"), id);
+                lastDetailRefresh.put(d.serial(), now);
+            }
+        }
+    }
+
+    private Map<String, String> details(String adb, AdbDevice d) {
+        Map<String, String> m = new HashMap<>();
+        String model = nz(shell(adb, d.serial(), "getprop", "ro.product.model"), d.attrs().get("model"));
+        m.put("model", model);
+        m.put("brand", nz(shell(adb, d.serial(), "getprop", "ro.product.brand"), null));
+        m.put("manufacturer", nz(shell(adb, d.serial(), "getprop", "ro.product.manufacturer"), null));
+        m.put("android", nz(shell(adb, d.serial(), "getprop", "ro.build.version.release"), null));
+        m.put("name", model != null ? model : d.serial());
+        m.put("size", parseWmSize(shell(adb, d.serial(), "wm", "size")));
+        Integer b = parseBattery(shell(adb, d.serial(), "dumpsys", "battery"));
+        m.put("battery", (b == null ? 100 : b) + "%");
+        return m;
+    }
+
+    /** 「设备品牌型号」列：品牌 + 型号（品牌已含在型号里时不重复）。 */
+    static String category(Map<String, String> info) {
+        String brand = info.get("brand") == null ? "" : info.get("brand").trim();
+        String model = info.get("model") == null ? "" : info.get("model").trim();
+        if (brand.isEmpty()) return model;
+        String b = brand.substring(0, 1).toUpperCase() + brand.substring(1);
+        return model.toLowerCase().startsWith(brand.toLowerCase()) ? model : (b + " " + model).trim();
+    }
+
+    private static String nz(String s, String fallback) { return s == null || s.isBlank() ? fallback : s.trim(); }
+
+    /** 投屏矩阵页按「设备分组」列设备：把本机设备放进一个固定的分组「本机设备」，并让分组里的设备状态跟随在线/离线。 */
+    private void syncSuite(long sid) {
+        List<Long> sids = jdbc.queryForList("SELECT id FROM social_mobile_suite WHERE suite_name=? AND deleted=0", Long.class, "本机设备");
+        long suite;
+        if (sids.isEmpty()) {
+            jdbc.update("INSERT INTO social_mobile_suite (suite_idx, suite_name, amount, suite_type, suite_desc, create_time, update_time, creator_id, updator_id, version, deleted, dept_id) "
+                    + "VALUES ((SELECT COALESCE(MAX(CAST(suite_idx AS INTEGER)),0)+10 FROM social_mobile_suite), '本机设备', 0, 'USER', 'USB 与局域网真机', datetime('now','localtime'), datetime('now','localtime'), '1', '1', 0, 0, 100)");
+            suite = jdbc.queryForObject("SELECT id FROM social_mobile_suite WHERE suite_name='本机设备' AND deleted=0", Long.class);
+        } else suite = sids.get(0);
+        jdbc.update("INSERT INTO social_mobile_suite_org (suite_id, device_id, device_ip, device_idx, device_aliases, brand, device_state, sort_order, create_time, update_time, creator_id, updator_id, version, deleted, dept_id) "
+                + "SELECT ?, d.id, d.device_ip, d.device_idx, d.device_aliases, d.brand, d.device_status, 0, datetime('now','localtime'), datetime('now','localtime'), '1', '1', 0, 0, 100 "
+                + "FROM mobile_device d WHERE d.arm_id=? AND d.deleted=0 AND NOT EXISTS (SELECT 1 FROM social_mobile_suite_org o WHERE o.suite_id=? AND o.device_id=d.id AND o.deleted=0)", suite, sid, suite);
+        jdbc.update("UPDATE social_mobile_suite_org SET device_state=(SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id) "
+                + "WHERE suite_id=? AND deleted=0 AND device_state IS NOT (SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id)", suite);
+        jdbc.update("UPDATE social_mobile_suite SET amount=(SELECT COUNT(*) FROM social_mobile_suite_org o WHERE o.suite_id=? AND o.deleted=0) WHERE id=?", suite, suite);
+    }
+
+    private long ensureLocalServer() {
+        if (serverId > 0) return serverId;
+        List<Long> ids = jdbc.queryForList("SELECT id FROM mobile_arm_server WHERE arm_name=? AND deleted=0", Long.class, SERVER_NAME);
+        if (ids.isEmpty()) {
+            jdbc.update("INSERT INTO mobile_arm_server (arm_name, arm_state, address, create_time, chip_code, node_user, node_passwd, arm_port, arm_area, creator_id, description) "
+                    + "VALUES (?, 'ONLINE', '127.0.0.1', datetime('now','localtime'), 'USB', '', '', '0', '本机', '1', 'Lite：USB 与局域网真机')", SERVER_NAME);
+            ids = jdbc.queryForList("SELECT id FROM mobile_arm_server WHERE arm_name=? AND deleted=0", Long.class, SERVER_NAME);
+        }
+        serverId = ids.get(0);
+        // 矩阵页按「芯片/节点」(mobile_arm_node) 列设备，所以本机再挂一个固定的节点，设备的 node_id 指向它
+        List<Long> nids = jdbc.queryForList("SELECT id FROM mobile_arm_node WHERE arm_id=? AND deleted=0", Long.class, serverId);
+        if (nids.isEmpty()) {
+            jdbc.update("INSERT INTO mobile_arm_node (node_name, node_code, node_address, node_state, arm_id, create_time, creator_id) "
+                    + "VALUES (?, 1, '127.0.0.1', 'ONLINE', ?, datetime('now','localtime'), '1')", SERVER_NAME, serverId);
+            nids = jdbc.queryForList("SELECT id FROM mobile_arm_node WHERE arm_id=? AND deleted=0", Long.class, serverId);
+        }
+        nodeId = nids.get(0);
+        return serverId;
+    }
+}

@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.InternetPublicOpinionAnalysisMapper">
+
+    <select id="pageList" resultType="cn.callfans.social.api.config.api.vo.Points.AnalysisDataVO">
+        select * from (
+        <if test="lockIds != null and lockIds.size() > 0">
+            select distinct
+                ipoa.id ,
+                a.device_id,
+                a.device_ip ,
+                ipoa.nick_name ,
+                ipoa.group_name ,
+                ipoa.group_member_count ,
+                ipoa.group_tags,
+                ipoa.collection_cycle ,
+                ipoa.message_volume,
+                ipoa.update_time,
+                ipoa.analysis_status ,
+                ipoa.agent_id ,
+                ipoa.fail_msg
+            from
+            social_account a
+                    inner join social_internet_public_opinion_analysis ipoa on a.id = ipoa.acc_id
+                    left join social_account_suite_org aso on aso.account_id = a.id
+                    left join social_mobile_suite_org mso on mso.device_id = a.device_id
+                <where>
+                    a.deleted <![CDATA[!=]]> 1
+                    <if test="null != con.appId and '' != con.appId">
+                        AND a.app_id = #{con.appId}
+                    </if>
+                    <if test="lockIds != null and lockIds.size() > 0">
+                        AND ipoa.id IN
+                        <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                            #{id}
+                        </foreach>
+                    </if>
+                    <!-- 动态构建 ORDER BY 子句 -->
+                    <if test="sortFields != null and !sortFields.isEmpty()">
+                        ORDER BY
+                        <foreach collection="sortFields" item="direction" index="field" separator=",">
+                            <!-- field 为下划线字段名，direction 为排序方向 -->
+                            ${field} ${direction}
+                        </foreach>
+                    </if>
+                </where>
+                <if test="lockIds != null and lockIds.size() > 0">
+                    UNION ALL
+                </if>
+            </if>
+        select distinct
+        ipoa.id ,
+        a.device_id,
+        a.device_ip ,
+        ipoa.nick_name ,
+        ipoa.group_name ,
+        ipoa.group_member_count ,
+        ipoa.group_tags,
+        ipoa.collection_cycle ,
+        ipoa.message_volume,
+        ipoa.update_time,
+        ipoa.analysis_status ,
+        ipoa.agent_id ,
+        ipoa.fail_msg
+        from
+        social_account a
+        inner join social_internet_public_opinion_analysis ipoa on a.id = ipoa.acc_id
+        left join social_account_suite_org aso on aso.account_id = a.id
+        left join social_mobile_suite_org mso on mso.device_id = a.device_id
+        <where>
+            a.deleted <![CDATA[!=]]> 1
+            <if test="null != con.appId and '' != con.appId">
+                AND a.app_id = #{con.appId}
+            </if>
+            <if test="null != con.accountName and '' !=  con.accountName">
+                AND (ipoa.nick_name like CONCAT('%', '${con.accountName}', '%')
+                OR a.app_account like CONCAT('%', '${con.accountName}', '%')
+                OR a.nick_name like CONCAT('%', '${con.accountName}', '%')
+                )
+            </if>
+            <if test="null != con.tag and '' !=  con.tag">
+                AND ipoa.group_tags like CONCAT('%', '${con.tag}', '%')
+            </if>
+            <if test="null != con.groupName and '' !=  con.groupName">
+                AND ipoa.group_name like CONCAT('%', '${con.groupName}', '%')
+            </if>
+            <if test="null != con.deviceInfo and '' !=  con.deviceInfo">
+                AND ( a.device_ip like CONCAT('%', '${con.deviceInfo}', '%')
+                OR mso.device_aliases like CONCAT('%', '${con.deviceInfo}', '%'))
+            </if>
+            <if test="con.deleteIds != null and con.deleteIds.size() > 0">
+                AND ipoa.id NOT IN
+                <foreach collection="con.deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+            </if>
+            <if test="con.suiteIds != null and con.suiteIds.size() > 0">
+                AND aso.suite_id IN
+                <foreach collection="con.suiteIds" item="suiteId" open="(" separator="," close=")">
+                    #{suiteId}
+                </foreach>
+            </if>
+            <if test="null != con.startTime">
+                AND DATE_FORMAT(ipoa.`update_time`, '%Y-%m-%d %H:%i:%s') <![CDATA[>=]]> (#{con.startTime})
+            </if>
+            <if test="null != con.endTime">
+                AND DATE_FORMAT(ipoa.`update_time`, '%Y-%m-%d %H:%i:%s') <![CDATA[<=]]> (#{con.endTime})
+            </if>
+            <if test="lockIds != null and lockIds.size() > 0">
+                AND ipoa.id NOT IN
+                <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <!-- 动态构建 ORDER BY 子句 -->
+            <if test="sortFields != null and !sortFields.isEmpty()">
+                ORDER BY
+                <foreach collection="sortFields" item="direction" index="field" separator=",">
+                    <!-- field 为下划线字段名，direction 为排序方向 -->
+                    ${field} ${direction}
+                </foreach>
+            </if>
+        </where>
+        ) as aiam
+    </select>
+
+    <select id="getAccountGroupListByAccId" resultType="cn.callfans.social.api.config.api.vo.AccountGroupVO">
+
+        SELECT DISTINCT
+            t.group_name, t.group_member_count
+        FROM
+            social_internet_public_opinion_analysis t
+        INNER JOIN (
+        SELECT
+            group_name,
+            MAX(create_time) AS max_create_time
+        FROM
+            social_internet_public_opinion_analysis
+        where acc_id =#{accId,jdbcType=VARCHAR}
+        GROUP BY
+            group_name
+        ) AS latest
+        ON
+            t.group_name = latest.group_name
+            AND t.create_time = latest.max_create_time;
+    </select>
+
+    <select id="selectAnalysisByAnalysisIds" resultType="cn.callfans.social.api.config.api.entities.AnalysisDataExport">
+        select
+            ipoa.id as analysisId,
+            a.device_ip ,
+            ipoa.nick_name ,
+            ipoa.group_name ,
+            ipoa.group_member_count ,
+            ipoa.group_tags,
+            ipoa.collection_cycle ,
+            ipoa.message_volume,
+            ipoa.update_time,
+            ipoa.analysis_status ,
+            ipoa.fail_msg,
+            acs.setting_name as analysisAgent
+        from
+        social_account a
+                inner join social_internet_public_opinion_analysis ipoa on a.id = ipoa.acc_id
+                left join social_account_suite_org aso on aso.account_id = a.id
+                left join social_analysis_character_setting acs on ipoa.agent_id = acs.id
+        <where>
+            <if test="analysisIds != null and analysisIds.size() > 0">
+                AND ipoa.id IN
+                <foreach collection="analysisIds" item="analysisId" open="(" separator="," close=")">
+                    #{analysisId}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    
+    <select id="selectAnalysisPage" resultType="cn.callfans.social.api.config.api.vo.Points.AnalysisDataVO">
+        select * from (
+        <if test="lockIds != null and lockIds.size() > 0">
+            select distinct
+            ipoa.id ,
+            a.device_id,
+            a.device_ip ,
+            ipoa.nick_name ,
+            ipoa.group_name ,
+            ipoa.group_member_count ,
+            ipoa.group_tags,
+            ipoa.collection_cycle ,
+            ipoa.message_volume,
+            ipoa.update_time,
+            ipoa.analysis_status ,
+            ipoa.agent_id ,
+            ipoa.fail_msg
+            from
+            social_account a
+            inner join social_internet_public_opinion_analysis ipoa on a.id = ipoa.acc_id
+            left join social_account_suite_org aso on aso.account_id = a.id
+            left join social_mobile_suite_org mso on mso.device_id = a.device_id
+            <where>
+                a.deleted <![CDATA[!=]]> 1
+                <if test="null != appId and '' != appId">
+                    AND a.app_id = #{appId}
+                </if>
+                <if test="null != groupName and '' != groupName">
+                    AND ipoa.group_name like CONCAT('%', '${groupName}', '%')
+                </if>
+                <if test="lockIds != null and lockIds.size() > 0">
+                    AND ipoa.id IN
+                    <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+
+            </where>
+            <if test="lockIds != null and lockIds.size() > 0">
+                UNION ALL
+            </if>
+        </if>
+        select distinct
+        ipoa.id ,
+        a.device_id,
+        a.device_ip ,
+        ipoa.nick_name ,
+        ipoa.group_name ,
+        ipoa.group_member_count ,
+        ipoa.group_tags,
+        ipoa.collection_cycle ,
+        ipoa.message_volume,
+        ipoa.update_time,
+        ipoa.analysis_status ,
+        ipoa.agent_id ,
+        ipoa.fail_msg
+        from
+        social_account a
+        inner join social_internet_public_opinion_analysis ipoa on a.id = ipoa.acc_id
+        left join social_account_suite_org aso on aso.account_id = a.id
+        left join social_mobile_suite_org mso on mso.device_id = a.device_id
+        <where>
+            a.deleted <![CDATA[!=]]> 1
+            <if test="null != appId and '' != appId">
+                AND a.app_id = #{appId}
+            </if>
+            <if test="null != accountName and '' !=  accountName">
+                AND (ipoa.nick_name like CONCAT('%', '${accountName}', '%')
+                OR a.app_account like CONCAT('%', '${accountName}', '%')
+                OR a.nick_name like CONCAT('%', '${accountName}', '%')
+                )
+            </if>
+            <if test="null != tag and '' !=  tag">
+                AND ipoa.group_tags like CONCAT('%', '${tag}', '%')
+            </if>
+            <if test="null != groupName and '' !=  groupName">
+                AND ipoa.group_name like CONCAT('%', '${groupName}', '%')
+            </if>
+            <if test="null != deviceInfo and '' !=  deviceInfo">
+                AND ( a.device_ip like CONCAT('%', '${deviceInfo}', '%')
+                OR mso.device_aliases like CONCAT('%', '${deviceInfo}', '%'))
+            </if>
+            <if test="deleteIds != null and deleteIds.size() > 0">
+                AND ipoa.id NOT IN
+                <foreach collection="deleteIds" item="deleteId" open="(" separator="," close=")">
+                    #{deleteId}
+                </foreach>
+            </if>
+            <if test="suiteIds != null and suiteIds.size() > 0">
+                AND aso.suite_id IN
+                <foreach collection="suiteIds" item="suiteId" open="(" separator="," close=")">
+                    #{suiteId}
+                </foreach>
+            </if>
+            <if test="null != startTime">
+                AND DATE_FORMAT(ipoa.`update_time`, '%Y-%m-%d %H:%i:%s') <![CDATA[>=]]> (#{startTime})
+            </if>
+            <if test="null != endTime">
+                AND DATE_FORMAT(ipoa.`update_time`, '%Y-%m-%d %H:%i:%s') <![CDATA[<=]]> (#{endTime})
+            </if>
+            <if test="lockIds != null and lockIds.size() > 0">
+                AND ipoa.id NOT IN
+                <foreach collection="lockIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            <!-- 动态构建 ORDER BY 子句 -->
+<!--            <if test="sortFields != null and !sortFields.isEmpty()">-->
+<!--                ORDER BY-->
+<!--                <foreach collection="sortFields" item="direction" index="field" separator=",">-->
+<!--                    &lt;!&ndash; field 为下划线字段名，direction 为排序方向 &ndash;&gt;-->
+<!--                    ${field} ${direction}-->
+<!--                </foreach>-->
+<!--            </if>-->
+        </where>
+        ) as aiam
+        <!-- 动态构建 ORDER BY 子句 -->
+<!--        <if test="sortFields != null and !sortFields.isEmpty()">-->
+<!--            ORDER BY-->
+<!--            <foreach collection="sortFields" item="direction" index="field" separator=",">-->
+<!--                &lt;!&ndash; field 为下划线字段名，direction 为排序方向 &ndash;&gt;-->
+<!--                ${field} ${direction}-->
+<!--            </foreach>-->
+<!--        </if>-->
+        <choose>
+            <when test="sortFields != null and !sortFields.isEmpty()">
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                <foreach collection="sortFields" index="field" item="direction" separator=",">
+                    <choose>
+                        <when test="field == 'suite_name'">suite_name COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'nick_name'">nick_name COLLATE utf8mb4_unicode_ci ${direction}</when>
+                        <when test="field == 'group_name'">group_name ${direction}</when>
+                        <when test="field == 'group_member_count'">group_member_count ${direction}</when>
+                        <otherwise>${field} ${direction}</otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
+                ORDER BY
+                CASE
+                <if test="lockIds != null and lockIds.size() > 0">
+                    WHEN id IN
+                    <foreach collection="lockIds" item="lockId" open="(" separator="," close=")">
+                        #{lockId}
+                    </foreach>
+                    THEN 0
+                </if>
+                <if test="lockIds == null or lockIds.size() == 0">
+                    WHEN 1=0 THEN 0
+                </if>
+                ELSE 1
+                END,
+                CASE WHEN actives IS NULL THEN 1 ELSE 0 END,
+                actives DESC,
+                accountId ASC
+            </otherwise>
+        </choose>
+    </select>
+</mapper>

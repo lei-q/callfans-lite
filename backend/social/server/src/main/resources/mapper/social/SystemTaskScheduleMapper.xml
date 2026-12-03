@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.callfans.social.api.config.server.mapper.SystemTaskScheduleMapper">
+
+
+
+    <select id="listSchedule" resultType="cn.callfans.social.api.config.api.vo.schedule.ScheduleAccDbVo">
+        <if test="planIds != null and planIds.size() > 0">
+            select sp.id as `plan_id`, sts.id as schedule_id, sts.schedule_name, sts.execution_time, sts.end_time,
+            sts.task_colour, sts.repeat_interval, sts.schedule_type, sts.account_id, sts.app_id, sts.program_id, sts.duration_time,
+            sts.app_name, sts.task_type, sts.tag_id as tag_id, sts.task_category, sts.delay_time_range
+            from social_system_task_schedule sts inner join social_system_plan sp on sts.plan_id = sp.id
+            <where>
+                sts.deleted <![CDATA[!=]]> 1 and sp.deleted <![CDATA[!=]]> 1 and sp.plan_state <![CDATA[=]]> 'PUBLISH'
+                <!--                and sp.id in-->
+                <!--                <foreach collection="planIds" item="planId" open="(" separator="," close=")">-->
+                <!--                    #{planId}-->
+                <!--                </foreach>-->
+                <if test="accountIds != null and accountIds.size() > 0">
+                    and sts.account_id in
+                    <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                        #{accountId}
+                    </foreach>
+                </if>
+                <if test="null != startTime and null != endTime">
+                    and ((sts.execution_time <![CDATA[<=]]> #{startTime} and sts.end_time <![CDATA[>=]]> #{endTime})
+                    or (sts.execution_time <![CDATA[>=]]> #{startTime} and sts.execution_time <![CDATA[<]]> #{endTime})
+                    or (sts.execution_time <![CDATA[<=]]> #{startTime}
+                    and sts.end_time <![CDATA[>]]> #{startTime} and sts.end_time <![CDATA[<]]> #{endTime}))
+                </if>
+                and sts.account_id <![CDATA[!=]]> 0
+            </where>
+            union
+        </if>
+        select sp.plan_id, sts.id as schedule_id, sts.schedule_name, sts.execution_time, sts.end_time,
+        sts.task_colour, sts.repeat_interval, sts.schedule_type , sts.account_id, sts.app_id, sts.program_id, sts.duration_time,
+        sts.app_name, sts.task_type, sts.tag_id as tag_id, sts.task_category, sts.delay_time_range
+        from social_system_plan_rel sp inner join social_system_task_schedule sts on sp.schedule_id = sts.id
+        <where>
+            sts.deleted <![CDATA[!=]]> 1 and sp.deleted <![CDATA[!=]]> 1 <!--and sp.state <![CDATA[=]]> 'ENABLE'-->
+            <if test="accountIds != null and accountIds.size() > 0">
+                and sp.target_id in
+                <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">
+                    #{accountId}
+                </foreach>
+            </if>
+
+            <if test="null != startTime and null != endTime">
+                and ((sts.execution_time <![CDATA[<=]]> #{startTime} and sts.end_time <![CDATA[>=]]> #{endTime})
+                or (sts.execution_time <![CDATA[>=]]> #{startTime} and sts.execution_time <![CDATA[<]]> #{endTime})
+                or (sts.execution_time <![CDATA[<=]]> #{startTime}
+                and sts.end_time <![CDATA[>]]> #{startTime} and sts.end_time <![CDATA[<]]> #{endTime}))
+            </if>
+            and sts.account_id <![CDATA[!=]]> 0
+        </where>
+    </select>
+    <select id="selectDeviceJobByIds"
+            resultType="cn.callfans.social.api.config.api.vo.schedule.ScheduleAccDbVo">
+        select
+        sts.id as schedule_id, sts.schedule_name, sts.execution_time, sts.end_time,
+        sts.task_colour, sts.repeat_interval, sts.schedule_type ,
+        sts.account_id, sts.device_id, sts.app_id, sts.program_id, sts.duration_time,
+        sts.app_name, sts.task_type, sts.tag_id as tag_id, sts.task_category, sts.delay_time_range
+        from social_system_task_schedule sts
+        <where>
+            sts.deleted <![CDATA[!=]]> 1
+            <if test="deviceIds != null and deviceIds.size() > 0">
+                and sts.device_id in
+                <foreach collection="deviceIds" item="deviceId" open="(" separator="," close=")">
+                    #{deviceId}
+                </foreach>
+            </if>
+            <if test="null != startTime and null != endTime">
+                and ((sts.execution_time <![CDATA[<=]]> #{startTime} and sts.end_time <![CDATA[>=]]> #{endTime})
+                or (sts.execution_time <![CDATA[>=]]> #{startTime} and sts.execution_time <![CDATA[<]]> #{endTime})
+                or (sts.execution_time <![CDATA[<=]]> #{startTime}
+                and sts.end_time <![CDATA[>]]> #{startTime} and sts.end_time <![CDATA[<]]> #{endTime}))
+            </if>
+            and (sts.task_category = 'DEVICE_RESTART')
+        </where>
+    </select>
+</mapper>
