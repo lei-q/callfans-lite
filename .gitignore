@@ -28,4 +28,3 @@ backend/mobile/server/src/main/resources/application-local.yaml
 /design/
 frontend/apps/web-ele/src/assets/font/*.ttf
 # 私有依赖的预编译 jar（CI 方案另行处理，不随源码公开）
-backend/libs/maven-repo/
