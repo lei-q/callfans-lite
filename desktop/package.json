@@ -5,8 +5,12 @@
   "main": "main.js",
   "private": true,
   "devDependencies": {
-    "electron": "33.4.11"
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
   },
   "productName": "CallFans Lite",
-  "author": "CallFans"
+  "author": "CallFans",
+  "scripts": {
+    "dist:win": "electron-builder --win nsis --config electron-builder.yml"
+  }
 }

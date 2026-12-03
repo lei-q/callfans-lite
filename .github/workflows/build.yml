@@ -1,0 +1,325 @@
+# CallFans Lite 安装包构建与发布（说明见 docs/CI-CD.md）
+#
+# 产物（命名固定）：
+#   CallFans-Lite-<版本>-win-x64.exe   CallFans-Lite-<版本>-win-arm64.exe
+#   CallFans-Lite-<版本>-mac-x64.dmg   CallFans-Lite-<版本>-mac-arm64.dmg
+#
+# 触发：push 到 main / pull_request / 手动（可填版本号）/ 推送 v* tag（创建 GitHub Release）。
+# 流程：version -> core（前端+后端，只构建一次）-> package（四个平台各打包一次）-> release（仅 tag）。
+#
+# Runner 说明：
+#  - mac-arm64：macos-14（Apple 芯片）。
+#  - mac-x64：macos-13 已被 GitHub 停用（2025-12 下线），所以用最后一代 Intel runner `macos-15-intel`。
+#    如何确认标签仍可用：看 https://github.com/actions/runner-images 的 README「Available Images」表，
+#    或在本仓库「Actions → 新建 workflow run」后看 job 是否一直排队；不可用时改下面 matrix 里的 runner 即可。
+#  - win-x64：windows-latest。
+#  - win-arm64：`windows-11-arm`（GitHub 托管 arm64 Windows）。对公开仓库免费；私有仓库是否可用/如何计费请在
+#    仓库 Settings → Actions → Runners 与账单页确认。回退方案：在仓库变量里设 WIN_ARM64_RUNNER=windows-latest，
+#    则改为在 x64 机器上「交叉打包」（目标 arch 的 JDK jmods + --arm64 的 Electron），无需 arm64 runner。
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '安装包版本号（如 1.2.3）；留空则用 0.0.0-ci.<run_number>'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # 前端用公网 npm 源（frontend/.npmrc 里写的是 npmmirror；环境变量优先于 .npmrc）
+  npm_config_registry: https://registry.npmjs.org
+
+jobs:
+  # ------------------------------------------------------------------ 版本号
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then v="${REF#refs/tags/v}"
+          elif [ -n "${INPUT_VERSION:-}" ]; then v="${INPUT_VERSION#v}"
+          else v="0.0.0-ci.${RUN_NUMBER}"; fi
+          # 版本号会进入文件名与 package.json，只允许 semver 字符
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "非法版本号：$v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "版本：$v"
+
+  # ------------------------------------------------------------------ 前端 + 后端（平台无关，只构建一次）
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.node-version   # 22.1.0；pnpm 版本由 scripts/build-frontend.sh 固定为 10.12.4
+
+      - name: 构建前端并放入后端静态资源目录
+        run: scripts/build-frontend.sh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x64
+          cache: maven
+
+      # com.gy:* 内部依赖不在 Maven Central（见 backend/libs/README.md、docs/CI-CD.md「阻塞点」）
+      - name: 准备内部依赖（校验 SHA256）与 tools-oss 编译期桩
+        env:
+          GY_TOOLS_ARCHIVE_URL: ${{ vars.GY_TOOLS_ARCHIVE_URL }}
+          GY_TOOLS_ARCHIVE_SHA256: ${{ vars.GY_TOOLS_ARCHIVE_SHA256 }}
+          GY_TOOLS_TOKEN: ${{ secrets.GY_TOOLS_TOKEN }}
+        run: scripts/ci/fetch-private-deps.sh
+
+      - name: 构建后端（跳过测试）
+        working-directory: backend
+        run: mvn -B -ntp -s ../.github/maven-settings.xml -DskipTests -pl admin -am package
+
+      - name: 检查 jar（含前端、不含 tools-oss 与写死的凭据文件）
+        run: |
+          set -euo pipefail
+          jar=backend/admin/target/callfans-standard.jar
+          ls -l "$jar"
+          unzip -l "$jar" > /tmp/jar.txt
+          grep -q 'BOOT-INF/classes/static/index.html' /tmp/jar.txt || { echo "jar 里没有前端 index.html"; exit 1; }
+          if grep -E 'tools-oss|credentials\.json' /tmp/jar.txt; then echo "jar 里不应包含 tools-oss / credentials.json"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/admin/target/callfans-standard.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------ 四个平台的安装包
+  package:
+    needs: [version, core]
+    name: package (${{ matrix.id }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: mac-arm64, family: mac, arch: arm64, runner: macos-14 }
+          - { id: mac-x64,   family: mac, arch: x64,   runner: macos-15-intel }
+          - { id: win-x64,   family: win, arch: x64,   runner: windows-latest }
+          - { id: win-arm64, family: win, arch: arm64, runner: "${{ vars.WIN_ARM64_RUNNER || 'windows-11-arm' }}" }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # 可选签名所需 secret 是否存在（secret 不能直接用在 step 的 if 里，经 env 中转）
+      HAVE_MAC_CERT: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/admin/target
+
+      # ---- JDK：架构必须与「运行 jlink 的机器/目标」匹配
+      # Windows arm64 用 Azul Zulu（Temurin 17 没有 Windows aarch64 构建）；其余用 Temurin
+      - name: JDK（交叉打包时：目标 arm64 JDK，只取其 jmods）
+        id: jdk_target
+        if: matrix.family == 'win' && matrix.arch == 'arm64' && runner.arch == 'X64'
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+          architecture: aarch64
+
+      - name: JDK（本机架构，用于 jlink）
+        id: jdk_host
+        uses: actions/setup-java@v4
+        with:
+          distribution: ${{ (matrix.family == 'win' && matrix.arch == 'arm64') && 'zulu' || 'temurin' }}
+          java-version: '17'
+          architecture: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x64' }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # ============================ macOS ============================
+      - name: 缓存内置 Redis（官方源码自编译的通用二进制）
+        if: matrix.family == 'mac'
+        id: redis_cache
+        uses: actions/cache@v4
+        with:
+          path: dist/redis-server
+          key: redis-mac-${{ runner.os }}-${{ hashFiles('scripts/build-redis-mac.sh') }}
+
+      - name: 构建 Redis 6.2.14（源码 SHA256 已在脚本中钉死）
+        if: matrix.family == 'mac' && steps.redis_cache.outputs.cache-hit != 'true'
+        run: scripts/build-redis-mac.sh dist/redis-server
+
+      - name: 安装 desktop 依赖（目标 ${{ matrix.arch }}）
+        if: matrix.family == 'mac'
+        working-directory: desktop
+        env:
+          npm_config_arch: ${{ matrix.arch }}
+        run: npm ci --no-audit --no-fund --replace-registry-host=always
+
+      - name: 导入 Developer ID 证书（可选；未配置 secret 时跳过，改用 ad-hoc 签名）
+        if: matrix.family == 'mac' && env.HAVE_MAC_CERT == 'true'
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/build.keychain"; kcpw="$(uuidgen)"
+          echo "$MAC_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" login.keychain
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: 打包 dmg（${{ matrix.arch }}）
+        if: matrix.family == 'mac'
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+          # JDK 取 setup-java 设置的 JAVA_HOME（脚本在 CI 环境下默认使用它）
+          SKIP_BACKEND_BUILD: '1'
+          OUT_DIR: ${{ github.workspace }}/dist
+          DMG_NAME: CallFans-Lite-${{ needs.version.outputs.version }}-mac-${{ matrix.arch }}.dmg
+          # 以下仅在配置了对应 secret 时才有值；为空则脚本走 ad-hoc 签名/不公证
+          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: scripts/package-desktop-mac.sh dist/redis-server "$VERSION"
+
+      - name: 检查 dmg 内二进制架构
+        if: matrix.family == 'mac'
+        run: |
+          set -euo pipefail
+          dmg="dist/CallFans-Lite-${VERSION}-mac-${{ matrix.arch }}.dmg"
+          want=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo x86_64)
+          mnt="$(mktemp -d)"; hdiutil attach "$dmg" -mountpoint "$mnt" -nobrowse -quiet
+          trap 'hdiutil detach "$mnt" -quiet || true' EXIT
+          app="$mnt/CallFans Lite.app/Contents"
+          for f in "MacOS/CallFans Lite" "Resources/backend/runtime/bin/java"; do
+            a="$(lipo -archs "$app/$f")"; echo "$f: $a"
+            [ "$a" = "$want" ] || { echo "架构不符：$f 是 $a，期望 $want"; exit 1; }
+          done
+          lipo -archs "$app/Resources/backend/redis-server"   # 通用二进制，含 arm64 与 x86_64
+
+      # ============================ Windows ============================
+      - name: 下载并校验 Windows 版 Redis（5.0.14.1，x64；arm64 经 Windows 11 的 x64 模拟运行）
+        if: matrix.family == 'win'
+        shell: pwsh
+        run: scripts/ci/fetch-redis-win.ps1 -OutDir dist/redis-win
+
+      - name: 打包安装程序（${{ matrix.arch }}）
+        if: matrix.family == 'win'
+        shell: pwsh
+        env:
+          # 以下仅在配置了对应 secret 时才有值（为空时脚本会清掉，electron-builder 不签名）
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          TARGET_JDK: ${{ steps.jdk_target.outputs.path }}
+        run: |
+          $argsList = @('-Arch', '${{ matrix.arch }}', '-RedisExe', 'dist/redis-win/redis-server.exe',
+                        '-Version', $env:VERSION, '-Jdk', $env:JAVA_HOME, '-SkipBackendBuild')
+          if ($env:TARGET_JDK) { $argsList += @('-JmodsJdk', $env:TARGET_JDK) }   # 交叉打包
+          & scripts/package-desktop-win.ps1 @argsList
+          # 统一命名并放到 dist/
+          Get-ChildItem dist -Filter 'CallFans-Lite-*-win-*.exe'
+
+      - name: 静默安装冒烟测试（只检查文件布局与内置 java；与 main.js 查找路径一致）
+        # 交叉打包的 arm64 安装包在 x64 机器上无法运行 java，跳过；本步骤未经实测，失败只告警，请看日志后再决定是否收紧
+        if: matrix.family == 'win' && !(matrix.arch == 'arm64' && runner.arch == 'X64')
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter "CallFans-Lite-$env:VERSION-win-${{ matrix.arch }}.exe" | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "安装程序退出码 $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\CallFans Lite'
+          if (-not (Test-Path $dir)) { throw "未找到安装目录 $dir" }
+          foreach ($f in 'resources\backend\runtime\bin\java.exe', 'resources\backend\callfans-lite.jar', 'resources\backend\redis-server.exe', 'CallFans Lite.exe') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
+          }
+          & (Join-Path $dir 'resources\backend\runtime\bin\java.exe') -version
+          if ($LASTEXITCODE -ne 0) { throw "内置 java 无法运行" }
+
+      # ============================ 上传 ============================
+      - name: 计算 SHA256
+        run: |
+          cd dist
+          ls -l CallFans-Lite-*
+          for f in CallFans-Lite-*.exe CallFans-Lite-*.dmg; do
+            [ -e "$f" ] || continue
+            if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.id }}
+          path: |
+            dist/CallFans-Lite-*-mac-*.dmg
+            dist/CallFans-Lite-*-win-*.exe
+          retention-days: 14
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------ 发布（仅 v* tag）
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: release
+
+      - name: 生成 SHA256SUMS.txt 并创建 Release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          for n in win-x64.exe win-arm64.exe mac-x64.dmg mac-arm64.dmg; do
+            [ -f "CallFans-Lite-${VERSION}-${n}" ] || { echo "缺少 CallFans-Lite-${VERSION}-${n}"; exit 1; }
+          done
+          sha256sum CallFans-Lite-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          pre=""; case "$VERSION" in *-*) pre="--prerelease";; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" CallFans-Lite-* SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" CallFans-Lite-* SHA256SUMS.txt --title "CallFans Lite ${VERSION}" --generate-notes $pre
+          fi

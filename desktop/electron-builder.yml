@@ -1,0 +1,42 @@
+# Windows 安装包（NSIS）配置，由 scripts/package-desktop-win.ps1 调用（macOS 用 scripts/package-desktop-mac.sh，不走 electron-builder）。
+# 目标架构由命令行 --x64 / --arm64 决定；版本由 -c.extraMetadata.version 注入。
+# CALLFANS_STAGE 环境变量 = 预先准备好的后端目录（含 runtime/ 精简 JRE、callfans-lite.jar、redis-server.exe），
+# 安装后位于 <安装目录>\resources\backend\，与 main.js 里 resPath('runtime','bin','java.exe') 等一致。
+appId: cn.callfans.lite
+productName: CallFans Lite
+copyright: CallFans
+directories:
+  output: ../dist/electron-builder
+  buildResources: build
+asar: true
+# 只打入外壳需要的文件（main.js 会读 build/icon.png、tray.png 作为托盘图标）
+files:
+  - main.js
+  - preload.js
+  - package.json
+  - build/icon.png
+  - build/tray.png
+extraResources:
+  - from: ${env.CALLFANS_STAGE}
+    to: backend
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+  icon: build/icon.png          # 512x512 PNG，electron-builder 会转成 .ico
+  artifactName: CallFans-Lite-${version}-win-${arch}.${ext}
+  # 代码签名：设置环境变量 CSC_LINK（证书文件/base64）与 CSC_KEY_PASSWORD 时自动签名，未设置则不签名
+  signAndEditExecutable: true
+  forceCodeSigning: false
+nsis:
+  oneClick: false
+  perMachine: false                       # 默认装到当前用户目录（无需管理员），用户可在向导里改目录
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: CallFans Lite
+  deleteAppDataOnUninstall: false         # 卸载不删 ~/CallFans 里的用户数据
+  runAfterFinish: true
+  language: "2052"                         # 简体中文安装向导
+  differentialPackage: false

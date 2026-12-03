@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CI 专用 Maven settings：
+     1) backend/pom.xml 里的 <repositories> 指向内网 Nexus(<内网 Nexus 地址>) 与阿里云；CI 上内网不可达，所以把它们都镜像到 Maven Central。
+     2) 公网没有的 com.gy:* 内部库放在 backend/libs/maven-repo（file:// 仓库，见 backend/libs/README.md）。
+     不含任何凭据。 -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
+  <mirrors>
+    <mirror>
+      <id>central-for-ci</id>
+      <name>Maven Central (replaces internal nexus/aliyun repos declared in pom.xml)</name>
+      <url>https://repo.maven.apache.org/maven2</url>
+      <mirrorOf>nexus,aliyun,central</mirrorOf>
+    </mirror>
+  </mirrors>
+  <profiles>
+    <profile>
+      <id>vendored</id>
+      <repositories>
+        <repository>
+          <id>vendored</id>
+          <url>file://${env.GITHUB_WORKSPACE}/backend/libs/maven-repo</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>true</enabled><updatePolicy>never</updatePolicy></snapshots>
+        </repository>
+      </repositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>vendored</activeProfile>
+  </activeProfiles>
+</settings>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- tools-oss 的编译期桩（只含公开签名，无任何凭据）。CI 里先 `mvn install` 本模块，再构建 backend。见 backend/libs/README.md -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.gy</groupId>
+    <artifactId>tools-oss</artifactId>
+    <version>1.0.1-SNAPSHOT</version>
+    <packaging>jar</packaging>
+    <properties>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <!-- 依赖与原 tools-oss 一致（其它模块可能依赖其传递依赖）；spring-web 原为 provided，这里同样 -->
+    <dependencies>
+        <dependency><groupId>org.dromara.x-file-storage</groupId><artifactId>x-file-storage-spring</artifactId><version>2.2.1</version></dependency>
+        <dependency><groupId>io.minio</groupId><artifactId>minio</artifactId><version>8.5.10</version></dependency>
+        <dependency><groupId>io.projectreactor.netty</groupId><artifactId>reactor-netty</artifactId><version>1.1.9</version></dependency>
+        <dependency><groupId>org.apache.httpcomponents</groupId><artifactId>httpasyncclient</artifactId><version>4.1.5</version></dependency>
+        <dependency><groupId>cn.hutool</groupId><artifactId>hutool-core</artifactId><version>5.8.9</version></dependency>
+        <dependency><groupId>org.springframework</groupId><artifactId>spring-web</artifactId><version>6.1.6</version><scope>provided</scope></dependency>
+    </dependencies>
+    <build>
+        <sourceDirectory>src</sourceDirectory>
+    </build>
+</project>

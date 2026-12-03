@@ -3,21 +3,57 @@
 # 用法：scripts/package-desktop-mac.sh /path/to/redis-server [版本号]
 #   redis-server：scripts/build-redis-mac.sh 产出的通用二进制
 # 需要：desktop/ 里已 npm i（Electron 从国内镜像下载：ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/）。
-# 签名：只做 ad-hoc 签名（arm64 上必须有签名才能运行）；没有开发者证书，所以未公证，首次打开需要在「系统设置 → 隐私与安全性」里允许。
+# 签名：默认只做 ad-hoc 签名（arm64 上必须有签名才能运行）；没有开发者证书，所以未公证，首次打开需要在「系统设置 → 隐私与安全性」里允许。
+#
+# 可选环境变量（都不设时行为与以前完全一致：本机 arm64、IntelliJ 的 mvn 离线构建、/Users/leo/path/jdk）：
+#   PACKAGE_ARCH         目标架构 arm64 | x64（默认=本机架构）。desktop/node_modules/electron 必须是同架构
+#                        （交叉时安装前设 npm_config_arch=x64|arm64），脚本会校验，不一致直接失败
+#   PACKAGE_JDK          带 jmods 的 JDK 17+（须与目标架构一致，jlink 出的 JRE 才能在目标机上运行）。
+#                        未设置时：CI（环境变量 CI 非空）用 JAVA_HOME，否则用 /Users/leo/path/jdk/Contents/Home
+#   SKIP_BACKEND_BUILD=1 跳过步骤 1（CI 已先构建好 backend/admin/target/callfans-standard.jar）
+#   MVN_ARGS             CI 里需要传给 mvn 的额外参数（如 -s .github/maven-settings.xml）；仅在不设 SKIP_BACKEND_BUILD 且 CI 下生效
+#   OUT_DIR              输出目录（默认 <仓库>/dist）
+#   DMG_NAME             dmg 文件名（默认 "CallFans Lite-<版本>-<arch>.dmg"）
+#   MAC_SIGN_IDENTITY    Developer ID Application 证书名；设置后改用 hardened runtime 签名（entitlements 见 desktop/build/entitlements.mac.plist），
+#                        证书需已导入当前 keychain。不设则 ad-hoc 签名
+#   APPLE_ID / APPLE_APP_PASSWORD / APPLE_TEAM_ID  三者都设置且有 MAC_SIGN_IDENTITY 时，提交公证并 staple（凭据只经环境变量传给 notarytool）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 REDIS_BIN="${1:?用法: package-desktop-mac.sh /path/to/redis-server [版本号]}"; VERSION="${2:-1.0.0}"
-JDK="${PACKAGE_JDK:-/Users/leo/path/jdk/Contents/Home}"
+HOST_ARCH="$(uname -m)"; [ "$HOST_ARCH" = "x86_64" ] && HOST_ARCH=x64
+ARCH="${PACKAGE_ARCH:-$HOST_ARCH}"
+case "$ARCH" in arm64|x64) ;; *) echo "PACKAGE_ARCH 只能是 arm64 或 x64：$ARCH"; exit 1;; esac
+if [ -n "${PACKAGE_JDK:-}" ]; then JDK="$PACKAGE_JDK"
+elif [ -n "${CI:-}" ] && [ -n "${JAVA_HOME:-}" ]; then JDK="$JAVA_HOME"
+else JDK="/Users/leo/path/jdk/Contents/Home"; fi
 [ -d "$JDK/jmods" ] || { echo "需要带 jmods 的 JDK 17+（PACKAGE_JDK 指定）：$JDK"; exit 1; }
 [ -d desktop/node_modules/electron/dist/Electron.app ] || { echo "先在 desktop/ 里执行 npm i"; exit 1; }
-source scripts/dev-env.sh >/dev/null
 
-echo "== 1/5 构建后端"
-( cd backend && mvn -o -q -DskipTests -pl admin -am package )
+# Electron 的架构必须与目标一致（Electron.app 的主程序是单架构 Mach-O）
+ELECTRON_ARCHS="$(lipo -archs desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron)"
+case "$ARCH" in arm64) WANT=arm64;; x64) WANT=x86_64;; esac
+[ "$ELECTRON_ARCHS" = "$WANT" ] || { echo "desktop/node_modules/electron 是 $ELECTRON_ARCHS，目标是 $WANT；请设置 npm_config_arch=$ARCH 后重新 npm ci"; exit 1; }
+# jlink 出的 JRE 架构 = 所用 JDK 的架构，必须与目标一致
+JDK_ARCH="$(file -b "$JDK/bin/java" | grep -o 'arm64\|x86_64' | head -1)"
+[ "$JDK_ARCH" = "$WANT" ] || { echo "JDK（$JDK）是 $JDK_ARCH，目标是 $WANT；请用同架构的 JDK（PACKAGE_JDK）"; exit 1; }
 
-OUT="$ROOT/dist"; APP="$OUT/CallFans Lite.app"; B="$APP/Contents/Resources/backend"
-rm -rf "$APP" "$OUT"/CallFans*-arm64.dmg "$OUT/dmg-stage"; mkdir -p "$OUT"
+if [ -z "${SKIP_BACKEND_BUILD:-}" ]; then
+  echo "== 1/5 构建后端"
+  if [ -z "${CI:-}" ]; then    # 本机：IntelliJ 自带的 JDK/Maven，离线构建
+    source scripts/dev-env.sh >/dev/null
+    ( cd backend && mvn -o -q -DskipTests -pl admin -am package )
+  else
+    ( cd backend && mvn -B -q ${MVN_ARGS:-} -DskipTests -pl admin -am package )
+  fi
+else
+  echo "== 1/5 跳过后端构建（SKIP_BACKEND_BUILD）"
+fi
+[ -f backend/admin/target/callfans-standard.jar ] || { echo "缺少 backend/admin/target/callfans-standard.jar"; exit 1; }
+
+OUT="${OUT_DIR:-$ROOT/dist}"; APP="$OUT/CallFans Lite.app"; B="$APP/Contents/Resources/backend"
+DMG="$OUT/${DMG_NAME:-CallFans Lite-$VERSION-$ARCH.dmg}"
+rm -rf "$APP" "$OUT"/CallFans*-"$ARCH".dmg "$DMG" "$OUT/dmg-stage"; mkdir -p "$OUT"
 
 echo "== 2/5 拷贝 Electron 并写入应用"
 cp -R desktop/node_modules/electron/dist/Electron.app "$APP"
@@ -46,15 +82,36 @@ echo "== 3/5 精简 JRE + 后端 + Redis"
 cp backend/admin/target/callfans-standard.jar "$B/callfans-lite.jar"
 cp "$REDIS_BIN" "$B/redis-server"; chmod 755 "$B/redis-server"
 
-echo "== 4/5 ad-hoc 签名（先签内置的可执行文件，再签整个 .app）"
-find "$B" -type f \( -name "*.dylib" -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
-  if file "$f" | grep -q "Mach-O"; then codesign --force --sign - "$f" >/dev/null 2>&1 || echo "签名失败：$f"; fi
-done
-codesign --force --deep --sign - "$APP"
+echo "== 4/5 签名（先签内置的可执行文件，再签整个 .app）"
+if [ -z "${MAC_SIGN_IDENTITY:-}" ]; then
+  find "$B" -type f \( -name "*.dylib" -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
+    if file "$f" | grep -q "Mach-O"; then codesign --force --sign - "$f" >/dev/null 2>&1 || echo "签名失败：$f"; fi
+  done
+  codesign --force --deep --sign - "$APP"
+else
+  ENT="$ROOT/desktop/build/entitlements.mac.plist"
+  SIGN=(codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$MAC_SIGN_IDENTITY")
+  # 先签所有 Mach-O（内置 JRE、redis、Electron 的 helper/framework 里的库）
+  find "$APP" -type f \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
+    if file "$f" | grep -q "Mach-O"; then "${SIGN[@]}" "$f" >/dev/null || { echo "签名失败：$f"; exit 1; }; fi
+  done
+  # 再签 framework / helper 等嵌套 bundle，最后签 .app（--deep 会逐个重签嵌套 bundle）
+  "${SIGN[@]}" --deep "$APP"
+fi
 codesign --verify --deep --strict "$APP" && echo "签名校验通过"
 
 echo "== 5/5 生成 dmg"
 mkdir -p "$OUT/dmg-stage"; cp -R "$APP" "$OUT/dmg-stage/"; ln -s /Applications "$OUT/dmg-stage/Applications"
-hdiutil create -volname "CallFans Lite" -srcfolder "$OUT/dmg-stage" -ov -format UDZO "$OUT/CallFans Lite-$VERSION-arm64.dmg" >/dev/null
+hdiutil create -volname "CallFans Lite" -srcfolder "$OUT/dmg-stage" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$OUT/dmg-stage"
-ls -la "$OUT"/CallFans*-arm64.dmg
+if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+  codesign --force --timestamp --sign "$MAC_SIGN_IDENTITY" "$DMG"
+  if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+    echo "== 公证（notarytool，等待结果）"
+    xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+    xcrun stapler staple "$DMG"
+  else
+    echo "未提供 APPLE_ID/APPLE_APP_PASSWORD/APPLE_TEAM_ID，已签名但未公证"
+  fi
+fi
+ls -la "$DMG"
