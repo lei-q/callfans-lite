@@ -154,8 +154,19 @@
                 <!-- 开发用 profile：含测试环境地址和数据库默认密码，不进安装包 -->
                 <excludes>
                     <exclude>application-local.yaml</exclude>
+                    <!-- 随包脚本与图标走下面不过滤的块：Maven 过滤会替换脚本里的 ${...} / @...@，并损坏二进制 -->
+                    <exclude>lite/scripts/**</exclude>
+                    <exclude>lite/applogo/**</exclude>
                 </excludes>
                 <filtering>true</filtering>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <includes>
+                    <include>lite/scripts/**</include>
+                    <include>lite/applogo/**</include>
+                </includes>
+                <filtering>false</filtering>
             </resource>
             <resource>
                 <directory>src/main/java</directory>
