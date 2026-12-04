@@ -40,7 +40,9 @@ public class DeviceIpMonitorServiceJob {
     public void deviceIpMonitorJob() {
         List<AccountJob> accountJobs = accountJobRepository.list();
         if (accountJobs.isEmpty()) {
-            throw new BusinessException("没有找到任何设备信息");
+            // 没有配置账号任务（Lite 默认如此）不是错误：直接返回，别每轮都记一条 ERROR、让调度记失败
+            log.debug("设备 IP 监控：没有账号任务，跳过");
+            return;
         }
         accountJobs.forEach(accountJob -> {
             try {

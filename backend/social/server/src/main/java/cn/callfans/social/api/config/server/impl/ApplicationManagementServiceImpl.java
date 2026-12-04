@@ -469,9 +469,13 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
             String token = loginUser.getToken();
             // 调用 http://10.0.3.223:8001/rpa/v1/processes/?limit=10&offset=0
             ResultResponse<RespResultVo> response = rpaClient.getProcess(token);
+            List<ResultResp> resultList = new ArrayList<>();
+            if (response == null || response.getResults() == null) {
+                log.warn("获取脚本清单：脚本服务返回为空，按无脚本处理");
+                return resultList;
+            }
             log.info("获取应用信息: {}", response.getResults());
             // 将脚本id和名称存入ResultResp对象并添加到结果集中
-            List<ResultResp> resultList = new ArrayList<>();
             response.getResults().stream()
                     .filter(respResultVo -> "latest".equals(respResultVo.getVersion()))
                     .forEach(respResultVo -> {

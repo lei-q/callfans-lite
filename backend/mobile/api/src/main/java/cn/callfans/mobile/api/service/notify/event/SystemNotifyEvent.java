@@ -89,7 +89,8 @@ public class SystemNotifyEvent extends ApplicationEvent {
         notify.setMessageType(scene.getMessageType());
         notify.setMessageTitle(title);
         notify.setMessageDesc(desc);
-        notify.setMessageContent(content);
+        // message_content 在 SQLite 表里是 NOT NULL；4 参数的 notify(...) 重载不带正文，用简介/标题兜底，否则通知整条落库失败
+        notify.setMessageContent(content != null ? content : (desc != null ? desc : (title != null ? title : "")));
         notify.setNotifyUser(notifyUser);
         notify.setMessageState(MessageState.UNREAD);
         notify.setNotifyType(NotifyType.LOCALHOST);

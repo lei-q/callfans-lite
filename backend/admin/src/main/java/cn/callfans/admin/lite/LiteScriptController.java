@@ -113,6 +113,11 @@ public class LiteScriptController {
     @GetMapping("/processes/")
     public ResponseEntity<Object> processes(HttpServletRequest req) {
         if (!allowed(req)) return deny();
-        return ResponseEntity.ok(Map.of("code", 200, "data", Map.of("results", runner.processes())));
+        // 与旧 RPA 服务同形：顶层 count/next/previous/results（ResultResponse）；code/data 保留给可能的旧读法
+        List<Map<String, String>> rs = runner.processes();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", rs.size()); out.put("next", null); out.put("previous", null); out.put("results", rs);
+        out.put("code", 200); out.put("data", Map.of("results", rs));
+        return ResponseEntity.ok(out);
     }
 }

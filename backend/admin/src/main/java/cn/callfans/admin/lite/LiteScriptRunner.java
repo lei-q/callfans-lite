@@ -528,7 +528,7 @@ public class LiteScriptRunner {
         List<Map<String, String>> out = new ArrayList<>();
         try {
             for (Map<String, Object> r : jdbc.queryForList("SELECT rpa_id, name FROM social_rpa_process WHERE deleted = 0 AND rpa_id IS NOT NULL"))
-                out.add(Map.of("id", String.valueOf(r.get("rpa_id")), "name", String.valueOf(r.get("name"))));
+                out.add(Map.of("id", String.valueOf(r.get("rpa_id")), "name", String.valueOf(r.get("name")), "version", "latest"));
         } catch (Exception ignored) { }
         return out;
     }

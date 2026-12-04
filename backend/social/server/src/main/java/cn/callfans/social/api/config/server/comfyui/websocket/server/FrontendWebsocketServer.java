@@ -24,6 +24,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 
 /**
@@ -32,6 +33,12 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @Slf4j
 public class FrontendWebsocketServer {
+
+    /** 端口可配置；Lite 桌面版里 8090/8091 可能被本机其它程序占用，绑定失败只告警，不能让整个后端起不来 */
+    @Value("${callfans.ws.port:8090}")
+    private int wsPort;
+    @Value("${callfans.ws.wss-port:8091}")
+    private int wssPort;
 
     @Resource
     private DrawWebSocketHandler drawWebSocketHandler;
@@ -82,7 +89,7 @@ public class FrontendWebsocketServer {
                     protected void initChannel(SocketChannel socketChannel) throws Exception {
                         ChannelPipeline pipeline = socketChannel.pipeline();
 
-                        if (socketChannel.remoteAddress().getPort() == 8091 || socketChannel.localAddress().getPort() == 8091) {
+                        if (socketChannel.remoteAddress().getPort() == wssPort || socketChannel.localAddress().getPort() == wssPort) {
                             // 如果连接是通过 8091 端口进来的，认为是 wss 连接，如果是本地连接，不支持 wws
                             SslContext sslContext = sslContextFactory.createSslContext();
                             pipeline.addLast(sslContext.newHandler(socketChannel.alloc()));
@@ -113,13 +120,22 @@ public class FrontendWebsocketServer {
                     }
                 });
         // 启动服务器，监听端口，阻塞直到启动成功
-        serverBootstrap.bind("127.0.0.1", 8090).sync();
-        // 启动 wss 服务在 8091 端口
-        serverBootstrap.bind("127.0.0.1", 8091).sync();
+        bindQuietly(serverBootstrap, wsPort);
+        // 启动 wss 服务
+        bindQuietly(serverBootstrap, wssPort);
 
         // closeFuture.sync() 会阻塞服务
 //        wsChannel.closeFuture().sync();
 //        wssChannel.closeFuture().sync();
+    }
+
+    private void bindQuietly(ServerBootstrap b, int port) {
+        try {
+            b.bind("127.0.0.1", port).sync();
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            log.warn("ws 端口 {} 绑定失败（可能被其它程序占用），相关实时推送不可用：{}", port, e.toString());
+        }
     }
 
 }
