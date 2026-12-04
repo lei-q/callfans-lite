@@ -292,6 +292,15 @@ jobs:
             $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
             Write-Host "安装程序退出码：$($p.ExitCode)"
             if ($p.ExitCode -ne 0) { throw "安装程序退出码 $($p.ExitCode)" }
+            # NSIS 可能把解压交给子进程，-Wait 提前返回：最多再等 5 分钟，直到主程序出现
+            $deadline = (Get-Date).AddMinutes(5)
+            while (-not (Test-Path (Join-Path $dir 'CallFans Lite.exe')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+            Write-Host "---- 全盘搜索 CallFans Lite.exe"
+            foreach ($root in $env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:APPDATA, 'C:\Users') {
+              if ($root -and (Test-Path $root)) { Get-ChildItem $root -Filter 'CallFans Lite.exe' -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName } }
+            }
+            Write-Host "---- 仍在运行的安装相关进程"
+            Get-Process | Where-Object { $_.Name -match 'CallFans|Setup|nsis|7z' } | Format-Table Name, Id | Out-String | Write-Host
             if (-not (Test-Path $dir)) { throw "未找到安装目录 $dir" }
             foreach ($f in 'resources\backend\runtime\bin\java.exe', 'resources\backend\callfans-lite.jar', 'resources\backend\redis-server.exe', 'CallFans Lite.exe') {
               if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
