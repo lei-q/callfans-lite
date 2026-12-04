@@ -301,7 +301,11 @@ jobs:
             }
             Write-Host "---- 仍在运行的安装相关进程"
             Get-Process | Where-Object { $_.Name -match 'CallFans|Setup|nsis|7z' } | Format-Table Name, Id | Out-String | Write-Host
-            if (-not (Test-Path $dir)) { throw "未找到安装目录 $dir" }
+            # 实际安装目录以主程序位置为准（实测在 Programs\CallFans，而不是 productName）
+            $found = Get-ChildItem $env:LOCALAPPDATA -Filter 'CallFans Lite.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $found) { throw "未找到 CallFans Lite.exe" }
+            $dir = $found.DirectoryName
+            Write-Host "实际安装目录：$dir"
             foreach ($f in 'resources\backend\runtime\bin\java.exe', 'resources\backend\callfans-lite.jar', 'resources\backend\redis-server.exe', 'CallFans Lite.exe') {
               if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
             }
