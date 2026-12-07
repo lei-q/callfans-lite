@@ -150,13 +150,17 @@ html[data-ui='shell'] .bg-sidebar-deep .is-active::before {
   background: hsl(var(--primary));
 }
 
-/* ---------- mac 无边框窗口：给红绿灯让位 ---------- */
+/* ---------- mac 无边框窗口：给红绿灯（左上角 3 个圆点）让位 ---------- */
 html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep {
-  padding-top: 40px;
   -webkit-app-region: drag;
 }
 
-html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep * {
+/* 图标栏的菜单在里面的滚动容器里：整体下移 40px，第一项不再压住红绿灯 */
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep > .vben-scrollbar {
+  padding-top: 44px !important;
+}
+
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep > .vben-scrollbar * {
   -webkit-app-region: no-drag;
 }
 
