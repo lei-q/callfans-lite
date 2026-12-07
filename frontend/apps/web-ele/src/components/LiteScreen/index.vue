@@ -49,8 +49,10 @@ const title = computed(() => {
 });
 // 本机 USB 真机的状态由后端实时同步，离线就不取画面；ARM 服务器上的设备状态是导入的快照（Lite 不再同步），不据此拦截，直接尝试连接
 const isLocalUsb = computed(() => String(props.device.chipCode || props.device._slot?.chipCode || '').toUpperCase() === 'USB');
+// 没绑定设备的账号设备 ID 是占位符 '-'：不能拿它去请求截图/投屏接口（会 400 并在后端刷 ERROR）
+const validId = computed(() => /^\d+$/.test(String(deviceId.value ?? '')));
 const online = computed(
-  () => !isLocalUsb.value || String(props.device.deviceStatus ?? 'ONLINE').toUpperCase() === 'ONLINE',
+  () => validId.value && (!isLocalUsb.value || String(props.device.deviceStatus ?? 'ONLINE').toUpperCase() === 'ONLINE'),
 );
 
 /** 大窗：浮在页面右侧的独立面板（不再把小窗在列表里拉长）；屏幕区域按可用高度自适应 */
@@ -94,6 +96,7 @@ let retry = 0;
 
 async function startStream() {
   stopStream();
+  if (!validId.value) return;
   const gen = ++streamGen;
   const c = canvasRef.value;
   if (!c) return;
@@ -634,7 +637,7 @@ onBeforeUnmount(() => {
         >
           <canvas v-show="streaming" ref="canvasRef" />
           <img v-if="imgSrc" v-show="!streaming" ref="imgRef" :src="imgSrc" draggable="false" alt="" />
-          <div v-if="!online" class="lite-screen__msg">设备离线</div>
+          <div v-if="!online" class="lite-screen__msg">{{ validId ? '设备离线' : '未绑定设备' }}</div>
           <div v-else-if="error && !streaming" class="lite-screen__msg">{{ error }}</div>
           <div v-else-if="!imgSrc && !streaming" class="lite-screen__msg">
             {{ streamState === 'connecting' ? '正在建立实时画面…' : '正在获取画面…' }}
