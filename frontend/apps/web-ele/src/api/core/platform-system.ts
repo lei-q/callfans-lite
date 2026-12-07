@@ -259,3 +259,13 @@ export function getPlatformGroupAccountPageApi(data: Record<string, any>) {
 export function getPlatformGroupProxyPageApi(data: Record<string, any>) {
   return socialClient.post('/mobile-network/page', data);
 }
+
+/** 需要 OneCloud 授权的应用（Platform 新增的）：{应用ID: {code, menuId, enabled}} */
+export function getPlatformApplicationOneCloudApi() {
+  return platformClient.get('/application/management/onecloud');
+}
+
+/** 个人账号用的「已在 OneCloud 启用」开关 */
+export function setPlatformApplicationOneCloudApi(id: number | string, enabled: 0 | 1) {
+  return platformClient.post(`/application/management/${id}/onecloud/${enabled}`);
+}

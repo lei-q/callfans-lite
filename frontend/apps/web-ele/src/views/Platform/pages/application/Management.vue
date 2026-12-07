@@ -8,7 +8,9 @@ import {
   createPlatformApplicationApi,
   deletePlatformApplicationApi,
   getPlatformApplicationDetailApi,
+  getPlatformApplicationOneCloudApi,
   getPlatformApplicationPageApi,
+  setPlatformApplicationOneCloudApi,
   updatePlatformApplicationApi,
   updatePlatformApplicationStatusApi,
 } from '#/api/core/platform-system';
@@ -26,6 +28,33 @@ const pager = reactive({ current: 1, size: 10, total: 0 });
 const rows = ref<any[]>([]);
 const loading = ref(false);
 const checked = ref<any[]>([]);
+/** Platform 新增的应用 → OneCloud 权限码与启用状态（随安装包提供的应用不在里面） */
+const oneCloud = ref<Record<string, { code: string; enabled: boolean }>>({});
+async function loadOneCloud() {
+  try {
+    const r: any = await getPlatformApplicationOneCloudApi();
+    oneCloud.value = r?.data ?? r ?? {};
+  } catch {
+    oneCloud.value = {};
+  }
+}
+async function toggleOneCloud(row: any, on: boolean) {
+  try {
+    await setPlatformApplicationOneCloudApi(row.id, on ? 1 : 0);
+    ElMessage.success(on ? '已标记为在 OneCloud 启用，个人账号将显示该应用菜单' : '已取消，个人账号不再显示该应用菜单');
+  } catch {
+    // 请求失败：还原开关
+  }
+  await loadOneCloud();
+}
+async function copyCode(code: string) {
+  try {
+    await navigator.clipboard.writeText(code);
+    ElMessage.success('权限码已复制');
+  } catch {
+    ElMessage.info(code);
+  }
+}
 
 async function load() {
   loading.value = true;
@@ -39,6 +68,7 @@ async function load() {
     });
     rows.value = Array.isArray(r?.data?.records) ? r.data.records : [];
     pager.total = Number(r?.data?.total ?? 0);
+    void loadOneCloud();
   } catch {
     rows.value = [];
     pager.total = 0;
@@ -226,6 +256,31 @@ onMounted(load);
           {{ row.applicationStatus === 0 ? '启用' : '停用' }}
         </template>
       </el-table-column>
+      <el-table-column label="OneCloud 授权" min-width="260">
+        <template #default="{ row }">
+          <template v-if="oneCloud[String(row.id)]">
+            <div class="am-oc">
+              <el-tag
+                :type="oneCloud[String(row.id)].enabled ? 'success' : 'warning'"
+                size="small"
+              >
+                {{ oneCloud[String(row.id)].enabled ? '已启用' : '待在 OneCloud 启用' }}
+              </el-tag>
+              <el-link type="primary" @click="copyCode(oneCloud[String(row.id)].code)">
+                {{ oneCloud[String(row.id)].code }}
+              </el-link>
+              <el-switch
+                :model-value="oneCloud[String(row.id)].enabled"
+                inline-prompt
+                active-text="已启用"
+                inactive-text="未启用"
+                @change="(v: any) => toggleOneCloud(row, !!v)"
+              />
+            </div>
+          </template>
+          <span v-else class="am-oc-note">菜单已随安装包提供</span>
+        </template>
+      </el-table-column>
       <el-table-column fixed="right" label="操作" width="200">
         <template #default="{ row }">
           <template v-if="row.applicationStatus === 0">
@@ -301,6 +356,16 @@ onMounted(load);
 <style scoped>
 .am-actions {
   margin-bottom: 10px;
+}
+.am-oc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.am-oc-note {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 .am-pager {
   display: flex;

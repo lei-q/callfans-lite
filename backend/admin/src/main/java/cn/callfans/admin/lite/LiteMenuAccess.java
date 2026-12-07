@@ -42,6 +42,10 @@ public class LiteMenuAccess {
             ids.addAll(catalog.idsOfApp(4));
             ids.addAll(catalog.idsOfApp(15));
         }
+        // Platform 里新增的应用（不在随包菜单目录里）：个人账号读不到权限快照，由管理员在 OneCloud 启用后打开的开关决定
+        if (ids.stream().anyMatch(catalog.idsOfApp(4)::contains)) {
+            for (var d : catalog.dynamicApps()) if (d.onecloudEnabled()) ids.add(d.menuId());
+        }
         return ids;
     }
 
