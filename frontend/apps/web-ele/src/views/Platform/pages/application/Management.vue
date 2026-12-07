@@ -251,39 +251,40 @@ onMounted(load);
         <template #default="{ row }">{{ scriptText(row) }}</template>
       </el-table-column>
       <el-table-column align="center" label="序号" prop="orderNum" width="80" />
-      <el-table-column align="center" label="状态" width="100">
+      <el-table-column align="center" label="状态" width="150">
         <template #default="{ row }">
-          {{ row.applicationStatus === 0 ? '启用' : '停用' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="OneCloud 授权" min-width="260">
-        <template #default="{ row }">
-          <template v-if="oneCloud[String(row.id)]">
-            <div class="am-oc">
-              <el-tag
-                :type="oneCloud[String(row.id)].enabled ? 'success' : 'warning'"
-                size="small"
-              >
-                {{ oneCloud[String(row.id)].enabled ? '已启用' : '待在 OneCloud 启用' }}
-              </el-tag>
-              <el-link type="primary" @click="copyCode(oneCloud[String(row.id)].code)">
-                {{ oneCloud[String(row.id)].code }}
-              </el-link>
-              <el-switch
-                :model-value="oneCloud[String(row.id)].enabled"
-                inline-prompt
-                active-text="已启用"
-                inactive-text="未启用"
-                @change="(v: any) => toggleOneCloud(row, !!v)"
-              />
-            </div>
-          </template>
-          <span v-else class="am-oc-note">菜单已随安装包提供</span>
+          <el-tag v-if="row.applicationStatus !== 0" size="small" type="info">
+            停用
+          </el-tag>
+          <!-- Platform 新增的应用：要在 OneCloud 授权后才出现在菜单里；点标签复制要建的权限码（不直接展示） -->
+          <el-tooltip
+            v-else-if="oneCloud[String(row.id)] && !oneCloud[String(row.id)].enabled"
+            content="菜单还没在 OneCloud 授权：点击复制权限码，到 OneCloud 创建并授权后，在右侧「标记已授权」"
+            placement="top"
+          >
+            <el-tag
+              class="am-tag-click"
+              size="small"
+              type="warning"
+              @click="copyCode(oneCloud[String(row.id)].code)"
+            >
+              待 OneCloud 启用
+            </el-tag>
+          </el-tooltip>
+          <el-tag v-else size="small" type="success">启用</el-tag>
         </template>
       </el-table-column>
       <el-table-column fixed="right" label="操作" width="200">
         <template #default="{ row }">
           <template v-if="row.applicationStatus === 0">
+            <el-button
+              v-if="oneCloud[String(row.id)]"
+              link
+              type="success"
+              @click="toggleOneCloud(row, !oneCloud[String(row.id)].enabled)"
+            >
+              {{ oneCloud[String(row.id)].enabled ? '取消授权' : '标记已授权' }}
+            </el-button>
             <el-button link type="warning" @click="setStatus(row, 1)">
               停用
             </el-button>
@@ -356,6 +357,9 @@ onMounted(load);
 <style scoped>
 .am-actions {
   margin-bottom: 10px;
+}
+.am-tag-click {
+  cursor: pointer;
 }
 .am-oc {
   display: flex;
