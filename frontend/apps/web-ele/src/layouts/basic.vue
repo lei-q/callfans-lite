@@ -9,6 +9,7 @@ import { useAccessStore, useUserStore } from '@vben/stores';
 import { useAuthStore } from '#/store';
 import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
+import StatusBar from '#/components/layout/StatusBar.vue';
 // 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复
 // import NotificationCenter from '#/components/layout/NotificationCenter.vue';
 import LoginForm from '#/views/_core/authentication/login.vue';
@@ -65,6 +66,7 @@ watch(
       />
     </template>
     <template #extra>
+      <StatusBar />
       <ChangePasswordDialog v-model="pwdOpen" />
       <AuthenticationLoginExpiredModal
         v-model:open="accessStore.loginExpired"

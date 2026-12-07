@@ -157,7 +157,9 @@ const SPLASH = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype h
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700, show: false, title: 'CallFans Lite',
-    backgroundColor: '#eef2ff',
+    backgroundColor: '#0F1521',
+    // macOS：无边框窗口（标题栏与顶栏合一），红绿灯嵌在左上角；其它系统保持系统标题栏
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 14 } } : {}),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, preload: path.join(__dirname, 'preload.js') },
   });
   // 重启后页面重新加载完成时，把待通知的事件发给页面（preload 里会缓冲到页面订阅为止）

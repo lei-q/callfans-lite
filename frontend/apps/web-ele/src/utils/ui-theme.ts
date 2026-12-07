@@ -1,27 +1,54 @@
 import { updatePreferences } from '@vben/preferences';
 
-/** 界面风格：bento=便当青（默认），classic=经典（原来的样子）。只换视觉，不影响任何操作。 */
-export type UiTheme = 'bento' | 'classic';
+/**
+ * 界面风格：shell=应用壳（默认：深色外壳 + 图标栏/导航面板 + 底部状态栏），classic=经典（原来的网页后台样式）。
+ * 只换视觉与布局骨架，不影响任何操作。
+ */
+export type UiTheme = 'classic' | 'shell';
 const KEY = 'callfans.ui.theme';
 
-const PRESETS: Record<UiTheme, { colorPrimary: string; radius: string }> = {
-  classic: { colorPrimary: 'hsl(212 100% 45%)', radius: '0.5' },
-  bento: { colorPrimary: 'hsl(186 82% 28%)', radius: '1' },
+const PRESETS: Record<UiTheme, Record<string, any>> = {
+  classic: {
+    app: { layout: 'sidebar-nav' },
+    copyright: { enable: false },
+    footer: { enable: false, fixed: false },
+    header: { height: 50 },
+    sidebar: { mixedWidth: 80 },
+    tabbar: { height: 38 },
+    theme: { colorPrimary: 'hsl(212 100% 45%)', radius: '0.5', semiDarkHeader: false, semiDarkSidebar: false },
+  },
+  shell: {
+    app: { layout: 'sidebar-mixed-nav' },
+    copyright: { enable: false },
+    footer: { enable: true, fixed: true, height: 28 },
+    header: { height: 44 },
+    sidebar: { mixedWidth: 72 },
+    tabbar: { height: 36 },
+    theme: { colorPrimary: 'hsl(231 99% 62%)', radius: '0.75', semiDarkHeader: true, semiDarkSidebar: true },
+  },
 };
+
+export const UI_THEME_LABEL: Record<UiTheme, string> = { classic: '经典', shell: '应用壳' };
 
 export function getUiTheme(): UiTheme {
   try {
-    // 旧值 soft（已移除的柔和风格）按默认处理
-    return localStorage.getItem(KEY) === 'classic' ? 'classic' : 'bento';
+    // 旧值（soft/bento 已移除）一律按默认处理
+    return localStorage.getItem(KEY) === 'classic' ? 'classic' : 'shell';
   } catch {
-    return 'bento';
+    return 'shell';
   }
 }
 
-/** 应用风格：给 <html> 打标记（样式文件按它生效），并把主色与圆角交给偏好设置（会生成整套主色色阶）。 */
+/** 桌面壳（Electron）里的平台：mac 用无边框窗口，需要给红绿灯让位 */
+function desktopPlatform(): string {
+  return (window as any).callfansDesktop?.platform ?? '';
+}
+
 export function applyUiTheme(theme: UiTheme) {
-  document.documentElement.dataset.ui = theme;
-  updatePreferences({ theme: PRESETS[theme] });
+  const el = document.documentElement;
+  el.dataset.ui = theme;
+  el.dataset.shell = desktopPlatform();
+  updatePreferences(PRESETS[theme]);
 }
 
 export function setUiTheme(theme: UiTheme) {
@@ -33,8 +60,7 @@ export function setUiTheme(theme: UiTheme) {
   applyUiTheme(theme);
 }
 
-export const UI_THEME_LABEL: Record<UiTheme, string> = { bento: '便当青', classic: '经典' };
-/** 顶栏按钮：便当青 ⇄ 经典 */
+/** 顶栏按钮：应用壳 ⇄ 经典 */
 export function nextUiTheme(t: UiTheme): UiTheme {
-  return t === 'bento' ? 'classic' : 'bento';
+  return t === 'shell' ? 'classic' : 'shell';
 }

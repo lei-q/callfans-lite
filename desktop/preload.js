@@ -27,6 +27,7 @@ function subscribe(name, cb) {
 }
 
 contextBridge.exposeInMainWorld('callfansDesktop', {
+  platform: process.platform,   // 页面据此给无边框窗口的红绿灯让位
   restartBackend: () => ipcRenderer.invoke('callfans:restart-backend'),
   onConfigRolledBack: (cb) => subscribe('config-rolled-back', cb),
   onPortChanged: (cb) => subscribe('port-changed', cb),

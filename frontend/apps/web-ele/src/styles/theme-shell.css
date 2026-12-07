@@ -1,0 +1,347 @@
+/*
+ * 界面风格「应用壳」：桌面应用的骨架，而不是网页后台。
+ *   - 外壳（图标栏 / 导航面板 / 顶栏 / 状态栏）是深墨蓝，内容画布是浅灰蓝，画布左上角圆角咬进外壳；
+ *   - 布局切成「左侧图标栏 + 导航面板」（utils/ui-theme.ts 里把 layout 设为 sidebar-mixed-nav）；
+ *   - 顶栏就是标题栏：mac 桌面版用无边框窗口，左侧给红绿灯让位，空白处可拖动窗口；
+ *   - 底部状态栏常驻（components/layout/StatusBar.vue）。
+ * 只换视觉与骨架，不改任何操作。生效条件：<html data-ui="shell">。切回「经典」后本文件全部不生效。
+ *
+ * 色板：外壳 #0F1521 / #171F2F / #222C40，画布 #F3F5F9，主色钴蓝 #3D5AFE，在线 #22C58B，告警 #F5A524，危险 #F2545B
+ */
+
+html[data-ui='shell'] {
+  --font-family:
+    'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI Variable',
+    -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, 'Noto Sans SC', sans-serif;
+
+  --background: 0 0% 100%;
+  --background-deep: 219 33% 96%;
+  --foreground: 221 39% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 221 39% 11%;
+  --muted: 218 27% 94%;
+  --muted-foreground: 218 14% 38%;
+  --border: 219 26% 90%;
+  --input: 219 22% 85%;
+  --accent: 231 100% 95%;
+  --accent-foreground: 231 70% 45%;
+  --success: 158 70% 45%;
+  --warning: 38 92% 55%;
+  --destructive: 357 85% 62%;
+
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-border-color: hsl(219 22% 85%);
+  --el-border-color-light: hsl(219 26% 90%);
+  --el-border-color-lighter: hsl(219 28% 93%);
+  --el-text-color-primary: hsl(221 39% 11%);
+  --el-text-color-regular: hsl(221 24% 22%);
+  --el-text-color-secondary: hsl(218 14% 38%);
+  --el-fill-color-light: hsl(218 27% 95%);
+  --el-bg-color-page: hsl(219 33% 96%);
+
+  --shell-chrome: 221 40% 10%;     /* #0F1521 */
+  --shell-chrome-2: 221 33% 15%;   /* #171F2F */
+  --shell-chrome-3: 221 32% 21%;   /* #222C40 */
+  --shell-ink: 224 38% 94%;
+  --shell-dim: 220 15% 62%;
+  --shell-shadow: 0 1px 2px hsl(221 40% 12% / 6%), 0 10px 26px -14px hsl(221 40% 12% / 28%);
+}
+
+/* 外壳区域（semiDark 会给侧栏/顶栏加 .dark，这里统一它们的深色令牌） */
+html[data-ui='shell'] .dark {
+  --sidebar-deep: 221 40% 10%;
+  --sidebar: 221 40% 10%;
+  --header: 221 40% 10%;
+  --foreground: 224 38% 94%;
+  --muted-foreground: 220 15% 62%;
+  --accent: 221 32% 21%;
+  --accent-foreground: 0 0% 100%;
+  --border: 221 30% 18%;
+  --menu: 221 40% 10%;
+}
+
+html[data-ui='shell'] body {
+  font-family: var(--font-family);
+  background: hsl(var(--shell-chrome));
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 顶栏 = 标题栏 ---------- */
+html[data-ui='shell'] .bg-header {
+  background-color: hsl(var(--shell-chrome));
+  border-bottom: 0;
+  -webkit-app-region: drag;
+}
+
+html[data-ui='shell'] .bg-header button,
+html[data-ui='shell'] .bg-header input,
+html[data-ui='shell'] .bg-header a,
+html[data-ui='shell'] .bg-header [role='button'],
+html[data-ui='shell'] .bg-header .el-input,
+html[data-ui='shell'] .bg-header .el-dropdown,
+html[data-ui='shell'] .bg-header .header-action-icons {
+  -webkit-app-region: no-drag;
+}
+
+html[data-ui='shell'] .bg-header,
+html[data-ui='shell'] .bg-header * {
+  color: hsl(var(--shell-ink));
+}
+
+html[data-ui='shell'] .bg-header .header-action-icon,
+html[data-ui='shell'] .bg-header button {
+  border-radius: 9px;
+}
+
+html[data-ui='shell'] .bg-header button:hover {
+  background-color: hsl(var(--shell-chrome-2));
+}
+
+/* ---------- 图标栏 + 导航面板 ---------- */
+html[data-ui='shell'] .bg-sidebar-deep,
+html[data-ui='shell'] .bg-sidebar {
+  background-color: hsl(var(--shell-chrome));
+  border-right: 0;
+}
+
+/* 导航面板（图标栏右侧展开的那一列） */
+html[data-ui='shell'] .bg-sidebar {
+  border-left: 1px solid hsl(var(--shell-chrome-2));
+}
+
+html[data-ui='shell'] .vben-menu .vben-menu__item,
+html[data-ui='shell'] .vben-menu .vben-sub-menu-content,
+html[data-ui='shell'] .vben-normal-menu__item {
+  border-radius: 12px;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+html[data-ui='shell'] .vben-menu .vben-menu__item:hover,
+html[data-ui='shell'] .vben-menu .vben-sub-menu-content:hover {
+  background-color: hsl(var(--shell-chrome-2));
+}
+
+html[data-ui='shell'] .vben-menu .vben-menu__item.is-active,
+html[data-ui='shell'] .vben-menu .vben-menu__item.is-active:hover {
+  background-color: hsl(var(--shell-chrome-3));
+  color: #fff;
+  font-weight: 600;
+}
+
+html[data-ui='shell'] .vben-menu .vben-menu__item.is-active *,
+html[data-ui='shell'] .vben-menu .vben-menu__item.is-active {
+  color: #fff;
+}
+
+/* 图标栏里选中的一项：左侧指示条 */
+html[data-ui='shell'] .bg-sidebar-deep .is-active,
+html[data-ui='shell'] .bg-sidebar-deep [class*='is-active'] {
+  position: relative;
+}
+
+html[data-ui='shell'] .bg-sidebar-deep .is-active::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 22%;
+  width: 4px;
+  height: 56%;
+  border-radius: 0 4px 4px 0;
+  background: hsl(var(--primary));
+}
+
+/* ---------- mac 无边框窗口：给红绿灯让位 ---------- */
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep {
+  padding-top: 40px;
+  -webkit-app-region: drag;
+}
+
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep * {
+  -webkit-app-region: no-drag;
+}
+
+/* ---------- 内容画布 ---------- */
+html[data-ui='shell'] main {
+  background-color: hsl(var(--background-deep));
+}
+
+html[data-ui='shell'] .bg-background-deep {
+  background-color: hsl(var(--background-deep));
+}
+
+/* 标签栏：做成画布顶上的一条 */
+html[data-ui='shell'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
+  background-color: hsl(var(--background-deep));
+}
+
+html[data-ui='shell'] .el-card {
+  border: 0;
+  border-radius: 16px;
+  box-shadow: var(--shell-shadow);
+}
+
+html[data-ui='shell'] .el-card__header {
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+/* ---------- 按钮 / 表单 ---------- */
+html[data-ui='shell'] .el-button {
+  border-radius: 10px;
+  font-weight: 600;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+html[data-ui='shell'] .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  box-shadow: 0 8px 16px -10px hsl(var(--primary) / 85%);
+}
+
+html[data-ui='shell'] .el-button--default:not(.is-link):not(.is-text) {
+  background-color: hsl(var(--card));
+  border-color: hsl(var(--input));
+}
+
+html[data-ui='shell'] .el-input__wrapper,
+html[data-ui='shell'] .el-select__wrapper,
+html[data-ui='shell'] .el-textarea__inner,
+html[data-ui='shell'] .el-date-editor.el-input__wrapper,
+html[data-ui='shell'] .el-input-number .el-input__wrapper {
+  border-radius: 10px;
+  background-color: hsl(var(--card));
+  box-shadow: 0 0 0 1px hsl(var(--input)) inset;
+}
+
+html[data-ui='shell'] .el-input__wrapper.is-focus,
+html[data-ui='shell'] .el-select__wrapper.is-focused,
+html[data-ui='shell'] .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px hsl(var(--primary)) inset, 0 0 0 3px hsl(var(--primary) / 20%);
+}
+
+/* ---------- 表格 / 标签 ---------- */
+html[data-ui='shell'] .el-table {
+  --el-table-border-color: hsl(var(--border) / 70%);
+  --el-table-header-bg-color: hsl(var(--muted) / 70%);
+  --el-table-row-hover-bg-color: hsl(var(--accent));
+  --el-table-header-text-color: hsl(var(--muted-foreground));
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+html[data-ui='shell'] .el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+html[data-ui='shell'] .el-statistic__content {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+html[data-ui='shell'] .el-tag {
+  border-radius: 999px;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+html[data-ui='shell'] .el-tag--success { background-color: hsl(var(--success) / 15%); color: hsl(158 70% 24%); }
+html[data-ui='shell'] .el-tag--warning { background-color: hsl(var(--warning) / 22%); color: hsl(34 85% 28%); }
+html[data-ui='shell'] .el-tag--danger { background-color: hsl(var(--destructive) / 14%); color: hsl(357 70% 40%); }
+html[data-ui='shell'] .el-tag--primary,
+html[data-ui='shell'] .el-tag--info { background-color: hsl(var(--primary) / 12%); color: hsl(var(--primary)); }
+
+/* ---------- 弹层 ---------- */
+html[data-ui='shell'] .el-dialog,
+html[data-ui='shell'] .el-message-box {
+  border-radius: 20px;
+  box-shadow: 0 2px 6px hsl(221 40% 12% / 10%), 0 30px 60px -20px hsl(221 40% 12% / 45%);
+}
+
+html[data-ui='shell'] .el-popper.is-light,
+html[data-ui='shell'] .el-dropdown__popper.el-popper,
+html[data-ui='shell'] .el-select__popper.el-popper {
+  border-radius: 12px;
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shell-shadow);
+}
+
+html[data-ui='shell'] .el-dropdown-menu__item,
+html[data-ui='shell'] .el-select-dropdown__item {
+  border-radius: 8px;
+  margin: 2px 6px;
+}
+
+html[data-ui='shell'] .el-pagination.is-background .el-pager li {
+  border-radius: 8px;
+}
+
+html[data-ui='shell'] .el-tabs__active-bar {
+  height: 3px;
+  border-radius: 3px;
+}
+
+/* ---------- 底部状态栏 ---------- */
+html[data-ui='shell'] .app-status {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 28px;
+  padding: 0 14px;
+  background: hsl(var(--shell-chrome));
+  color: hsl(var(--shell-dim));
+  font-size: 11.5px;
+  user-select: none;
+}
+
+html[data-ui='shell'] .app-status__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html[data-ui='shell'] .app-status__sp {
+  flex: 1;
+}
+
+html[data-ui='shell'] .app-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c58b;
+  box-shadow: 0 0 0 3px rgb(34 197 139 / 18%);
+}
+
+html[data-ui='shell'] .app-status__dot.is-warn { background: #f5a524; box-shadow: 0 0 0 3px rgb(245 165 36 / 20%); }
+html[data-ui='shell'] .app-status__dot.is-bad { background: #f2545b; box-shadow: 0 0 0 3px rgb(242 84 91 / 20%); }
+
+/* ---------- 滚动条 / 无障碍 ---------- */
+html[data-ui='shell'] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-ui='shell'] ::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 30%);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+html[data-ui='shell'] ::-webkit-scrollbar-thumb:hover { background: hsl(var(--primary) / 60%); background-clip: content-box; }
+html[data-ui='shell'] ::-webkit-scrollbar-track { background: transparent; }
+
+html[data-ui='shell'] :focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui='shell'] * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
