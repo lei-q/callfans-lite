@@ -1,1 +1,1 @@
-org.springframework.boot.env.EnvironmentPostProcessor=cn.callfans.framework.runtime.RuntimeConfigEnvironmentPostProcessor,cn.callfans.framework.cache.lite.LiteRedisEnvironmentPostProcessor,cn.callfans.framework.cache.lite.LiteSecretEnvironmentPostProcessor
+org.springframework.boot.env.EnvironmentPostProcessor=cn.callfans.framework.runtime.RuntimeConfigEnvironmentPostProcessor,cn.callfans.framework.cache.lite.LiteRedisEnvironmentPostProcessor,cn.callfans.framework.cache.lite.LiteSecretEnvironmentPostProcessor,cn.callfans.framework.cloud.CloudConfigEnvironmentPostProcessor

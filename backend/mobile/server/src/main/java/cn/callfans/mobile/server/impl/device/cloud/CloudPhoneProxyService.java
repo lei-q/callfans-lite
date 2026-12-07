@@ -231,7 +231,7 @@ public class CloudPhoneProxyService {
      * 快速失败）直接把原因带回去；拿不到的按「已受理」返回，真实结果由后台跟踪
      * （{@code watchAsync}）继续确认，失败会自动清理残留并重试。
      */
-    @Value("${callfans.cloud.proxy.task-wait-ms:5000}")
+    @Value("${callfans.cloud.proxy.task-wait-ms:2000}")
     private long taskWaitMs;
 
     /**
@@ -241,7 +241,7 @@ public class CloudPhoneProxyService {
      * 「本次不自动放行 DNS」，不阻断下发，所以同样不该长时间占着请求线程。
      * 探测结果按云机缓存 6 小时，正常情况下很少会走到这里。
      */
-    @Value("${callfans.cloud.proxy.probe-wait-ms:5000}")
+    @Value("${callfans.cloud.proxy.probe-wait-ms:3000}")
     private long probeWaitMs;
 
     /**
@@ -251,7 +251,7 @@ public class CloudPhoneProxyService {
      * 所以再压一个总闸：整个调用（探测 + 所有批次）同步等待的时长加起来不超过这个值，
      * 超了就全部按「已受理」返回，真实结果交给后台跟踪。
      */
-    @Value("${callfans.cloud.proxy.sync-wait-budget-ms:8000}")
+    @Value("${callfans.cloud.proxy.sync-wait-budget-ms:4000}")
     private long syncWaitBudgetMs;
 
     /**
@@ -268,6 +268,15 @@ public class CloudPhoneProxyService {
      */
     @Value("${callfans.cloud.proxy.poll-interval-ms:3000}")
     private long pollIntervalMs;
+
+    /**
+     * 同步等待窗口内的轮询间隔（毫秒）。
+     * <p>
+     * 后台跟踪任务（要跑几分钟）用上面的 {@code poll-interval-ms}（3 秒）；但同步窗口只有两三秒，
+     * 用 3 秒的间隔会让一个 1 秒就完成的探测任务也白等满 3 秒，所以同步窗口单独用短间隔。
+     */
+    @Value("${callfans.cloud.proxy.sync-poll-interval-ms:500}")
+    private long syncPollIntervalMs;
 
     /**
      * 探测云机 DNS 服务器的最长时长（毫秒）
@@ -388,7 +397,7 @@ public class CloudPhoneProxyService {
         }
         // 等所有任务终态（各云机的任务是并行跑的，一起轮询）
         // 只在同步预算内等：等不到就按「已受理」返回，后台继续跟踪
-        Map<String, TaskState> states = awaitTasks(taskIdByPhoneCode, remainingWait(deadline, taskWaitMs));
+        Map<String, TaskState> states = awaitTasks(taskIdByPhoneCode, remainingWait(deadline, taskWaitMs), syncPollIntervalMs);
 
         List<CloudProxyResultVO> results = new ArrayList<>();
         List<String> failedPhoneCodes = new ArrayList<>();
@@ -502,7 +511,7 @@ public class CloudPhoneProxyService {
                 taskIdByPhoneCode.put(entry.getValue(), accepted.getTaskId());
             }
         }
-        Map<String, TaskState> states = awaitTasks(taskIdByPhoneCode, remainingWait(deadline, taskWaitMs));
+        Map<String, TaskState> states = awaitTasks(taskIdByPhoneCode, remainingWait(deadline, taskWaitMs), syncPollIntervalMs);
 
         List<CloudProxyResultVO> results = new ArrayList<>();
         for (Map.Entry<String, String> entry : batch) {
@@ -733,7 +742,7 @@ public class CloudPhoneProxyService {
             for (CloudPhoneAcceptedTask accepted : acceptedTasks(taskData).values()) {
                 taskIdByPhoneCode.put(accepted.getPhoneCode(), accepted.getTaskId());
             }
-            Map<String, TaskState> states = awaitTasks(taskIdByPhoneCode, remainingWait(deadline, probeWaitMs));
+            Map<String, TaskState> states = awaitTasks(taskIdByPhoneCode, remainingWait(deadline, probeWaitMs), syncPollIntervalMs);
             for (Map.Entry<String, TaskState> entry : states.entrySet()) {
                 String output = entry.getValue().output();
                 if (StrUtil.isBlank(output)) {
@@ -1220,6 +1229,10 @@ public class CloudPhoneProxyService {
     }
 
     private Map<String, TaskState> awaitTasks(Map<String, String> taskIdByPhoneCode, long timeoutMs) {
+        return awaitTasks(taskIdByPhoneCode, timeoutMs, pollIntervalMs);
+    }
+
+    private Map<String, TaskState> awaitTasks(Map<String, String> taskIdByPhoneCode, long timeoutMs, long pollMs) {
         Map<String, TaskState> states = new LinkedHashMap<>();
         if (taskIdByPhoneCode.isEmpty()) {
             return states;
@@ -1242,7 +1255,7 @@ public class CloudPhoneProxyService {
             if (pending.isEmpty() || System.currentTimeMillis() >= deadline) {
                 break;
             }
-            sleep(pollIntervalMs);
+            sleep(pollMs);
         }
         return states;
     }

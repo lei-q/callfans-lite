@@ -1,6 +1,7 @@
 package cn.callfans.mobile.server.impl.forest.client.cloud;
 
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCreateRequest;
+import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbPhoneCodesRequest;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCreateTaskRequest;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCreateTaskResult;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCredentials;
@@ -404,14 +405,14 @@ public interface CloudOpenApiClient {
     CloudApiResponse<CloudPhoneTaskData> createEgressIpTask(@JSONBody CloudPhoneEgressIpRequest request);
 
     /**
-     * 执行脚本 POST https://openapi.vmaos.com/open-api/phone/script
+     * 执行命令 POST https://openapi.vmaos.com/open-api/phone/command（文档里原来的 /phone/script 已改名）
      * <p>
      * 为当前租户的运行云机创建异步 Shell 脚本任务，任务结果含 exitCode 与 output。
      *
      * @param request 脚本执行请求
      * @return 脚本执行任务受理结果
      */
-    @Post(url = "/open-api/phone/script")
+    @Post(url = "/open-api/phone/command")
     CloudApiResponse<CloudPhoneTaskData> executeScript(@JSONBody CloudPhoneScriptRequest request);
 
     /**
@@ -648,29 +649,27 @@ public interface CloudOpenApiClient {
     CloudApiResponse<CloudAdbScrollResult> queryAdbSessions(@JSONBody CloudAdbScrollRequest request);
 
     /**
-     * 重新签发 ADB 凭据 POST https://openapi.vmaos.com/open-api/adb-sessions/credentials
-     *
-     * @param request ADB 会话凭据重签请求
-     * @return ADB 会话凭据
+     * ADB 会话信息（原始结构）POST /open-api/adb-sessions/info
+     * <p>
+     * 授权有效时带 sshUsername / password / gateway{host,port,hostKey} 与各系统的连接命令；
+     * 用 Map 接，交给 {@link cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbConnection#from} 解析。
      */
-    @Post(url = "/open-api/adb-sessions/credentials")
-    CloudApiResponse<CloudAdbCredentials> renewAdbCredentials(@JSONBody CloudAdbSessionIdRequest request);
+    @Post(url = "/open-api/adb-sessions/info")
+    CloudApiResponse<java.util.Map<String, Object>> getAdbSessionRaw(@JSONBody CloudAdbSessionIdRequest request);
 
     /**
-     * 取消待连接 ADB POST https://openapi.vmaos.com/open-api/adb-sessions/cancel
-     *
-     * @param request ADB 会话取消请求
-     * @return ADB 会话信息
+     * ADB 重签密码（任务化）POST /open-api/phone/adb/credentials
+     * <p>
+     * 只操作异步创建的会话；同一台云机有未终态 ADB 任务时拒绝；成功后用 info 取新密码，不延长期限。
      */
-    @Post(url = "/open-api/adb-sessions/cancel")
-    CloudApiResponse<CloudAdbSessionItem> cancelAdbSession(@JSONBody CloudAdbSessionIdRequest request);
+    @Post(url = "/open-api/phone/adb/credentials")
+    CloudApiResponse<CloudAdbCreateTaskResult> renewAdbCredentialsTask(@JSONBody CloudAdbPhoneCodesRequest request);
 
     /**
-     * 中断 ADB POST https://openapi.vmaos.com/open-api/adb-sessions/interrupt
-     *
-     * @param request ADB 会话中断请求
-     * @return ADB 会话信息
+     * ADB 会话停止（任务化）POST /open-api/phone/adb/stop
+     * <p>
+     * 取消、中断都用它；会话已停止或授权已过期时直接成功。
      */
-    @Post(url = "/open-api/adb-sessions/interrupt")
-    CloudApiResponse<CloudAdbSessionItem> interruptAdbSession(@JSONBody CloudAdbSessionIdRequest request);
+    @Post(url = "/open-api/phone/adb/stop")
+    CloudApiResponse<CloudAdbCreateTaskResult> stopAdbSessionTask(@JSONBody CloudAdbPhoneCodesRequest request);
 }

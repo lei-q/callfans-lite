@@ -151,3 +151,46 @@ export interface CallfansDesktop {
 export function getCallfansDesktop(): CallfansDesktop | undefined {
   return (globalThis as any).callfansDesktop;
 }
+
+/** 云机平台设置（Lite 本机后端 /lite/cloud/*）：开放平台地址、AK/SK、ADB 通道开关。SK 永不回显。 */
+const liteCloudClient = createBackendClient('/lite/cloud');
+
+export interface CloudSettings {
+  accessKey: string; // 已打码：只露头尾
+  adbEnabled: boolean;
+  baseUrl: string;
+  fileState: 'CORRUPT' | 'INSECURE' | 'MISSING' | 'OK';
+  pendingRestart: boolean;
+  runningAdb: boolean;
+  runningConfigured: boolean;
+  secretConfigured: boolean;
+}
+
+export interface CloudSettingsInput {
+  accessKey?: string; // 留空表示不修改
+  adbEnabled?: boolean;
+  baseUrl?: string;
+  secretKey?: string; // 留空表示不修改
+}
+
+export interface CloudTestResult {
+  elapsedMs: number;
+  httpStatus: number;
+  message: string;
+  ok: boolean;
+}
+
+export async function getCloudSettings(): Promise<CloudSettings> {
+  const r: any = await liteCloudClient.get('/settings');
+  return r?.data ?? r;
+}
+
+export async function saveCloudSettings(body: CloudSettingsInput): Promise<CloudSettings> {
+  const r: any = await liteCloudClient.put('/settings', body, KEEP_EMPTY);
+  return r?.data ?? r;
+}
+
+export async function testCloudSettings(body: CloudSettingsInput): Promise<CloudTestResult> {
+  const r: any = await liteCloudClient.post('/test', body, { ...KEEP_EMPTY, timeout: 20_000 });
+  return r?.data ?? r;
+}

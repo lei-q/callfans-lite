@@ -97,5 +97,8 @@ public class CloudAdbCreateTaskResult {
          * 未受理原因
          */
         private String reason;
+        /** 文档里的字段名是 message（reason 是旧名） */
+        private String message;
+        private Integer code;
     }
 }

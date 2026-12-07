@@ -79,6 +79,18 @@ public class CloudAdbConnection {
         if (connection == null || connection.isEmpty()) {
             return null;
         }
+        // 文档里的会话信息把网关放在嵌套对象 gateway:{host,port,hostKey} 里（task/info 的 result.connection 结构同它），
+        // 这里先摊平成顶层键再解析；顶层已有同名键时以顶层为准
+        Object gw = connection.get("gateway");
+        if (gw instanceof Map<?, ?> gwMap) {
+            Map<String, Object> flat = new java.util.HashMap<>(connection);
+            for (String k : new String[]{"host", "port", "hostKey"}) {
+                if (flat.get(k) == null && gwMap.get(k) != null) {
+                    flat.put(k, gwMap.get(k));
+                }
+            }
+            connection = flat;
+        }
         CloudAdbConnection result = new CloudAdbConnection();
         result.setHost(text(connection, "host", "sshHost", "gatewayHost", "server", "serverHost"));
         result.setPort(integer(connection, "port", "sshPort", "gatewayPort"));

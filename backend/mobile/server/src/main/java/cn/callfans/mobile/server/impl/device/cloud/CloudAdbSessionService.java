@@ -4,6 +4,7 @@ import cn.callfans.mobile.server.impl.forest.client.cloud.CloudOpenApiClient;
 import cn.callfans.mobile.server.impl.forest.client.cloud.CloudOpenApiService;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbConnection;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCreateRequest;
+import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbPhoneCodesRequest;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCreateTaskRequest;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCreateTaskResult;
 import cn.callfans.mobile.server.impl.forest.client.cloud.vo.CloudAdbCredentials;
@@ -339,7 +340,7 @@ public class CloudAdbSessionService {
         }
         for (CloudAdbCreateTaskResult.RejectedTask rejected : result.getRejectedTasks()) {
             if (StrUtil.isBlank(phoneCode) || phoneCode.equals(rejected.getPhoneCode())) {
-                return rejected.getReason();
+                return StrUtil.blankToDefault(rejected.getMessage(), rejected.getReason());
             }
         }
         return null;
@@ -368,47 +369,135 @@ public class CloudAdbSessionService {
         return cloudApiService.unwrap(response);
     }
 
+    /** ADB 控制任务（重签、停止）等终态的最长时长 */
+    @Value("${callfans.cloud.adb.control-task-timeout-ms:60000}")
+    private long controlTaskTimeoutMs;
+
+    /** ADB 控制任务轮询间隔 */
+    @Value("${callfans.cloud.adb.control-task-poll-ms:1000}")
+    private long controlTaskPollMs;
+
     /**
      * 重新签发 ADB 凭据。
      * <p>
-     * 密码只在本次响应里返回，重签后旧密码失效；重签不会重置已有的首次连接截止与通道截止时间。
+     * 平台现在的重签是异步任务（{@code POST /open-api/phone/adb/credentials}，只带 phoneCodes）：
+     * 受理后等任务终态，成功后再用 {@code adb-sessions/info} 取新密码；不延长期限，旧密码随之失效。
+     * 同一台云机有未终态的 ADB 任务时平台会拒绝，所以按云机编号串行。
      *
      * @param sessionId 会话编号
-     * @return 新的会话凭据（含一次性密码）
+     * @return 新的会话凭据（含密码）
      */
     public CloudAdbCredentials renewCredentials(String sessionId) {
-        CloudApiResponse<CloudAdbCredentials> response =
-                cloudClient.renewAdbCredentials(CloudAdbSessionIdRequest.builder().id(sessionId).build());
-        CloudAdbCredentials credentials = cloudApiService.unwrap(response);
+        CloudAdbSessionItem session = getSession(sessionId);
+        String phoneCode = session == null ? null : session.getPhoneCode();
+        if (StrUtil.isBlank(phoneCode)) {
+            throw new BusinessException("ADB 会话[" + sessionId + "]查不到所属云机，无法重签凭据");
+        }
+        Object lock = createLocks.computeIfAbsent(phoneCode, key -> new Object());
+        synchronized (lock) {
+            CloudAdbCreateTaskResult accepted = cloudApiService.unwrap(cloudClient.renewAdbCredentialsTask(
+                    CloudAdbPhoneCodesRequest.builder().phoneCodes(List.of(phoneCode)).build()));
+            String taskId = extractTaskId(accepted, phoneCode);
+            if (StrUtil.isBlank(taskId)) {
+                throw new BusinessException("云机[" + phoneCode + "]重签 ADB 凭据未被受理："
+                        + StrUtil.blankToDefault(rejectedReason(accepted, phoneCode), JSON.toJSONString(accepted)));
+            }
+            CloudTaskInfoItem info = CloudPlatformTaskAwaiter.awaitTask(
+                    cloudClient, cloudApiService, taskId, controlTaskTimeoutMs, controlTaskPollMs);
+            if (info == null) {
+                throw new BusinessException("云机[" + phoneCode + "]重签 ADB 凭据任务[" + taskId + "]等待终态超时");
+            }
+            if (!CloudPlatformTaskAwaiter.isSuccess(info)) {
+                throw new BusinessException("云机[" + phoneCode + "]重签 ADB 凭据任务[" + taskId + "]失败："
+                        + StrUtil.blankToDefault(info.getMessage(), "平台任务状态 " + info.getStatus()));
+            }
+        }
+        // 密码不写进任务结果，要用 info 现取
+        CloudAdbConnection connection = fetchConnection(sessionId);
+        if (connection == null || !connection.usable()) {
+            throw new BusinessException("ADB 会话[" + sessionId + "]重签成功，但没有取到可用的连接信息");
+        }
+        CloudAdbSessionItem fresh = getSession(sessionId);
+        CloudAdbCredentials credentials = buildCredentials(sessionId, connection, fresh);
         log.info("ADB 会话[{}]重签凭据成功，通道截止：[{}]，绝对截止：[{}]",
                 sessionId, credentials.getChannelExpiresAt(), credentials.getHardExpiresAt());
         return credentials;
     }
 
     /**
-     * 取消待连接的 ADB 会话。
-     *
-     * @param sessionId 会话编号
-     * @return 会话信息
+     * 用 {@code adb-sessions/info} 取会话当前的连接信息（含密码、网关）。
      */
-    public CloudAdbSessionItem cancelSession(String sessionId) {
-        CloudApiResponse<CloudAdbSessionItem> response =
-                cloudClient.cancelAdbSession(CloudAdbSessionIdRequest.builder().id(sessionId).build());
-        return cloudApiService.unwrap(response);
+    CloudAdbConnection fetchConnection(String sessionId) {
+        CloudApiResponse<Map<String, Object>> response =
+                cloudClient.getAdbSessionRaw(CloudAdbSessionIdRequest.builder().id(sessionId).build());
+        Map<String, Object> raw = cloudApiService.unwrap(response);
+        return CloudAdbConnection.from(raw);
     }
 
     /**
-     * 中断 ADB 会话。
-     * <p>
-     * 明确取消或中断都会结束授权；网络异常断开时在通道期限内仍可重新认证连接。
+     * 取消待连接的 ADB 会话。平台现在没有单独的「取消」，统一走停止任务。
      *
      * @param sessionId 会话编号
-     * @return 会话信息
+     * @return 会话信息（取不到时为 null）
+     */
+    public CloudAdbSessionItem cancelSession(String sessionId) {
+        return stopSession(sessionId);
+    }
+
+    /**
+     * 中断 ADB 会话。明确取消或中断都会结束授权；网络异常断开时在通道期限内仍可重新认证连接。
+     *
+     * @param sessionId 会话编号
+     * @return 会话信息（取不到时为 null）
      */
     public CloudAdbSessionItem interruptSession(String sessionId) {
-        CloudApiResponse<CloudAdbSessionItem> response =
-                cloudClient.interruptAdbSession(CloudAdbSessionIdRequest.builder().id(sessionId).build());
-        return cloudApiService.unwrap(response);
+        return stopSession(sessionId);
+    }
+
+    /**
+     * 停止 ADB 会话（{@code POST /open-api/phone/adb/stop}，异步任务）。
+     * <p>
+     * 会话已停止或授权已过期时平台直接成功；同一台云机有未终态的 ADB 任务时会拒绝，
+     * 拒绝只记日志不抛：调用方是清理路径，不能因为停不掉让主流程跟着失败。
+     */
+    private CloudAdbSessionItem stopSession(String sessionId) {
+        CloudAdbSessionItem session = null;
+        try {
+            session = getSession(sessionId);
+        } catch (Exception e) {
+            log.debug("停止 ADB 会话[{}]前查询会话失败：{}", sessionId, e.getMessage());
+        }
+        String phoneCode = session == null ? null : session.getPhoneCode();
+        if (StrUtil.isBlank(phoneCode)) {
+            log.warn("ADB 会话[{}]查不到所属云机，无法停止（可能已不存在）", sessionId);
+            return session;
+        }
+        Object lock = createLocks.computeIfAbsent(phoneCode, key -> new Object());
+        synchronized (lock) {
+            try {
+                CloudAdbCreateTaskResult accepted = cloudApiService.unwrap(cloudClient.stopAdbSessionTask(
+                        CloudAdbPhoneCodesRequest.builder().phoneCodes(List.of(phoneCode)).build()));
+                String taskId = extractTaskId(accepted, phoneCode);
+                if (StrUtil.isBlank(taskId)) {
+                    log.warn("云机[{}]停止 ADB 会话[{}]未被受理：{}", phoneCode, sessionId,
+                            StrUtil.blankToDefault(rejectedReason(accepted, phoneCode), JSON.toJSONString(accepted)));
+                    return session;
+                }
+                CloudTaskInfoItem info = CloudPlatformTaskAwaiter.awaitTask(
+                        cloudClient, cloudApiService, taskId, controlTaskTimeoutMs, controlTaskPollMs);
+                if (info == null || !CloudPlatformTaskAwaiter.isSuccess(info)) {
+                    log.warn("云机[{}]停止 ADB 会话[{}]任务[{}]没有成功：{}", phoneCode, sessionId, taskId,
+                            info == null ? "等待终态超时" : info.getMessage());
+                }
+            } catch (BusinessException e) {
+                log.warn("云机[{}]停止 ADB 会话[{}]失败：{}", phoneCode, sessionId, e.getMessage());
+            }
+        }
+        try {
+            return getSession(sessionId);
+        } catch (Exception e) {
+            return session;
+        }
     }
 
     /**
