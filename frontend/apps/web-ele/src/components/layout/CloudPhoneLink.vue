@@ -9,13 +9,13 @@ import { $t } from '@vben/locales';
 import { useUserStore } from '@vben/stores';
 
 import { useMenuStore } from '#/store/menu';
-import { getUiTheme, setUiTheme } from '#/utils/ui-theme';
+import { getUiTheme, nextUiTheme, setUiTheme, UI_THEME_LABEL } from '#/utils/ui-theme';
 
 import TimeZoneClock from './TimeZoneClock.vue';
 
 const uiTheme = ref(getUiTheme());
 function toggleUiTheme() {
-  uiTheme.value = uiTheme.value === 'soft' ? 'classic' : 'soft';
+  uiTheme.value = nextUiTheme(uiTheme.value);
   setUiTheme(uiTheme.value);
 }
 
@@ -80,7 +80,7 @@ function openUserManual() {
     <TimeZoneClock />
 
     <el-tooltip
-      :content="uiTheme === 'soft' ? '切换到经典风格' : '切换到柔和风格'"
+      :content="`界面风格：${UI_THEME_LABEL[uiTheme]}（点击切换）`"
       placement="bottom"
     >
       <button

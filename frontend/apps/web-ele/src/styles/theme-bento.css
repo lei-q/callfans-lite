@@ -1,0 +1,343 @@
+/*
+ * 界面风格「便当青」：便当格（bento）布局感 + 无边框色块分层 + 一个深青主色配一个珊瑚信号色。
+ * 只换视觉，不改结构与操作。生效条件：<html data-ui="bento">（见 utils/ui-theme.ts）。
+ *
+ * 色板：
+ *   雾底 #E8EEF0   面 #FFFFFF   墨 #0E1A24   次要字 #55656F
+ *   深青 #0E7C86（主色）   信号珊瑚 #FF6B4A（需要注意的状态）   柠黄 #F5C84B（高亮）
+ * 与「柔和」的区别：不用描边，靠底色深浅分层；圆角更大(20px)；数字更大更重；主色偏青而非紫。
+ */
+
+html[data-ui='bento'] {
+  --font-family:
+    'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI Variable',
+    -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, 'Noto Sans SC', sans-serif;
+
+  --background: 0 0% 100%;
+  --background-deep: 195 22% 92.5%;
+  --foreground: 205 38% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 205 38% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 205 38% 11%;
+  --muted: 195 20% 94.5%;
+  --muted-foreground: 202 13% 38%;
+  --border: 195 18% 89%;
+  --input: 195 16% 84%;
+  --accent: 186 45% 94%;
+  --accent-foreground: 186 82% 22%;
+  --secondary: 195 20% 94.5%;
+  --secondary-foreground: 205 38% 11%;
+  --success: 160 64% 36%;
+  --warning: 42 90% 56%;
+  --destructive: 12 100% 64%;
+
+  --el-border-radius-base: 12px;
+  --el-border-radius-small: 8px;
+  --el-border-color: hsl(195 16% 84%);
+  --el-border-color-light: hsl(195 18% 89%);
+  --el-border-color-lighter: hsl(195 20% 93%);
+  --el-text-color-primary: hsl(205 38% 11%);
+  --el-text-color-regular: hsl(205 24% 22%);
+  --el-text-color-secondary: hsl(202 13% 38%);
+  --el-fill-color-light: hsl(195 20% 94.5%);
+  --el-fill-color-lighter: hsl(195 24% 96.5%);
+  --el-bg-color-page: hsl(195 22% 92.5%);
+  --el-box-shadow-light: 0 1px 1px hsl(205 40% 14% / 4%), 0 12px 32px -16px hsl(205 40% 14% / 22%);
+
+  --bento-shadow: 0 1px 1px hsl(205 40% 14% / 4%), 0 12px 32px -16px hsl(205 40% 14% / 22%);
+  --bento-shadow-lg: 0 2px 4px hsl(205 40% 14% / 8%), 0 28px 56px -20px hsl(205 40% 14% / 38%);
+}
+
+html.dark[data-ui='bento'] {
+  --background: 200 28% 10%;
+  --background-deep: 200 32% 7%;
+  --foreground: 190 20% 94%;
+  --card: 200 24% 13.5%;
+  --card-foreground: 190 20% 94%;
+  --popover: 200 24% 14.5%;
+  --popover-foreground: 190 20% 94%;
+  --muted: 200 20% 18%;
+  --muted-foreground: 195 12% 66%;
+  --border: 200 18% 21%;
+  --input: 200 18% 25%;
+  --accent: 186 40% 20%;
+  --accent-foreground: 186 70% 80%;
+  --secondary: 200 20% 18%;
+  --secondary-foreground: 190 20% 94%;
+
+  --el-border-color: hsl(200 18% 25%);
+  --el-border-color-light: hsl(200 18% 21%);
+  --el-border-color-lighter: hsl(200 18% 18%);
+  --el-text-color-primary: hsl(190 20% 94%);
+  --el-text-color-regular: hsl(192 14% 82%);
+  --el-text-color-secondary: hsl(195 12% 66%);
+  --el-fill-color-light: hsl(200 20% 18%);
+  --el-fill-color-lighter: hsl(200 22% 15.5%);
+  --el-bg-color: hsl(200 24% 13.5%);
+  --el-bg-color-overlay: hsl(200 24% 14.5%);
+  --el-bg-color-page: hsl(200 32% 7%);
+  --bento-shadow: 0 1px 1px hsl(0 0% 0% / 40%), 0 12px 32px -16px hsl(0 0% 0% / 65%);
+  --bento-shadow-lg: 0 2px 4px hsl(0 0% 0% / 50%), 0 28px 56px -20px hsl(0 0% 0% / 75%);
+}
+
+html[data-ui='bento'] body {
+  font-family: var(--font-family);
+  -webkit-font-smoothing: antialiased;
+}
+
+html[data-ui='bento'] .el-table,
+html[data-ui='bento'] .el-statistic,
+html[data-ui='bento'] .el-pagination {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 大数字：统计数值更大更重（便当格的“主角”） */
+html[data-ui='bento'] .el-statistic__content {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: hsl(var(--foreground));
+}
+
+/* ---------- 顶栏 / 侧栏：无描边，靠底色分层 ---------- */
+html[data-ui='bento'] .bg-header {
+  background-color: hsl(var(--background-deep));
+  border-bottom: 0;
+}
+
+html[data-ui='bento'] .bg-sidebar,
+html[data-ui='bento'] .bg-sidebar-deep {
+  background-color: hsl(var(--background-deep));
+  border-right: 0;
+}
+
+html[data-ui='bento'] .vben-menu .vben-menu__item,
+html[data-ui='bento'] .vben-menu .vben-sub-menu-content {
+  border-radius: 14px;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+html[data-ui='bento'] .vben-menu .vben-menu__item:hover,
+html[data-ui='bento'] .vben-menu .vben-sub-menu-content:hover {
+  background-color: hsl(var(--background));
+}
+
+html[data-ui='bento'] .vben-menu .vben-menu__item.is-active,
+html[data-ui='bento'] .vben-menu .vben-menu__item.is-active:hover {
+  background-color: hsl(var(--foreground));
+  color: hsl(var(--background));
+  font-weight: 600;
+  box-shadow: var(--bento-shadow);
+}
+
+html[data-ui='bento'] .header-action-icon {
+  border-radius: 12px;
+  background-color: hsl(var(--background));
+}
+
+/* ---------- 内容区：雾底上放白色“格子” ---------- */
+html[data-ui='bento'] main {
+  background-color: hsl(var(--background-deep));
+}
+
+html[data-ui='bento'] .el-card {
+  border: 0;
+  border-radius: 20px;
+  background-color: hsl(var(--card));
+  box-shadow: var(--bento-shadow);
+}
+
+html[data-ui='bento'] .el-card__header {
+  border-bottom: 0;
+  font-weight: 700;
+  font-size: 15px;
+  padding-bottom: 4px;
+}
+
+/* ---------- 按钮 ---------- */
+html[data-ui='bento'] .el-button {
+  border-radius: 12px;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
+}
+
+html[data-ui='bento'] .el-button:active:not(.is-disabled) {
+  transform: scale(0.98);
+}
+
+html[data-ui='bento'] .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  box-shadow: 0 8px 18px -10px hsl(var(--primary) / 80%);
+}
+
+html[data-ui='bento'] .el-button--default:not(.is-link):not(.is-text) {
+  background-color: hsl(var(--muted));
+  border-color: transparent;
+  color: hsl(var(--foreground));
+}
+
+html[data-ui='bento'] .el-button--default:not(.is-link):not(.is-text):hover {
+  background-color: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
+}
+
+html[data-ui='bento'] .el-button--danger:not(.is-link):not(.is-text):not(.is-plain) {
+  background-color: hsl(var(--destructive));
+  border-color: hsl(var(--destructive));
+}
+
+/* ---------- 表单：填充式输入框，无描边 ---------- */
+html[data-ui='bento'] .el-input__wrapper,
+html[data-ui='bento'] .el-select__wrapper,
+html[data-ui='bento'] .el-textarea__inner,
+html[data-ui='bento'] .el-date-editor.el-input__wrapper,
+html[data-ui='bento'] .el-input-number .el-input__wrapper {
+  border-radius: 12px;
+  background-color: hsl(var(--muted));
+  box-shadow: none;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+html[data-ui='bento'] .el-input__wrapper:hover,
+html[data-ui='bento'] .el-select__wrapper:hover {
+  background-color: hsl(var(--accent));
+}
+
+html[data-ui='bento'] .el-input__wrapper.is-focus,
+html[data-ui='bento'] .el-select__wrapper.is-focused,
+html[data-ui='bento'] .el-textarea__inner:focus {
+  background-color: hsl(var(--card));
+  box-shadow: 0 0 0 2px hsl(var(--primary));
+}
+
+html[data-ui='bento'] .el-checkbox__inner {
+  border-radius: 7px;
+}
+
+html[data-ui='bento'] .el-switch.is-checked .el-switch__core {
+  background-color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+}
+
+/* ---------- 表格：行与行之间用留白，不画线 ---------- */
+html[data-ui='bento'] .el-table {
+  --el-table-border-color: transparent;
+  --el-table-header-bg-color: transparent;
+  --el-table-row-hover-bg-color: hsl(var(--accent));
+  --el-table-header-text-color: hsl(var(--muted-foreground));
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+html[data-ui='bento'] .el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+html[data-ui='bento'] .el-table td.el-table__cell {
+  border-bottom: 1px solid hsl(var(--border) / 55%);
+}
+
+html[data-ui='bento'] .el-table--border::after,
+html[data-ui='bento'] .el-table--border .el-table__inner-wrapper::after,
+html[data-ui='bento'] .el-table__border-left-patch {
+  background-color: transparent;
+}
+
+/* ---------- 标签：色块 + 深字；“需要注意”用珊瑚 ---------- */
+html[data-ui='bento'] .el-tag {
+  border-radius: 10px;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+html[data-ui='bento'] .el-tag--success { background-color: hsl(var(--success) / 15%); color: hsl(160 70% 24%); }
+html[data-ui='bento'] .el-tag--warning { background-color: hsl(var(--warning) / 28%); color: hsl(36 80% 26%); }
+html[data-ui='bento'] .el-tag--danger { background-color: hsl(var(--destructive) / 16%); color: hsl(12 80% 36%); }
+html[data-ui='bento'] .el-tag--primary,
+html[data-ui='bento'] .el-tag--info { background-color: hsl(var(--primary) / 12%); color: hsl(var(--primary)); }
+
+html.dark[data-ui='bento'] .el-tag--success { color: hsl(160 60% 72%); }
+html.dark[data-ui='bento'] .el-tag--warning { color: hsl(42 90% 74%); }
+html.dark[data-ui='bento'] .el-tag--danger { color: hsl(12 100% 80%); }
+
+/* ---------- 弹层 ---------- */
+html[data-ui='bento'] .el-dialog,
+html[data-ui='bento'] .el-message-box {
+  border-radius: 24px;
+  box-shadow: var(--bento-shadow-lg);
+}
+
+html[data-ui='bento'] .el-drawer {
+  box-shadow: var(--bento-shadow-lg);
+}
+
+html[data-ui='bento'] .el-popper.is-light,
+html[data-ui='bento'] .el-dropdown__popper.el-popper,
+html[data-ui='bento'] .el-select__popper.el-popper {
+  border: 0;
+  border-radius: 16px;
+  box-shadow: var(--bento-shadow-lg);
+}
+
+html[data-ui='bento'] .el-dropdown-menu__item,
+html[data-ui='bento'] .el-select-dropdown__item {
+  border-radius: 10px;
+  margin: 2px 6px;
+}
+
+html[data-ui='bento'] .el-select-dropdown__item.is-selected {
+  background-color: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
+  font-weight: 700;
+}
+
+html[data-ui='bento'] .el-message {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--bento-shadow-lg);
+}
+
+/* ---------- 分页 / 标签页 ---------- */
+html[data-ui='bento'] .el-pagination.is-background .el-pager li {
+  border-radius: 10px;
+  background-color: hsl(var(--muted));
+}
+
+html[data-ui='bento'] .el-pagination.is-background .el-pager li.is-active {
+  background-color: hsl(var(--foreground));
+  color: hsl(var(--background));
+}
+
+html[data-ui='bento'] .el-tabs__active-bar {
+  height: 4px;
+  border-radius: 4px;
+  background-color: hsl(var(--primary));
+}
+
+/* ---------- 滚动条 ---------- */
+html[data-ui='bento'] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-ui='bento'] ::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 30%);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+html[data-ui='bento'] ::-webkit-scrollbar-thumb:hover { background: hsl(var(--primary) / 60%); background-clip: content-box; }
+html[data-ui='bento'] ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 无障碍 ---------- */
+html[data-ui='bento'] :focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui='bento'] * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

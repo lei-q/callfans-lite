@@ -1,19 +1,20 @@
 import { updatePreferences } from '@vben/preferences';
 
-/** 界面风格：soft=柔和现代（默认），classic=经典（原来的样子）。只换视觉，不影响任何操作。 */
-export type UiTheme = 'classic' | 'soft';
+/** 界面风格：bento=便当青（默认），classic=经典（原来的样子）。只换视觉，不影响任何操作。 */
+export type UiTheme = 'bento' | 'classic';
 const KEY = 'callfans.ui.theme';
 
 const PRESETS: Record<UiTheme, { colorPrimary: string; radius: string }> = {
   classic: { colorPrimary: 'hsl(212 100% 45%)', radius: '0.5' },
-  soft: { colorPrimary: 'hsl(252 83% 58%)', radius: '0.75' },
+  bento: { colorPrimary: 'hsl(186 82% 28%)', radius: '1' },
 };
 
 export function getUiTheme(): UiTheme {
   try {
-    return localStorage.getItem(KEY) === 'classic' ? 'classic' : 'soft';
+    // 旧值 soft（已移除的柔和风格）按默认处理
+    return localStorage.getItem(KEY) === 'classic' ? 'classic' : 'bento';
   } catch {
-    return 'soft';
+    return 'bento';
   }
 }
 
@@ -30,4 +31,10 @@ export function setUiTheme(theme: UiTheme) {
     /* 隐私模式等：本次生效即可 */
   }
   applyUiTheme(theme);
+}
+
+export const UI_THEME_LABEL: Record<UiTheme, string> = { bento: '便当青', classic: '经典' };
+/** 顶栏按钮：便当青 ⇄ 经典 */
+export function nextUiTheme(t: UiTheme): UiTheme {
+  return t === 'bento' ? 'classic' : 'bento';
 }
