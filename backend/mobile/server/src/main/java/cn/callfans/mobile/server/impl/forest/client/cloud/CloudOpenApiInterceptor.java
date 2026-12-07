@@ -115,7 +115,7 @@ public class CloudOpenApiInterceptor implements Interceptor<Object> {
     @Override
     public boolean beforeExecute(ForestRequest request) {
         if (StrUtil.isBlank(accessKey) || StrUtil.isBlank(secretKey)) {
-            throw new BusinessException("云平台 AK/SK 未配置，无法调用云机接口");
+            throw new BusinessException("云平台 AK/SK 未配置，无法调用云机接口。请到「运营后台 → 系统管理 → 高性能设置 → 云机平台」填写并保存后重启");
         }
         String path = request.getPath();
         addAttribute(request, ATTR_PATH, path);
