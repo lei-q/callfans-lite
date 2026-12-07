@@ -534,3 +534,31 @@ html[data-ui='shell'][data-shell='darwin'] .el-drawer[style*='100%'] .el-drawer_
 html[data-ui='shell'][data-shell='darwin'] .el-dialog.is-fullscreen .el-dialog__header {
   padding-left: 88px;
 }
+
+
+/* ---------- 二级菜单展开/收起按钮：原来是底部一个看不见的小箭头，挪到顶部并做醒目 ---------- */
+html[data-ui='shell'] .bg-sidebar:not(.bg-sidebar-deep) .vben-sidebar-collapse-btn {
+  top: 8px !important;
+  bottom: auto !important;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  color: hsl(var(--primary));
+  background-color: hsl(var(--primary) / 12%);
+  opacity: 1;
+  z-index: 6;
+  transition: background-color 0.14s ease;
+}
+
+html[data-ui='shell'] .bg-sidebar:not(.bg-sidebar-deep) .vben-sidebar-collapse-btn:hover {
+  background-color: hsl(var(--primary) / 22%);
+}
+
+/* 给顶部按钮让位 */
+html[data-ui='shell'] .bg-sidebar:not(.bg-sidebar-deep) > .vben-scrollbar {
+  padding-top: 46px !important;
+}
+
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar:not(.bg-sidebar-deep) .vben-sidebar-collapse-btn {
+  top: 8px !important;
+}

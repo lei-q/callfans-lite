@@ -1,4 +1,5 @@
-import { updatePreferences } from '@vben/preferences';
+import { preferences, updatePreferences } from '@vben/preferences';
+import { watch } from 'vue';
 
 /**
  * 界面风格：shell=应用壳（默认：浅色外壳 + 图标栏/导航面板 + 顶栏状态指示），classic=经典（原来的网页后台样式）。
@@ -6,6 +7,8 @@ import { updatePreferences } from '@vben/preferences';
  */
 export type UiTheme = 'classic' | 'shell';
 const KEY = 'callfans.ui.theme';
+/** 二级菜单是否固定展开（用户自己点过按钮 / 按过 ⌘B 之后记住，启动时不再被默认值覆盖） */
+const NAV_KEY = 'callfans.ui.navExpanded';
 
 const PRESETS: Record<UiTheme, Record<string, any>> = {
   classic: {
@@ -45,11 +48,56 @@ function desktopPlatform(): string {
   return (window as any).callfansDesktop?.platform ?? '';
 }
 
+/** 读用户上次选的二级菜单状态：'1' 展开，'0' 收起，没选过返回 null */
+function savedNavExpanded(): boolean | null {
+  try {
+    const v = localStorage.getItem(NAV_KEY);
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+let navWatcherInstalled = false;
+
+/** 记住用户对二级菜单展开/收起的选择，并提供 ⌘B / Ctrl+B 快捷键 */
+function installNavControls() {
+  if (navWatcherInstalled) return;
+  navWatcherInstalled = true;
+  watch(
+    () => preferences.sidebar.extraCollapse,
+    (collapsed) => {
+      if (document.documentElement.dataset.ui !== 'shell') return;
+      try {
+        localStorage.setItem(NAV_KEY, collapsed ? '0' : '1');
+      } catch {
+        /* 隐私模式：本次有效即可 */
+      }
+    },
+  );
+  window.addEventListener('keydown', (e) => {
+    if (document.documentElement.dataset.ui !== 'shell') return;
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
+    // 输入框里按 ⌘B（加粗等）不抢
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName))) return;
+    e.preventDefault();
+    updatePreferences({ sidebar: { extraCollapse: !preferences.sidebar.extraCollapse } });
+  });
+}
+
 export function applyUiTheme(theme: UiTheme) {
   const el = document.documentElement;
   el.dataset.ui = theme;
   el.dataset.shell = desktopPlatform();
-  updatePreferences(PRESETS[theme]);
+  const preset = JSON.parse(JSON.stringify(PRESETS[theme]));
+  if (theme === 'shell') {
+    const saved = savedNavExpanded();
+    // 用户选过就按用户的；没选过默认收成图标列（悬停展开）
+    preset.sidebar.extraCollapse = saved === null ? true : !saved;
+  }
+  updatePreferences(preset);
+  installNavControls();
 }
 
 export function setUiTheme(theme: UiTheme) {
