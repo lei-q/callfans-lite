@@ -221,10 +221,16 @@ const winW = ref(typeof window === 'undefined' ? 1440 : window.innerWidth);
 const onResize = () => { winH.value = window.innerHeight; winW.value = window.innerWidth; };
 /** 大窗宽度 = 屏幕宽（按可用高度和宽高比算）+ 侧栏 + 内边距；这样面板刚好包住内容，不会在两侧留大片空白 */
 const NAV_H_LARGE = 44; // 大窗里底部导航条高度（px）
+// 大窗比例只取「打开后第一次拿到的画面比例」：打开系统设置等界面时设备会横屏/比例突变，
+// 窗口不能跟着变（会被撑大），横屏画面在窗口里等比缩放（object-fit: contain）显示
+const lockedRatio = ref(0);
+watch([nativeW, nativeH, large], () => {
+  if (!large.value) { lockedRatio.value = 0; return; }
+  if (!lockedRatio.value && nativeW.value && nativeH.value) lockedRatio.value = nativeW.value / nativeH.value;
+}, { immediate: true });
 const hostWidth = computed(() => {
-  // 打开系统设置等界面时设备画面可能横屏/比例突变：宽高比限制在合理范围，宽度再不超过浏览器窗口，
-  // 否则大窗会比窗口还宽、页面被撑大并卡住
-  const raw = nativeW.value && nativeH.value ? nativeW.value / nativeH.value : 9 / 19.5;
+  // 宽高比限制在合理范围，宽度再不超过浏览器窗口
+  const raw = lockedRatio.value || 9 / 19.5;
   const ratio = Math.min(2.4, Math.max(0.3, raw));
   const screenH = winH.value - 64 - 20 - 26 - 36 - NAV_H_LARGE;
   const maxW = Math.max(200, winW.value - 132 - 14 - 28 - 32);
@@ -400,8 +406,12 @@ function toNative(e: PointerEvent) {
   const img = imgRef.value;
   if (!img || !nativeW.value) return null;
   const rect = img.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) / rect.width) * nativeW.value;
-  const y = ((e.clientY - rect.top) / rect.height) * nativeH.value;
+  // object-fit: contain：画面在元素里居中、等比缩放，点击坐标要扣掉两侧/上下的黑边
+  const ar = nativeW.value / (nativeH.value || 1);
+  let dw = rect.width, dh = rect.height, ox = 0, oy = 0;
+  if (dw / dh > ar) { dw = dh * ar; ox = (rect.width - dw) / 2; } else { dh = dw / ar; oy = (rect.height - dh) / 2; }
+  const x = ((e.clientX - rect.left - ox) / dw) * nativeW.value;
+  const y = ((e.clientY - rect.top - oy) / dh) * nativeH.value;
   return {
     x: Math.max(0, Math.min(nativeW.value - 1, Math.round(x))),
     y: Math.max(0, Math.min(nativeH.value - 1, Math.round(y))),
@@ -877,7 +887,7 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: fill;
+  object-fit: contain;
   pointer-events: none;
 }
 .lite-screen__view.is-large {
