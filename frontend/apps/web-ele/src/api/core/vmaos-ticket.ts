@@ -9,6 +9,9 @@
  *   - enableLogger: false
  */
 
+/** 允许的本机时钟误差（毫秒），与平台签名时间窗一致 */
+export const CLOCK_SKEW_TOLERANCE_MS = 120_000;
+
 export interface RawVmaosTicket {
   signalServerUrl: string;
   roomId: string;
@@ -41,6 +44,16 @@ export function extractTicketFromSocialResponse(
   const resp = responseData as Record<string, any>;
   if (resp.code !== 200) {
     throw new Error(`connection-ticket 业务失败 (code=${resp.code}, msg=${resp.msg ?? resp.message})`);
+  }
+  // 云机没开机/未运行时后端返回空凭证（data.main 为 null、followerGroups 为空），
+  // 这里要明说原因，别落到下面去报「缺少 signalServerUrl」这种看不懂的字段错误
+  if (
+    resp.data &&
+    typeof resp.data === 'object' &&
+    'main' in resp.data &&
+    !(resp.data as Record<string, unknown>).main
+  ) {
+    throw new Error('云机未开机或未运行，无法投屏');
   }
   const ticket: RawVmaosTicket | undefined =
     resp?.data?.main?.ticket ?? resp?.data?.ticket ?? resp?.data;
@@ -91,7 +104,9 @@ export function toConnectConfig(
   if (!Number.isFinite(expiry)) {
     throw new Error('expiresAt 格式无效，无法解析为时间');
   }
-  if (expiry <= now) {
+  // 本机时钟和服务器可能差几十秒：平台自己的签名校验也只容忍 2 分钟时钟误差，这里同样放宽，
+  // 否则 25 秒有效期的新票在时钟偏快的机器上会被当成已过期而永远连不上；真过期的票由平台拒绝
+  if (expiry <= now - CLOCK_SKEW_TOLERANCE_MS) {
     if (skipExpiry) {
       console.warn(
         '[toConnectConfig] 票据已过期（expiresAt=',

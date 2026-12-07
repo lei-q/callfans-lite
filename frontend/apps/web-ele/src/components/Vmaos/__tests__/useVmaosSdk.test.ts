@@ -204,6 +204,34 @@ describe('useVmaosSdk', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it('自动重连指数退避：10s → 20s，不会每 10 秒无限刷票据接口', async () => {
+    vi.useFakeTimers();
+    try {
+      reset();
+      const { api } = setup();
+      await api.connect();
+      expect(instances).toHaveLength(1);
+
+      instances[0].emit('error', { message: 'ice failed' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(instances).toHaveLength(2); // 第一次重连：10s
+
+      instances[1].emit('error', { message: 'ice failed' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(instances).toHaveLength(2); // 第二次要等 20s，10s 时还没到
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(instances).toHaveLength(3);
+
+      // 连上画面后计数清零，再断开又从 10s 开始
+      instances[2].emit('loadedSuccess');
+      instances[2].emit('error', { message: 'again' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(instances).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sTOP_CONNECT 进入 reconnecting 态并启动自动重连', async () => {
     reset();
 

@@ -36,6 +36,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const imgRef = ref<HTMLImageElement | null>(null);
+const rootRef = ref<HTMLElement | null>(null);
 /** 连接中统一使用「正在连接设备」，与 ADB / Vmaos 的 loading 文案保持一致 */
 const status = ref(t('scrcpy.connectingDevice'));
 /** 是否处于连接中：连接中展示转圈，与 ADB / Vmaos 的 loading 蒙版保持一致 */
@@ -48,6 +49,13 @@ let active = false;
 let snapshotHeld = false;
 /** 上一次上报的画面宽高比，避免每帧重复上报 */
 let lastRatio = 0;
+/** 卡片是否在可视区域内（IntersectionObserver）；不可见或标签页隐藏时不拉图，只刷新看得见的画面 */
+let inView = true;
+let observer: IntersectionObserver | undefined;
+/** 每帧下载+解码完成后的等待时长：官方要求每台独立等待 1 秒再加载下一张 */
+const FRAME_INTERVAL_MS = 1000;
+/** 连续 403 的次数：令牌失效时先请求续期并重试，反复失败才放弃（等外部给新地址） */
+const MAX_AUTH_RETRIES = 6;
 
 /**
  * 停止拉流。
@@ -126,9 +134,19 @@ function decode(image: HTMLImageElement, signal: AbortSignal) {
 }
 
 async function run(url: string, signal: AbortSignal) {
+  let authRetries = 0;
   while (!signal.aborted) {
-    // 群控从控按 2 帧/秒轮询：下载+解码完成后至少等待 500ms，避免固定周期刷图
-    let delay = 500;
+    // 看不见的卡片（滚出可视区 / 页面在后台）不拉图，等它重新可见
+    if (!inView || document.hidden) {
+      try {
+        await wait(300, signal);
+      } catch {
+        return;
+      }
+      continue;
+    }
+    // 下载+解码完成后等待 1 秒再拉下一张（官方群控要求），避免对预览服务施压
+    let delay = FRAME_INTERVAL_MS;
     let nextObjectUrl: string | undefined;
     try {
       const frame = await download(url, signal);
@@ -144,12 +162,20 @@ async function run(url: string, signal: AbortSignal) {
         emit('renew');
       }
       if (frame.status === 403) {
+        // 令牌失效/过期/容器换代：请求续期，稍后重试。续期可能被节流丢掉或返回同一地址，
+        // 所以这里不能直接结束轮询，否则卡片会永久停在「授权失效」
         status.value = t('scrcpy.previewAuthExpired');
         connecting.value = false;
         emit('renew');
-        return;
+        authRetries += 1;
+        if (authRetries > MAX_AUTH_RETRIES) return;
+        delay = 3000;
+      } else {
+        authRetries = 0;
       }
-      if (frame.status === 404) {
+      if (frame.status === 403) {
+        // 已在上面处理
+      } else if (frame.status === 404) {
         // 云机尚未产出首帧，仍属于连接中，统一展示「正在连接设备」
         status.value = t('scrcpy.connectingDevice');
         connecting.value = true;
@@ -250,11 +276,19 @@ watch(
 
 onMounted(() => {
   active = true;
+  if (typeof IntersectionObserver !== 'undefined' && rootRef.value) {
+    observer = new IntersectionObserver((entries) => {
+      inView = entries.some((entry) => entry.isIntersecting);
+    });
+    observer.observe(rootRef.value);
+  }
   restart();
 });
 
 onBeforeUnmount(() => {
   active = false;
+  observer?.disconnect();
+  observer = undefined;
   stop();
 });
 
@@ -277,7 +311,7 @@ defineExpose({ captureScreenshot });
 </script>
 
 <template>
-  <div class="follower-preview" :class="{ 'is-fill': fill }">
+  <div ref="rootRef" class="follower-preview" :class="{ 'is-fill': fill }">
     <img
       ref="imgRef"
       :alt="alt ?? t('scrcpy.cloudScreen')"

@@ -125,8 +125,12 @@ export function useVmaosSdk(options: UseVmaosSdkOptions) {
 
   /** 云机异常断开后的自动重连定时器；与 ADB WebSocket 的 10s 重连策略对齐 */
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  /** 自动重连延迟（ms），与 WebAdb scheduleWsReconnect 保持一致 */
+  /** 自动重连基础延迟（ms），与 WebAdb scheduleWsReconnect 保持一致 */
   const RECONNECT_DELAY_MS = 10_000;
+  /** 重连延迟上限：云机真关机时不能每 10 秒无限刷票据接口（平台有 429 限流，票据还是一次性的） */
+  const RECONNECT_MAX_DELAY_MS = 120_000;
+  /** 连续失败次数，退避用；连上画面（LOADED_SUCCESS）后清零 */
+  let reconnectAttempt = 0;
   /** 正在执行自动重连的序号，防止 SDK 的 ERROR + STOP_CONNECT 连续触发时重复调度 */
   let reconnectSeq = 0;
 
@@ -156,6 +160,10 @@ export function useVmaosSdk(options: UseVmaosSdkOptions) {
     // 当前已处于手动销毁中（connectionSeq 已被 destroy() 递增），不再重连
     const currentSeq = connectionSeq;
 
+    // 指数退避：10s → 20s → 40s → 80s → 120s（封顶）
+    const delay = Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_DELAY_MS * 2 ** Math.min(reconnectAttempt, 4));
+    reconnectAttempt += 1;
+
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = undefined;
       // 重连定时器执行前若又有新的 destroy / connect，seq 会被推翻
@@ -163,9 +171,9 @@ export function useVmaosSdk(options: UseVmaosSdkOptions) {
       // 组件已被标记为销毁（connectionSeq 不匹配当前值）
       if (currentSeq !== connectionSeq) return;
 
-      console.warn('[Vmaos] 10s 重连定时器触发，尝试重新连接...');
+      console.warn(`[Vmaos] ${Math.round(delay / 1000)}s 重连定时器触发，尝试重新连接...`);
       await connect();
-    }, RECONNECT_DELAY_MS);
+    }, delay);
   }
 
   function setState(state: VmaosConnectionState) {
@@ -676,6 +684,7 @@ export function useVmaosSdk(options: UseVmaosSdkOptions) {
       sdk.on(WebRtcSdk.EVENTS.LOADED_SUCCESS, () => {
         if (seq !== connectionSeq) return;
         // 视频首帧已渲染，此时才真正可以关 loading 蒙层
+        reconnectAttempt = 0;
         setState('ready');
         const video = getVideo();
         if (video?.videoWidth && video.videoHeight) {
@@ -707,6 +716,7 @@ export function useVmaosSdk(options: UseVmaosSdkOptions) {
     connectionSeq += 1;
     // 用户主动销毁：取消待执行的自动重连，避免刚手动关了又被自动拉起
     clearReconnectTimer();
+    reconnectAttempt = 0;
     disposeSdk(true);
     clearSnapshot();
   }

@@ -119,17 +119,18 @@ class CloudPhoneScreenServiceTest {
     }
 
     @Test
-    @DisplayName("单控投屏：云机没开机时不抛异常，直接返回空凭证")
+    @DisplayName("单控投屏：本地快照说离线也要问平台（Lite 里状态快照会过期），平台说未运行才返回空凭证")
     void issueSingleTicketDeviceOffline() {
         mockDevices(offlineDevice(1L, "P-1", 9L));
+        when(cloudClient.issueConnectionTicket(any())).thenThrow(new BusinessException(
+                "云平台接口调用失败，HTTP 状态码 409：{\"code\":409604001,\"message\":\"云机不在线或未运行\",\"data\":null,\"traceId\":\"t1\"}"));
 
         CloudScreenTicketVO vo = service.issueTicket(List.of("1"), null);
 
         assertNull(vo.getMain());
         assertNotNull(vo.getFollowerGroups());
         assertTrue(vo.getFollowerGroups().isEmpty());
-        // 没开机就没必要再找平台要凭证
-        verify(cloudClient, never()).issueConnectionTicket(any());
+        verify(cloudClient).issueConnectionTicket(any());
     }
 
     @Test
@@ -160,16 +161,17 @@ class CloudPhoneScreenServiceTest {
     }
 
     @Test
-    @DisplayName("群控投屏：从控没开机时整批返回空凭证")
+    @DisplayName("群控投屏：快照里从控离线也要问平台，平台说未运行时整批返回空凭证")
     void issueGroupTicketFollowerOffline() {
         mockDevices(cloudDevice(1L, "P-1", 9L), offlineDevice(2L, "P-2", 9L), cloudDevice(3L, "P-3", 9L));
+        when(cloudClient.issueGroupConnectionTicket(any())).thenThrow(new BusinessException(
+                "云平台接口调用失败，HTTP 状态码 409：{\"code\":409604001,\"message\":\"云机不在线或未运行\",\"data\":null,\"traceId\":\"t1\"}"));
 
         CloudScreenTicketVO vo = service.issueTicket(List.of("1", "2", "3"), null);
 
         assertNull(vo.getMain());
         assertTrue(vo.getFollowerGroups().isEmpty());
-        // 没开机就没必要再找平台要凭证
-        verify(cloudClient, never()).issueGroupConnectionTicket(any());
+        verify(cloudClient).issueGroupConnectionTicket(any());
     }
 
     @Test

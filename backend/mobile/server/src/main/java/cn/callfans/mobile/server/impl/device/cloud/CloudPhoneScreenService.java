@@ -143,13 +143,9 @@ public class CloudPhoneScreenService {
         for (int i = 0; i < allIds.size(); i++) {
             requireCloudDevice(deviceMap, allIds.get(i), i == 0 ? "主控" : "从控");
         }
-        // 云机没开机：直接返回空凭证，不抛异常，也不去找平台要凭证
-        for (String deviceId : allIds) {
-            if (!isPoweredOn(deviceMap.get(deviceId))) {
-                log.info("云机投屏凭证签发：云机没开机，返回空凭证，设备编号：【{}】", deviceId);
-                return emptyTicket();
-            }
-        }
+        // 不再用本地 device_status 快照预先拦截：Lite 里云机状态没有定时同步，快照会过期，
+        // 云机明明在跑也会被当成没开机而拿到空凭证。是否在线由平台判断（409「不在线或未运行」），
+        // 下面 requestSingleTicket / requestGroupTicket 会把它翻成空凭证，不抛异常
         String mainDeviceId = allIds.get(0);
         List<String> followerIds = allIds.subList(1, allIds.size());
         CloudScreenTicketVO ticket = followerIds.isEmpty()
@@ -173,25 +169,6 @@ public class CloudPhoneScreenService {
                 .main(null)
                 .followerGroups(new ArrayList<>())
                 .build();
-    }
-
-    /**
-     * 判断云机是否开机。
-     * <p>
-     * {@code mobile_device.device_status} 是刷新节点时落的运行状态快照，
-     * {@code ONLINE} / {@code POWER_ON} 表示在跑，{@code OFFLINE} / {@code SHUTDOWN} 表示没开机；
-     * 快照为空（还没刷新过）时不做判断，交给平台返回。
-     *
-     * @param device 云机设备信息
-     * @return 是开机状态返回 true
-     */
-    private boolean isPoweredOn(CloudDeviceInfoDTO device) {
-        String status = device.getDeviceStatus();
-        if (StrUtil.isBlank(status)) {
-            return true;
-        }
-        return !DeviceStateEnum.OFFLINE.name().equalsIgnoreCase(status)
-                && !"SHUTDOWN".equalsIgnoreCase(status);
     }
 
     /**

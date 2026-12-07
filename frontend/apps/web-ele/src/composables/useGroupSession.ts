@@ -47,7 +47,9 @@ export interface WaitUntilReadyOptions {
 const TICKET_DURATION_MS = 300_000;
 const PREVIEW_DURATION_MS = 1_200_000;
 const PREVIEW_RENEW_INTERVAL_MS = 19 * 60_000;
-const PREVIEW_RENEW_THROTTLE_MS = 5000;
+const PREVIEW_RENEW_THROTTLE_MS = 1500;
+/** 续期失败后的重试间隔：失败不重排定时器的话，20 分钟令牌到期后所有从控画面会静默变空 */
+const PREVIEW_RETRY_MS = 15_000;
 const WAIT_READY_TIMEOUT_MS = 10_000;
 const WAIT_READY_POLL_MS = 120;
 
@@ -264,7 +266,11 @@ export function useGroupSession() {
       }, PREVIEW_RENEW_INTERVAL_MS);
     } catch (error_) {
       if (mine !== previewGeneration) return;
-      console.warn('[GroupSession] 截图凭证获取失败：', error_);
+      console.warn('[GroupSession] 截图凭证获取失败，稍后重试：', error_);
+      stopPreviewTimer();
+      previewTimer = setTimeout(() => {
+        void grantPreviews(true);
+      }, PREVIEW_RETRY_MS);
     }
   }
 

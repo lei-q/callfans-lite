@@ -122,10 +122,27 @@ describe('resolveVmaosConnectConfig', () => {
     );
   });
 
-  it('票据过期时抛出错误', async () => {
+  it('票据早已过期（超出时钟误差容忍）时抛出错误', async () => {
     postTicketMock.mockResolvedValue(
-      buildResponse({ expiresAt: new Date(Date.now() - 1000).toISOString() }),
+      buildResponse({ expiresAt: new Date(Date.now() - 10 * 60_000).toISOString() }),
     );
     await expect(resolveVmaosConnectConfig('1')).rejects.toThrow(/已过期/);
+  });
+
+  it('本机时钟偏快几十秒时，刚签发的票据不会被当成已过期', async () => {
+    // 服务器签发的 25 秒票据，本机时钟快 40 秒：本地看 expiresAt 已过去 15 秒，但仍应放行，由平台判定
+    postTicketMock.mockResolvedValue(
+      buildResponse({ expiresAt: new Date(Date.now() - 15_000).toISOString() }),
+    );
+    await expect(resolveVmaosConnectConfig('1')).resolves.toMatchObject({ token: 'token-1' });
+  });
+
+  it('云机未开机时后端返回空凭证，提示云机未运行而不是字段缺失', async () => {
+    postTicketMock.mockResolvedValue({
+      code: 200,
+      data: { followerGroups: [], main: null },
+      msg: 'ok',
+    });
+    await expect(resolveVmaosConnectConfig('1')).rejects.toThrow(/云机未开机或未运行/);
   });
 });
