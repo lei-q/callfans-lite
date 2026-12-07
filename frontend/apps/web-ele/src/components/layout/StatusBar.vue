@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-/** 底部状态栏（应用壳风格）：后端连通、网络、当前用户。占用布局里为页脚预留的位置，经典风格下不显示。 */
+/** 顶栏里的状态指示（应用壳风格）：后端连通、网络、当前用户。不占页面高度，经典风格下不显示。 */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { useUserStore } from '@vben/stores';

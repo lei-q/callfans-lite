@@ -1,7 +1,7 @@
 import { updatePreferences } from '@vben/preferences';
 
 /**
- * 界面风格：shell=应用壳（默认：深色外壳 + 图标栏/导航面板 + 底部状态栏），classic=经典（原来的网页后台样式）。
+ * 界面风格：shell=应用壳（默认：浅色外壳 + 图标栏/导航面板 + 顶栏状态指示），classic=经典（原来的网页后台样式）。
  * 只换视觉与布局骨架，不影响任何操作。
  */
 export type UiTheme = 'classic' | 'shell';
@@ -20,12 +20,12 @@ const PRESETS: Record<UiTheme, Record<string, any>> = {
   shell: {
     app: { layout: 'sidebar-mixed-nav' },
     copyright: { enable: false },
-    footer: { enable: true, fixed: true, height: 28 },
+    footer: { enable: false, fixed: false },
     header: { height: 44 },
     // 二级菜单默认收成图标列（悬停展开），把宽度让给页面内容
     sidebar: { extraCollapse: true, extraCollapsedWidth: 56, mixedWidth: 72 },
     tabbar: { height: 36 },
-    theme: { colorPrimary: 'hsl(231 99% 62%)', radius: '0.75', semiDarkHeader: true, semiDarkSidebar: true },
+    theme: { colorPrimary: 'hsl(231 99% 62%)', radius: '0.75', semiDarkHeader: false, semiDarkSidebar: false },
   },
 };
 

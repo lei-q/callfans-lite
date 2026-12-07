@@ -40,25 +40,22 @@ html[data-ui='shell'] {
   --el-fill-color-light: hsl(218 27% 95%);
   --el-bg-color-page: hsl(219 33% 96%);
 
-  --shell-chrome: 221 40% 10%;     /* #0F1521 */
-  --shell-chrome-2: 221 33% 15%;   /* #171F2F */
-  --shell-chrome-3: 221 32% 21%;   /* #222C40 */
-  --shell-ink: 224 38% 94%;
-  --shell-dim: 220 15% 62%;
+  --shell-chrome: 221 30% 93%;     /* #EAEDF4 浅色外壳 */
+  --shell-chrome-2: 221 28% 87%;   /* 悬停 */
+  --shell-chrome-3: 0 0% 100%;     /* 选中：白色胶囊 */
+  --shell-ink: 221 39% 14%;
+  --shell-dim: 220 12% 42%;
   --shell-shadow: 0 1px 2px hsl(221 40% 12% / 6%), 0 10px 26px -14px hsl(221 40% 12% / 28%);
 }
 
-/* 外壳区域（semiDark 会给侧栏/顶栏加 .dark，这里统一它们的深色令牌） */
-html[data-ui='shell'] .dark {
-  --sidebar-deep: 221 40% 10%;
-  --sidebar: 221 40% 10%;
-  --header: 221 40% 10%;
-  --foreground: 224 38% 94%;
-  --muted-foreground: 220 15% 62%;
-  --accent: 221 32% 21%;
-  --accent-foreground: 0 0% 100%;
-  --border: 221 30% 18%;
-  --menu: 221 40% 10%;
+/* 真正的深色模式：外壳也跟着变深 */
+html.dark[data-ui='shell'] {
+  --shell-chrome: 221 40% 10%;
+  --shell-chrome-2: 221 33% 15%;
+  --shell-chrome-3: 221 32% 21%;
+  --shell-ink: 224 38% 94%;
+  --shell-dim: 220 15% 62%;
+  --background-deep: 221 40% 8%;
 }
 
 html[data-ui='shell'] body {
@@ -126,13 +123,14 @@ html[data-ui='shell'] .vben-menu .vben-sub-menu-content:hover {
 html[data-ui='shell'] .vben-menu .vben-menu__item.is-active,
 html[data-ui='shell'] .vben-menu .vben-menu__item.is-active:hover {
   background-color: hsl(var(--shell-chrome-3));
-  color: #fff;
+  color: hsl(var(--primary));
   font-weight: 600;
+  box-shadow: 0 1px 2px hsl(221 40% 12% / 10%), 0 6px 14px -8px hsl(221 40% 12% / 25%);
 }
 
 html[data-ui='shell'] .vben-menu .vben-menu__item.is-active *,
 html[data-ui='shell'] .vben-menu .vben-menu__item.is-active {
-  color: #fff;
+  color: hsl(var(--primary));
 }
 
 /* 图标栏里选中的一项：左侧指示条 */
@@ -283,44 +281,33 @@ html[data-ui='shell'] .el-tabs__active-bar {
   border-radius: 3px;
 }
 
-/* ---------- 底部状态栏 ---------- */
+/* ---------- 状态指示：放在顶栏里（不占页面高度） ---------- */
 html[data-ui='shell'] .app-status {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1000;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 18px;
-  height: 28px;
-  padding: 0 14px;
-  background: hsl(var(--shell-chrome));
+  gap: 14px;
+  margin-right: 6px;
+  padding: 0 10px;
+  height: 26px;
+  border-radius: 999px;
+  background: hsl(var(--shell-chrome-2));
   color: hsl(var(--shell-dim));
   font-size: 11.5px;
   user-select: none;
+  -webkit-app-region: no-drag;
 }
 
-html[data-ui='shell'] .app-status__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
+html[data-ui='shell'] .app-status,
+html[data-ui='shell'] .app-status * { color: hsl(var(--shell-dim)); }
 
-html[data-ui='shell'] .app-status__sp {
-  flex: 1;
-}
-
+html[data-ui='shell'] .app-status__item { display: inline-flex; align-items: center; gap: 6px; }
+html[data-ui='shell'] .app-status__sp { display: none; }
 html[data-ui='shell'] .app-status__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #22c58b;
-  box-shadow: 0 0 0 3px rgb(34 197 139 / 18%);
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #22c58b; box-shadow: 0 0 0 3px rgb(34 197 139 / 20%);
 }
-
-html[data-ui='shell'] .app-status__dot.is-warn { background: #f5a524; box-shadow: 0 0 0 3px rgb(245 165 36 / 20%); }
-html[data-ui='shell'] .app-status__dot.is-bad { background: #f2545b; box-shadow: 0 0 0 3px rgb(242 84 91 / 20%); }
+html[data-ui='shell'] .app-status__dot.is-warn { background: #f5a524; box-shadow: 0 0 0 3px rgb(245 165 36 / 22%); }
+html[data-ui='shell'] .app-status__dot.is-bad { background: #f2545b; box-shadow: 0 0 0 3px rgb(242 84 91 / 22%); }
 
 /* ---------- 滚动条 / 无障碍 ---------- */
 html[data-ui='shell'] ::-webkit-scrollbar { width: 10px; height: 10px; }

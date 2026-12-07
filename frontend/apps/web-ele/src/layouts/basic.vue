@@ -49,6 +49,7 @@ watch(
   <BasicLayout @clear-preferences-and-logout="handleLogout">
     <template #logo-text><span class="logo-text-empty"></span></template>
     <template #header-right-45>
+      <StatusBar />
       <CloudPhoneLink />
     </template>
     <!-- 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复 -->
@@ -66,7 +67,6 @@ watch(
       />
     </template>
     <template #extra>
-      <StatusBar />
       <ChangePasswordDialog v-model="pwdOpen" />
       <AuthenticationLoginExpiredModal
         v-model:open="accessStore.loginExpired"
