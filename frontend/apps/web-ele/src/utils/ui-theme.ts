@@ -13,7 +13,7 @@ const PRESETS: Record<UiTheme, Record<string, any>> = {
     copyright: { enable: false },
     footer: { enable: false, fixed: false },
     header: { height: 50 },
-    sidebar: { mixedWidth: 80 },
+    sidebar: { extraCollapse: false, mixedWidth: 80 },
     tabbar: { height: 38 },
     theme: { colorPrimary: 'hsl(212 100% 45%)', radius: '0.5', semiDarkHeader: false, semiDarkSidebar: false },
   },
@@ -22,7 +22,8 @@ const PRESETS: Record<UiTheme, Record<string, any>> = {
     copyright: { enable: false },
     footer: { enable: true, fixed: true, height: 28 },
     header: { height: 44 },
-    sidebar: { mixedWidth: 72 },
+    // 二级菜单默认收成图标列（悬停展开），把宽度让给页面内容
+    sidebar: { extraCollapse: true, extraCollapsedWidth: 56, mixedWidth: 72 },
     tabbar: { height: 36 },
     theme: { colorPrimary: 'hsl(231 99% 62%)', radius: '0.75', semiDarkHeader: true, semiDarkSidebar: true },
   },

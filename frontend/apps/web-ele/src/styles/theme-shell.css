@@ -345,3 +345,184 @@ html[data-ui='shell'] :focus-visible {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* =====================================================================
+ * 页面内容区（不只是外壳）：标签页、面板、投屏矩阵页
+ * ===================================================================== */
+
+/* ---------- 标签页：胶囊式，不再是浏览器标签的梯形 ---------- */
+html[data-ui='shell'] .tabs-chrome__background,
+html[data-ui='shell'] .tabs-chrome__background-before,
+html[data-ui='shell'] .tabs-chrome__background-after,
+html[data-ui='shell'] .tabs-chrome__divider {
+  display: none !important;
+}
+
+html[data-ui='shell'] .tabs-chrome__item {
+  height: 28px !important;
+  margin: 4px 3px;
+  padding: 0 4px;
+  border-radius: 9px;
+  color: hsl(var(--muted-foreground));
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+html[data-ui='shell'] .tabs-chrome__item:hover {
+  background-color: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+
+html[data-ui='shell'] .tabs-chrome__item.is-active {
+  background-color: hsl(var(--primary) / 12%);
+  color: hsl(var(--primary));
+  font-weight: 600;
+}
+
+html[data-ui='shell'] .tabs-chrome__item.is-active *,
+html[data-ui='shell'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
+  color: hsl(var(--primary));
+}
+
+html[data-ui='shell'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
+  background: transparent !important;
+}
+
+/* ---------- 投屏矩阵：左右两块做成独立的卡片 ---------- */
+html[data-ui='shell'] .ProjectionMatrix_wrap {
+  background: transparent;
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .body {
+  gap: 12px;
+  padding: 12px;
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .left-panel {
+  border-right: 0 !important;
+  border-radius: 18px;
+  background: hsl(var(--card));
+  box-shadow: var(--shell-shadow);
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .left-panel__inner {
+  padding: 14px 12px 0 14px !important;
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .right {
+  border: 0 !important;
+  border-radius: 18px !important;
+  background: hsl(var(--card)) !important;
+  box-shadow: var(--shell-shadow);
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .right .spin_box,
+html[data-ui='shell'] .ProjectionMatrix_wrap .right .scrcpy_loading_wrap {
+  background: transparent !important;
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .left-panel__toggle {
+  background: hsl(var(--card));
+  box-shadow: var(--shell-shadow) !important;
+  border-color: transparent;
+}
+
+/* ---------- 设备格：用状态色区分，不再是一排黑框 ---------- */
+html[data-ui='shell'] .chip_device_list {
+  --cell-border: hsl(158 48% 72%);
+}
+
+html[data-ui='shell'] .chip_device_list .content {
+  background: transparent !important;
+}
+
+html[data-ui='shell'] .chip_device_list .chip-label {
+  background: hsl(var(--muted)) !important;
+  border-radius: 12px !important;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+}
+
+html[data-ui='shell'] .chip_device_list .slot-grid {
+  gap: 4px;
+}
+
+/* 在线：薄荷底 + 薄荷描边 */
+html[data-ui='shell'] .chip_device_list .slot-grid > div {
+  border-radius: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background-color: hsl(158 62% 95%);
+  border: 1px solid hsl(158 48% 78%);
+  color: hsl(158 70% 20%);
+}
+
+html[data-ui='shell'] .chip_device_list .slot-grid > div:hover:not(.active):not(.preview):not(.locked):not(.empty) {
+  background-color: hsl(158 62% 90%);
+  transform: translateY(-1px);
+}
+
+/* 离线：灰底灰字，无描边 */
+html[data-ui='shell'] .chip_device_list .slot-grid > div.offLine {
+  background-color: hsl(var(--muted));
+  border-color: transparent;
+  color: hsl(var(--muted-foreground));
+  font-weight: 500;
+}
+
+html[data-ui='shell'] .chip_device_list .slot-grid > div.locked {
+  background-color: hsl(var(--muted));
+  color: hsl(var(--muted-foreground) / 60%);
+}
+
+/* 空槽：只留一个淡淡的虚线轮廓 */
+html[data-ui='shell'] .chip_device_list .slot-grid > div.empty {
+  background: transparent;
+  border: 1px dashed hsl(var(--border));
+}
+
+html[data-ui='shell'] .chip_device_list .slot-grid > div.preview {
+  background-color: hsl(var(--primary) / 10%);
+  border: 1px dashed hsl(var(--primary) / 55%);
+  color: hsl(var(--primary));
+}
+
+html[data-ui='shell'] .chip_device_list .slot-grid > div.active {
+  background-color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: #fff;
+  box-shadow: 0 6px 12px -6px hsl(var(--primary) / 80%);
+}
+
+/* 图例同步 */
+html[data-ui='shell'] .chip_device_list .legend-swatch {
+  border-radius: 5px;
+  width: 14px;
+  height: 14px;
+}
+html[data-ui='shell'] .chip_device_list .legend-swatch--online { background: hsl(158 62% 95%); border-color: hsl(158 48% 78%); }
+html[data-ui='shell'] .chip_device_list .legend-swatch--offline { background: hsl(var(--muted)); border-color: transparent; }
+html[data-ui='shell'] .chip_device_list .legend-swatch--empty { background: transparent; border: 1px dashed hsl(var(--border)); }
+
+/* ---------- 右侧工具条：合成一条圆角的操作带 ---------- */
+html[data-ui='shell'] .ProjectionMatrix_wrap .right .el-switch.is-checked .el-switch__core {
+  background-color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .right .el-slider__bar {
+  background-color: hsl(var(--primary));
+}
+
+html[data-ui='shell'] .ProjectionMatrix_wrap .right .el-slider__button {
+  border-color: hsl(var(--primary));
+}
+
+/* ---------- 通用：搜索框、分页、空状态 ---------- */
+html[data-ui='shell'] .el-input--small .el-input__wrapper,
+html[data-ui='shell'] .el-input .el-input__wrapper {
+  min-height: 34px;
+}
+
+html[data-ui='shell'] .el-empty__description p {
+  color: hsl(var(--muted-foreground));
+}
