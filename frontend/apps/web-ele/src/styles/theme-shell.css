@@ -527,3 +527,10 @@ html[data-ui='shell'] .el-input .el-input__wrapper {
 html[data-ui='shell'] .el-empty__description p {
   color: hsl(var(--muted-foreground));
 }
+
+/* ---------- mac 无边框窗口：全屏抽屉/弹窗盖住了图标栏，标题要给红绿灯让位 ---------- */
+html[data-ui='shell'][data-shell='darwin'] .promotion-drawer .el-drawer__header,
+html[data-ui='shell'][data-shell='darwin'] .el-drawer[style*='100%'] .el-drawer__header,
+html[data-ui='shell'][data-shell='darwin'] .el-dialog.is-fullscreen .el-dialog__header {
+  padding-left: 88px;
+}
