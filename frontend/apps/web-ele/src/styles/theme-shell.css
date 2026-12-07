@@ -151,17 +151,27 @@ html[data-ui='shell'] .bg-sidebar-deep .is-active::before {
 }
 
 /* ---------- mac 无边框窗口：给红绿灯（左上角 3 个圆点）让位 ---------- */
-html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep {
+/* 注意：不能给整个图标栏/侧栏容器设 drag——Electron 里拖动区域会吞掉区域内所有点击（二级菜单就点不动）。
+   只在最顶上留一条 40px 的拖动条，其余区域一律 no-drag。 */
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 72px;
+  height: 40px;
+  z-index: 5;
   -webkit-app-region: drag;
 }
 
-/* 图标栏的菜单在里面的滚动容器里：整体下移 40px，第一项不再压住红绿灯 */
-html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep > .vben-scrollbar {
-  padding-top: 44px !important;
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep,
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep * {
+  -webkit-app-region: no-drag;
 }
 
-html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep > .vben-scrollbar * {
-  -webkit-app-region: no-drag;
+/* 图标栏的菜单在里面的滚动容器里：整体下移 44px，第一项不再压住红绿灯 */
+html[data-ui='shell'][data-shell='darwin'] .bg-sidebar-deep > .vben-scrollbar {
+  padding-top: 44px !important;
 }
 
 /* ---------- 内容画布 ---------- */
