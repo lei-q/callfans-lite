@@ -217,13 +217,18 @@ async function closeShare() {
   ElMessage.success('已关闭局域网共享，之前的二维码全部失效');
 }
 const winH = ref(typeof window === 'undefined' ? 900 : window.innerHeight);
-const onResize = () => { winH.value = window.innerHeight; };
+const winW = ref(typeof window === 'undefined' ? 1440 : window.innerWidth);
+const onResize = () => { winH.value = window.innerHeight; winW.value = window.innerWidth; };
 /** 大窗宽度 = 屏幕宽（按可用高度和宽高比算）+ 侧栏 + 内边距；这样面板刚好包住内容，不会在两侧留大片空白 */
 const NAV_H_LARGE = 44; // 大窗里底部导航条高度（px）
 const hostWidth = computed(() => {
-  const ratio = nativeW.value && nativeH.value ? nativeW.value / nativeH.value : 9 / 19.5;
+  // 打开系统设置等界面时设备画面可能横屏/比例突变：宽高比限制在合理范围，宽度再不超过浏览器窗口，
+  // 否则大窗会比窗口还宽、页面被撑大并卡住
+  const raw = nativeW.value && nativeH.value ? nativeW.value / nativeH.value : 9 / 19.5;
+  const ratio = Math.min(2.4, Math.max(0.3, raw));
   const screenH = winH.value - 64 - 20 - 26 - 36 - NAV_H_LARGE;
-  return Math.max(200, Math.floor(screenH * ratio));
+  const maxW = Math.max(200, winW.value - 132 - 14 - 28 - 32);
+  return Math.max(200, Math.min(maxW, Math.floor(screenH * ratio)));
 });
 const largeWidth = computed(() => Math.max(380, hostWidth.value + 132 + 14 + 28));
 /** 连接超过 4 秒还没出画面时，提示可能是首次使用在下载组件 */
