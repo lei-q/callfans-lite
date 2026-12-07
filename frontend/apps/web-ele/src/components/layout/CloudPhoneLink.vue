@@ -1,16 +1,23 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { getPlatformHome, getSocialHome } from '#/router/guard';
 
-import { BookOpenText, Grip } from '@vben/icons';
+import { BookOpenText, Grip, Sparkles } from '@vben/icons';
 import { $t } from '@vben/locales';
 import { useUserStore } from '@vben/stores';
 
 import { useMenuStore } from '#/store/menu';
+import { getUiTheme, setUiTheme } from '#/utils/ui-theme';
 
 import TimeZoneClock from './TimeZoneClock.vue';
+
+const uiTheme = ref(getUiTheme());
+function toggleUiTheme() {
+  uiTheme.value = uiTheme.value === 'soft' ? 'classic' : 'soft';
+  setUiTheme(uiTheme.value);
+}
 
 const OPERATION_GUIDE_PERM = 'global:object:operation-guide';
 
@@ -71,6 +78,20 @@ function openUserManual() {
 <template>
   <div class="header-action-icons">
     <TimeZoneClock />
+
+    <el-tooltip
+      :content="uiTheme === 'soft' ? '切换到经典风格' : '切换到柔和风格'"
+      placement="bottom"
+    >
+      <button
+        type="button"
+        class="header-action-icon"
+        aria-label="切换界面风格"
+        @click="toggleUiTheme"
+      >
+        <Sparkles class="text-foreground size-4" />
+      </button>
+    </el-tooltip>
 
     <el-tooltip
       v-if="showUserManual"

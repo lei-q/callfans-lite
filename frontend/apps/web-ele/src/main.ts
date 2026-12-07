@@ -1,4 +1,6 @@
 import { initPreferences, updatePreferences } from '@vben/preferences';
+
+import { applyUiTheme, getUiTheme } from '#/utils/ui-theme';
 import { unmountGlobalLoading } from '@vben/utils';
 
 import { overridesPreferences } from './preferences';
@@ -37,6 +39,9 @@ async function initApplication() {
 
   // 本地缓存优先级高于 overrides，强制统一前后台布局关键尺寸
   updatePreferences(unifiedLayoutPreferences);
+
+  // 界面风格（默认柔和现代，可在顶栏切回经典）
+  applyUiTheme(getUiTheme());
 
   // 启动应用并挂载
   // vue应用主要逻辑及视图

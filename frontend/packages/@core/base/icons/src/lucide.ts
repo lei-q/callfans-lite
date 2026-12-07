@@ -30,6 +30,7 @@ export {
   Fullscreen,
   Github,
   Grip,
+  Sparkles,
   GripVertical,
   Menu as IconDefault,
   Info,
