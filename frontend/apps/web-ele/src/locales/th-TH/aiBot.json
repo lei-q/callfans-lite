@@ -27,7 +27,11 @@
       "required": "Name, base URL and model are required",
       "deleteConfirm": "Delete model \"{name}\"?",
       "insecure": "The config file permissions are too open and it was ignored: run chmod 600 ~/CallFans/config/ai-models.json, or save again here.",
-      "corrupt": "The config file cannot be parsed and was ignored. Fill in and save again to overwrite it."
+      "corrupt": "The config file cannot be parsed and was ignored. Fill in and save again to overwrite it.",
+      "sttModel": "Speech-to-text model (optional)",
+      "sttHint": "Required for voice input, e.g. whisper-1. The API must support /audio/transcriptions (OpenAI does, DeepSeek does not).",
+      "useForVoice": "Use this model for voice input",
+      "voiceInUse": "Voice"
     },
     "chat": {
       "configure": "Configure a model",
@@ -42,7 +46,13 @@
       "failed": "Request failed, please try again later",
       "tooManySteps": "Too many steps, stopped. Please be more specific.",
       "timeout": "Timed out, please retry.",
-      "close": "Close"
+      "close": "Close",
+      "voice": "Voice input",
+      "voiceStop": "Stop & transcribe",
+      "voiceRecording": "Recording… click again to finish",
+      "voiceFailed": "Speech recognition failed",
+      "voiceNoMic": "Cannot use the microphone. Allow CallFans Lite in system settings.",
+      "tips": "Try: "
     },
     "confirm": {
       "title": "Action awaiting confirmation",
@@ -70,7 +80,9 @@
       "search_docs": "Search docs",
       "bind_account": "Bind account to device",
       "create_task": "Create & run task",
-      "get_program_form": "Get task parameters"
+      "get_program_form": "Get task parameters",
+      "quick_bind": "Bind account to device",
+      "quick_task": "Create & run task"
     }
   }
 }

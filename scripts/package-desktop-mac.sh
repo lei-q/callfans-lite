@@ -74,6 +74,7 @@ plutil -replace CFBundleIdentifier -string "cn.callfans.lite" "$P"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$P"
 plutil -replace CFBundleVersion -string "$VERSION" "$P"
 plutil -replace NSHumanReadableCopyright -string "CallFans" "$P"
+plutil -replace NSMicrophoneUsageDescription -string "用于 AI 机器人的语音输入" "$P"
 mv "$APP/Contents/MacOS/Electron" "$APP/Contents/MacOS/CallFans Lite"
 plutil -replace CFBundleExecutable -string "CallFans Lite" "$P"
 

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AiBotChat from '../AiBotChat.vue';
 
 const api = vi.hoisted(() => ({
+  transcribeAiAudio: vi.fn(),
   activateAiModel: vi.fn(),
   confirmAiAction: vi.fn(),
   listAiModels: vi.fn(),
@@ -203,5 +204,64 @@ describe('aiBotChat', () => {
     await flushPromises();
     w2.unmount();
     expect(mountChat().text()).not.toContain('你好，我是小法');
+  });
+
+  it('点示例只填进输入框，不会自动发送', async () => {
+    const w = mountChat();
+    await flushPromises();
+    await w.findAll('[data-testid="ai-example"]')[0]!.trigger('click');
+    expect((w.find('textarea').element as HTMLTextAreaElement).value).toBe(
+      'aiBot.chat.example1',
+    );
+    expect(api.sendAiMessage).not.toHaveBeenCalled();
+  });
+
+  it('语音输入：录音结束后识别出的文字放进输入框，不会自动发送', async () => {
+    const stopTrack = vi.fn();
+    class FakeRecorder {
+      static instance: FakeRecorder;
+      mimeType = 'audio/webm';
+      ondataavailable: ((e: any) => void) | null = null;
+      onstop: (() => void) | null = null;
+      state = 'inactive';
+      constructor() {
+        FakeRecorder.instance = this;
+      }
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(2000)]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi
+          .fn()
+          .mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] }),
+      },
+    });
+    api.transcribeAiAudio.mockResolvedValue('172.25.1.21 去养号');
+    const w = mountChat();
+    await flushPromises();
+    const btn = w.find('[data-testid="ai-voice"]');
+    expect(btn.exists()).toBe(true);
+    await btn.trigger('click');
+    await flushPromises();
+    expect(w.text()).toContain('aiBot.chat.voiceRecording');
+    await btn.trigger('click');
+    await new Promise((r) => setTimeout(r, 50));
+    await flushPromises();
+    expect(api.transcribeAiAudio).toHaveBeenCalled();
+    expect((w.find('textarea').element as HTMLTextAreaElement).value).toBe(
+      '172.25.1.21 去养号',
+    );
+    expect(api.sendAiMessage).not.toHaveBeenCalled();
+    expect(stopTrack).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

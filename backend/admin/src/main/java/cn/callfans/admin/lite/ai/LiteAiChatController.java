@@ -17,9 +17,28 @@ import org.springframework.web.bind.annotation.*;
 public class LiteAiChatController {
     private static final Logger log = LoggerFactory.getLogger(LiteAiChatController.class);
     private final AiAgentService agent;
+    private final AiModelStore store;
+    private final VoiceTranscriber voice = new VoiceTranscriber();
 
     @Autowired
-    public LiteAiChatController(AiAgentService agent) { this.agent = agent; }
+    public LiteAiChatController(AiAgentService agent, org.springframework.core.env.Environment env) {
+        this(agent, new AiModelStore(java.nio.file.Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"))));
+    }
+
+    LiteAiChatController(AiAgentService agent, AiModelStore store) { this.agent = agent; this.store = store; }
+
+    /** 语音输入：前端把录音（base64）发来，转成文字返回；文字由用户确认后再发送，不会自动执行。 */
+    @PostMapping("/transcribe")
+    public ResponseEntity<?> transcribe(@RequestBody JsonNode body, HttpServletRequest req) {
+        return AiGuard.run(req, log, "语音识别", () -> {
+            auth(req);
+            byte[] audio;
+            try { audio = java.util.Base64.getDecoder().decode(body.path("audio").asText("")); }
+            catch (IllegalArgumentException e) { throw AiGuard.bad("录音数据不对"); }
+            AiModelStore.Model m = VoiceTranscriber.pick(store.load().config());
+            return java.util.Map.of("text", voice.transcribe(m, audio, text(body, "mime")));
+        });
+    }
 
     @PostMapping("/message")
     public ResponseEntity<?> message(@RequestBody JsonNode body, HttpServletRequest req) {

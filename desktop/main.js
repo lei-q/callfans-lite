@@ -327,7 +327,17 @@ if (app.isReady() || !app.hasSingleInstanceLock()) { /* 第二实例会在上面
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
   // 只允许加载本机后端，不允许页面请求任何外部地址以外的权限（摄像头等）
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission)));
+  // 麦克风（AI 机器人语音输入）：只允许纯音频、且只给本机页面；摄像头等一律拒绝
+  const isLocalPage = (u) => { try { const h = new URL(u).hostname; return h === '127.0.0.1' || h === 'localhost'; } catch { return false; } };
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+    if (permission === 'media') {
+      const types = (details && details.mediaTypes) || [];
+      return cb(isLocalPage(details && details.requestingUrl) && types.length > 0 && types.every((t) => t === 'audio'));
+    }
+    cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
+    permission === 'media' ? isLocalPage(origin) && (!details || details.mediaType === 'audio') : false);
   buildMenu();
   createWindow();
   buildTray();

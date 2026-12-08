@@ -36,6 +36,9 @@ const form = reactive({
   id: '',
   model: '',
   name: '',
+  provider: 'openai',
+  sttModel: '',
+  useForVoice: false,
 });
 
 const PRESETS = [
@@ -72,6 +75,8 @@ function startEdit(m?: AiModel) {
   form.model = m?.model ?? '';
   form.apiKey = '';
   form.provider = m?.provider ?? 'openai';
+  form.sttModel = m?.sttModel ?? '';
+  form.useForVoice = !!m && data.value?.voiceId === m.id;
   editing.value = true;
 }
 
@@ -83,6 +88,8 @@ function payload() {
     model: form.model.trim(),
     name: form.name.trim(),
     provider: form.provider,
+    sttModel: form.sttModel.trim(),
+    useForVoice: form.useForVoice,
   };
 }
 
@@ -218,6 +225,9 @@ onMounted(load);
               : $t('aiBot.settings.keyNone')
           }}
         </el-tag>
+        <el-tag v-if="row.id === data?.voiceId" size="small" effect="plain">
+          {{ $t('aiBot.settings.voiceInUse') }}
+        </el-tag>
         <el-tag v-if="row.id === data?.activeId" type="success" size="small">
           {{ $t('aiBot.settings.inUse') }}
         </el-tag>
@@ -297,6 +307,24 @@ onMounted(load);
           :placeholder="form.id ? $t('aiBot.settings.keyKeep') : 'sk-...'"
         />
         <div class="hp-desc">{{ $t('aiBot.settings.keyHint') }}</div>
+      </el-form-item>
+      <el-form-item
+        v-if="form.provider === 'openai'"
+        :label="$t('aiBot.settings.sttModel')"
+      >
+        <el-input
+          v-model="form.sttModel"
+          placeholder="whisper-1"
+          data-testid="ai-stt-input"
+        />
+        <div class="hp-desc">{{ $t('aiBot.settings.sttHint') }}</div>
+        <el-checkbox
+          v-if="form.sttModel.trim()"
+          v-model="form.useForVoice"
+          data-testid="ai-use-voice"
+        >
+          {{ $t('aiBot.settings.useForVoice') }}
+        </el-checkbox>
       </el-form-item>
       <el-alert
         v-if="testResult"

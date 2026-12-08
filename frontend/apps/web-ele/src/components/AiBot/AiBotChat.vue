@@ -15,6 +15,7 @@ import { nextTick, onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
+import { Microphone } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 
 import {
@@ -27,6 +28,7 @@ import {
 
 import AiBotAvatar from './AiBotAvatar.vue';
 import { renderMarkdown } from './markdown';
+import { useVoiceInput } from './useVoiceInput';
 
 interface ChatItem {
   error?: boolean;
@@ -86,6 +88,23 @@ watch(
   },
   { deep: true },
 );
+
+const voice = useVoiceInput(
+  (t) => {
+    input.value = (input.value ? `${input.value} ` : '') + t;
+  },
+  (kind, msg) =>
+    ElMessage.error(
+      kind === 'denied'
+        ? $t('aiBot.chat.voiceNoMic')
+        : `${$t('aiBot.chat.voiceFailed')}${msg ? `：${msg}` : ''}`,
+    ),
+);
+
+/** 点示例/提示：填进输入框（不自动发送），用户可改一下再发 */
+function fill(text: string) {
+  input.value = text;
+}
 
 async function loadModels() {
   try {
@@ -234,9 +253,27 @@ defineExpose({ loadModels });
         <AiBotAvatar :size="64" class="ai-hint-avatar" />
         <p>{{ $t('aiBot.chat.welcome') }}</p>
         <ul>
-          <li>{{ $t('aiBot.chat.example1') }}</li>
-          <li>{{ $t('aiBot.chat.example2') }}</li>
-          <li>{{ $t('aiBot.chat.example3') }}</li>
+          <li
+            class="ai-example"
+            data-testid="ai-example"
+            @click="fill($t('aiBot.chat.example1'))"
+          >
+            {{ $t('aiBot.chat.example1') }}
+          </li>
+          <li
+            class="ai-example"
+            data-testid="ai-example"
+            @click="fill($t('aiBot.chat.example2'))"
+          >
+            {{ $t('aiBot.chat.example2') }}
+          </li>
+          <li
+            class="ai-example"
+            data-testid="ai-example"
+            @click="fill($t('aiBot.chat.example3'))"
+          >
+            {{ $t('aiBot.chat.example3') }}
+          </li>
         </ul>
       </div>
       <div
@@ -324,6 +361,9 @@ defineExpose({ loadModels });
       </div>
     </div>
 
+    <div v-if="voice.recording.value" class="ai-recording">
+      {{ $t('aiBot.chat.voiceRecording') }}
+    </div>
     <div class="ai-chat-input">
       <el-input
         v-model="input"
@@ -335,6 +375,22 @@ defineExpose({ loadModels });
         type="textarea"
         @keydown="onKey"
       />
+      <el-button
+        v-if="voice.supported"
+        circle
+        :loading="voice.transcribing.value"
+        :type="voice.recording.value ? 'danger' : 'default'"
+        :title="
+          voice.recording.value
+            ? $t('aiBot.chat.voiceStop')
+            : $t('aiBot.chat.voice')
+        "
+        :disabled="busy"
+        data-testid="ai-voice"
+        @click="voice.toggle()"
+      >
+        <el-icon><Microphone /></el-icon>
+      </el-button>
       <el-button
         type="primary"
         :disabled="busy || !input.trim()"
@@ -461,6 +517,17 @@ defineExpose({ loadModels });
   align-items: flex-end;
   padding-top: 8px;
 }
+.ai-example {
+  cursor: pointer;
+  color: var(--el-color-primary);
+}
+
+.ai-recording {
+  padding-top: 6px;
+  font-size: 12px;
+  color: var(--el-color-danger);
+}
+
 .ai-md {
   white-space: normal;
 }

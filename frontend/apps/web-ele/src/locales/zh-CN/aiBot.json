@@ -27,7 +27,11 @@
       "required": "请填写名称、接口地址和模型名",
       "deleteConfirm": "确定删除模型「{name}」吗？",
       "insecure": "配置文件权限过宽，已拒绝使用：请执行 chmod 600 ~/CallFans/config/ai-models.json，或在这里重新保存。",
-      "corrupt": "配置文件无法解析，已忽略。重新填写并保存即可覆盖。"
+      "corrupt": "配置文件无法解析，已忽略。重新填写并保存即可覆盖。",
+      "sttModel": "语音识别模型名（可选）",
+      "sttHint": "填了才能用语音输入，例如 whisper-1；接口需支持 /audio/transcriptions（OpenAI 官方支持，DeepSeek 不支持）。",
+      "useForVoice": "用这个模型做语音输入",
+      "voiceInUse": "语音"
     },
     "chat": {
       "configure": "先配置模型",
@@ -42,7 +46,13 @@
       "failed": "请求失败，请稍后再试",
       "tooManySteps": "步骤太多，已停止。请把需求说得更具体一些。",
       "timeout": "处理超时，请重试。",
-      "close": "关闭"
+      "close": "关闭",
+      "voice": "语音输入",
+      "voiceStop": "停止并识别",
+      "voiceRecording": "正在录音…再点一次结束",
+      "voiceFailed": "语音识别失败",
+      "voiceNoMic": "无法使用麦克风，请在系统设置里允许 CallFans Lite 使用麦克风",
+      "tips": "试试："
     },
     "confirm": {
       "title": "待确认的操作",
@@ -70,7 +80,9 @@
       "search_docs": "查阅文档",
       "bind_account": "绑定账号到设备",
       "create_task": "创建并执行任务",
-      "get_program_form": "查询任务参数"
+      "get_program_form": "查询任务参数",
+      "quick_bind": "绑定账号到设备",
+      "quick_task": "创建并执行任务"
     }
   }
 }

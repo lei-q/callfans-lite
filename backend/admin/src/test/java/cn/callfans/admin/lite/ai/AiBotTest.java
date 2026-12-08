@@ -212,6 +212,87 @@ class AiBotTest {
         } finally { server.stop(0); }
     }
 
+    // ---------- 一步工具 quick_bind / quick_task ----------
+
+    @Test
+    void quickBindOneShot(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.call("quick_bind", "{\"platform\":\"tiktok\",\"device_ip\":\"172.25.1.21\",\"account_index\":2}").say("请确认").say("好了");
+            Turn t = agent.send(AUTH, null, "21 绑第二个");
+            assertEquals(1, t.pending().size());
+            assertEquals("第 2 个：second_acc", t.pending().get(0).details().get("account"));
+            assertEquals(0, platform.writes());
+            agent.confirm(AUTH, t.conversationId(), t.pending().get(0).id(), true);
+            JsonNode body = platform.bodies.get(platform.calls.indexOf("PUT /social/account/bind"));
+            assertEquals("101", body.get("deviceId").asText());
+            assertEquals("202", body.get("accountIds").get(0).asText());
+        }
+    }
+
+    @Test
+    void quickBindOutOfRangeAndNeedsSelector(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.call("quick_bind", "{\"platform\":\"tiktok\",\"device_ip\":\"172.25.1.21\",\"account_index\":9}",
+                     "quick_bind", "{\"platform\":\"tiktok\",\"device_ip\":\"172.25.1.21\"}").say("没有第 9 个");
+            Turn t = agent.send(AUTH, null, "x");
+            assertTrue(t.pending().isEmpty());
+            assertEquals(0, platform.writes());
+            assertTrue(llm.requests.get(1).contains("只有 3 个账号"));
+        }
+    }
+
+    @Test
+    void quickTaskDefaultsToNurtureAndFillsParams(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.call("quick_task", "{\"platform\":\"TikTok\",\"device_ips\":[\"172.25.1.21\"]}")      // 缺必填 seconds
+               .call("quick_task", "{\"platform\":\"TikTok\",\"device_ips\":[\"172.25.1.21\"],\"params\":{\"seconds\":100}}")
+               .say("请确认").say("好了");
+            Turn t = agent.send(AUTH, null, "21 养号 100 秒");
+            assertEquals(1, t.pending().size());
+            assertTrue(llm.requests.get(1).contains("缺少必填参数"));
+            assertEquals("养号", t.pending().get(0).details().get("task"));
+            agent.confirm(AUTH, t.conversationId(), t.pending().get(0).id(), true);
+            JsonNode body = platform.bodies.get(platform.calls.indexOf("POST /social/task"));
+            assertEquals("301", body.get("programId").asText());
+            assertEquals(100, body.get("seconds").asInt());
+            assertEquals("101", body.get("deviceIds").get(0).asText());
+        }
+    }
+
+    // ---------- 语音输入 ----------
+
+    @Test
+    void transcribeUsesVoiceModelAndKeepsKeyOutOfErrors(@TempDir Path home) throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var seen = new java.util.ArrayList<String>();
+        server.createContext("/v1/audio/transcriptions", ex -> {
+            seen.add(ex.getRequestHeaders().getFirst("Authorization") + "|" + ex.getRequestHeaders().getFirst("Content-Type").split(";")[0]
+                    + "|" + new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1).contains("whisper-1"));
+            byte[] b = "{\"text\":\" 172.25.1.21 去养号 \"}".getBytes();
+            ex.sendResponseHeaders(200, b.length); ex.getResponseBody().write(b); ex.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            AiModelStore store = AiBotTestSupport.storeWithModel(home, base, KEY);
+            var cfg = store.load().config();
+            // 没填语音模型 → 报清楚的错
+            assertThrows(BusinessException.class, () -> VoiceTranscriber.pick(cfg));
+            cfg.models.get(0).sttModel = "whisper-1";
+            var m = VoiceTranscriber.pick(cfg);
+            String text = new VoiceTranscriber().transcribe(m, new byte[4000], "audio/webm;codecs=opus");
+            assertEquals("172.25.1.21 去养号", text);
+            assertEquals("Bearer " + KEY + "|multipart/form-data|true", seen.get(0));
+            assertThrows(BusinessException.class, () -> new VoiceTranscriber().transcribe(m, new byte[10], "audio/webm"));
+        } finally { server.stop(0); }
+    }
+
     // ---------- 轮数限制 ----------
 
     @Test

@@ -59,9 +59,14 @@ public class LiteAiSettingsController {
             m.model = checkedModelName(text(body, "model"));
             String key = text(body, "apiKey");
             if (!key.isEmpty() && !key.matches("\\*+")) m.apiKey = checkedKey(key);
+            if (body.has("sttModel")) m.sttModel = text(body, "sttModel").isEmpty() ? null : checkedModelName(text(body, "sttModel"));
             if (isNew) c.models.add(m);
             if (c.models.size() > 20) throw AiGuard.bad("最多保存 20 个模型");
             if (c.activeId == null || c.find(c.activeId) == null || body.path("activate").asBoolean(false)) c.activeId = m.id;
+            if (body.has("useForVoice")) {
+                if (body.path("useForVoice").asBoolean(false)) { if (m.sttModel == null) throw AiGuard.bad("先填写语音识别模型名（如 whisper-1）"); c.voiceId = m.id; }
+                else if (m.id.equals(c.voiceId)) c.voiceId = null;
+            }
             persist(c);
             log.info("AI 模型配置已保存（共 {} 个，key{}）", c.models.size(), m.hasKey() ? "已配置" : "未配置");
             return view();
@@ -134,11 +139,12 @@ public class LiteAiSettingsController {
         Map<String, Object> v = new LinkedHashMap<>();
         v.put("fileState", l.state().name());
         v.put("activeId", l.config().activeId);
+        v.put("voiceId", l.config().voiceId);
         List<Map<String, Object>> ms = new ArrayList<>();
         for (AiModelStore.Model m : l.config().models) {
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("id", m.id); o.put("name", m.name); o.put("provider", m.provider);
-            o.put("baseUrl", m.baseUrl); o.put("model", m.model);
+            o.put("baseUrl", m.baseUrl); o.put("model", m.model); o.put("sttModel", m.sttModel);
             o.put("keyConfigured", m.hasKey());   // key 本身永不返回
             ms.add(o);
         }

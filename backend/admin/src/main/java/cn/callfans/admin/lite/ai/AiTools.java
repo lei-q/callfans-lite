@@ -49,6 +49,8 @@ public class AiTools {
         register(searchDocs());
         register(bindAccount());
         register(createTask());
+        register(quickBind());
+        register(quickTask());
     }
 
     private void register(Tool t) { tools.put(t.name, t); }
@@ -346,6 +348,107 @@ public class AiTools {
             sb.append(sb.length() > 0 ? "；" : "").append(clean(f.path("label").asText(), 30)).append('=').append(clean(shown, 60));
         }
         return sb.toString();
+    }
+
+    /** 一步到位：按 IP / 平台名 / 第 N 个账号直接生成「绑定账号」待确认操作（内部自己解析 id，减少模型来回调用）。 */
+    private Tool quickBind() {
+        return new Tool("quick_bind", "一步绑定：把某平台的第 N 个账号（或指定账号名）绑定到某 IP 的设备。用户说「设备 X 绑定 tiktok 第二个账号」时直接用它。", true,
+                schema(prop("platform", "string", "平台名，如 TikTok"), prop("device_ip", "string", "设备 IP"),
+                        new Prop("account_index", JSON.createObjectNode().put("type", "integer").put("description", "平台账号列表里的第几个（从 1 开始）")),
+                        prop("account", "string", "账号名（与 account_index 二选一）")),
+                a -> {
+                    String p = opt(a, "platform"), ip = opt(a, "device_ip"), acc = opt(a, "account");
+                    if (p.isEmpty() || p.length() > 40) throw new ToolException("需要提供 platform");
+                    if (!ip.matches("[0-9A-Za-z.:\\-]{1,64}")) throw new ToolException("device_ip 格式不对");
+                    int idx = a.path("account_index").asInt(0);
+                    if (idx <= 0 && acc.isEmpty()) throw new ToolException("需要 account_index（第几个）或 account（账号名）；用户没说就问用户要绑哪个");
+                    if (acc.length() > 80) throw new ToolException("account 太长");
+                    return JSON.createObjectNode().put("platform", p).put("device_ip", ip).put("account_index", idx).put("account", acc);
+                }, (a, api) -> {
+            JsonNode dev = deviceByIp(api, a.path("device_ip").asText());
+            JsonNode app = resolvePlatform(api, a.path("platform").asText());
+            List<JsonNode> accs = records(api.call("POST", "/social/account/list", JSON.createObjectNode().put("current", 1).put("size", 50).put("appId", app.path("id").asText())));
+            JsonNode pick = null;
+            int idx = a.path("account_index").asInt(0);
+            if (idx > 0) {
+                if (idx > accs.size()) throw new ToolException("「" + s(app, "applicationName", 40) + "」只有 " + accs.size() + " 个账号，没有第 " + idx + " 个");
+                pick = accs.get(idx - 1);
+            } else {
+                String name = a.path("account").asText();
+                for (JsonNode r : accs) if (name.equalsIgnoreCase(r.path("appAccount").asText())) { pick = r; break; }
+                if (pick == null) throw new ToolException("没有找到账号「" + clean(name, 40) + "」");
+            }
+            a.put("device_id", devId(dev)).put("account_id", accId(pick));
+            LinkedHashMap<String, String> m = new LinkedHashMap<>();
+            m.put("device", label(dev));
+            m.put("platform", s(app, "applicationName", 60));
+            m.put("account", (idx > 0 ? "第 " + idx + " 个：" : "") + s(pick, "appAccount", 80));
+            String old = s(pick, "deviceIp", 64);
+            if (!old.isEmpty()) m.put("currentDevice", old);
+            return m;
+        }, (a, api) -> tools.get("bind_account").executor.execute(a, api));
+    }
+
+    /** 一步到位：按平台 / 类别（默认养号）/ 设备 IP 直接生成「创建并执行任务」待确认操作，自动补全表单默认值。 */
+    private Tool quickTask() {
+        return new Tool("quick_task", "一步执行任务：对一台或多台 IP 设备执行某平台的某类任务（category 默认 YH=养号）。用户说「设备 X 去执行 tiktok 的养号」时直接用它；表单必填项按默认/常用值补全，并通过 params 传入。", true,
+                schema(prop("platform", "string", "平台名，如 TikTok"), arrayProp("device_ips", "设备 IP 列表"),
+                        prop("category", "string", "任务类别 YH 养号/FT 发帖/PL 评论/LIKE 点赞/FOLLOW 关注/COLLECT 采集，默认 YH"),
+                        prop("program_name", "string", "任务功能名（同类有多个时用来指定）"),
+                        new Prop("params", JSON.createObjectNode().put("type", "object").put("description", "任务表单参数，键为表单 prop（可先用 get_program_form 查看）"))),
+                a -> {
+                    String p = opt(a, "platform"), c = opt(a, "category"), pn = opt(a, "program_name");
+                    if (p.isEmpty() || p.length() > 40) throw new ToolException("需要提供 platform");
+                    if (!c.isEmpty() && !c.matches("[A-Za-z_]{1,20}")) throw new ToolException("category 格式不对");
+                    if (pn.length() > 60) throw new ToolException("program_name 太长");
+                    JsonNode ips = a.path("device_ips");
+                    if (!ips.isArray() || ips.isEmpty() || ips.size() > MAX_DEVICES_PER_TASK) throw new ToolException("device_ips 需要 1～" + MAX_DEVICES_PER_TASK + " 个设备 IP");
+                    ObjectNode n = JSON.createObjectNode().put("platform", p).put("category", c.isEmpty() ? "YH" : c.toUpperCase()).put("program_name", pn);
+                    ArrayNode arr = n.putArray("device_ips");
+                    for (JsonNode x : ips) { if (!x.asText().matches("[0-9A-Za-z.:\\-]{1,64}")) throw new ToolException("device_ips 里有不合法的 IP"); arr.add(x.asText()); }
+                    JsonNode params = a.path("params");
+                    if (!params.isMissingNode() && !params.isNull() && !params.isObject()) throw new ToolException("params 必须是对象");
+                    n.set("params", params.isObject() ? params.deepCopy() : JSON.createObjectNode());
+                    return n;
+                }, (a, api) -> {
+            JsonNode app = resolvePlatform(api, a.path("platform").asText());
+            ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 50).put("appId", app.path("id").asText());
+            String cat = a.path("category").asText(), name = a.path("program_name").asText();
+            List<JsonNode> progs = new ArrayList<>();
+            for (JsonNode r : records(api.call("POST", "/social/dynamic/form/page", body)))
+                if (cat.equalsIgnoreCase(r.path("programCategory").asText()) && (name.isEmpty() || r.path("programName").asText().contains(name))) progs.add(r);
+            if (progs.isEmpty()) throw new ToolException("「" + s(app, "applicationName", 40) + "」没有 " + cat + " 类任务" + (name.isEmpty() ? "" : "「" + clean(name, 40) + "」"));
+            if (progs.size() > 1) {
+                StringBuilder sb = new StringBuilder();
+                for (JsonNode r : progs) sb.append(sb.length() > 0 ? "、" : "").append(s(r, "programName", 40));
+                throw new ToolException("有多个 " + cat + " 类任务，请让用户选一个（用 program_name 指定）：" + sb);
+            }
+            JsonNode prog = program(api, s(progs.get(0), "id", 30));
+            ObjectNode resolved = resolveParams(prog, a.path("params"));
+            a.set("params", resolved);
+            ArrayNode ids = a.putArray("device_ids");
+            StringBuilder devs = new StringBuilder();
+            for (JsonNode ip : a.path("device_ips")) {
+                JsonNode d = deviceByIp(api, ip.asText());
+                ids.add(devId(d));
+                devs.append(devs.length() > 0 ? "、" : "").append(label(d));
+            }
+            a.put("program_id", s(prog, "id", 30));
+            LinkedHashMap<String, String> m = new LinkedHashMap<>();
+            m.put("task", s(prog, "programName", 60));
+            m.put("devices", devs.toString());
+            if (!resolved.isEmpty()) m.put("params", describeParams(prog, resolved));
+            return m;
+        }, (a, api) -> tools.get("create_task").executor.execute(a, api));
+    }
+
+    /** 按 IP 精确找设备：找不到或有多台同 IP 都报错。 */
+    private JsonNode deviceByIp(PlatformApi api, String ip) {
+        List<JsonNode> recs = records(api.call("GET", "/social/device/page?current=1&size=10&deviceIp=" + enc(ip), null)).stream()
+                .filter(r -> ip.equals(r.path("deviceIp").asText())).toList();
+        if (recs.isEmpty()) throw new ToolException("找不到 IP 为 " + clean(ip, 64) + " 的设备（可能无权访问）");
+        if (recs.size() > 1) throw new ToolException("有多台设备的 IP 是 " + clean(ip, 64) + "，请让用户明确是哪一台");
+        return recs.get(0);
     }
 
     // ---------------- 工具共用 ----------------

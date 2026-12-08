@@ -31,11 +31,13 @@ public class AiModelStore {
         public String baseUrl;
         public String model;
         public String apiKey;
+        /** 语音识别模型名（可选，如 whisper-1；接口需支持 /audio/transcriptions） */
+        public String sttModel;
 
         public boolean hasKey() { return apiKey != null && !apiKey.isBlank(); }
         public Model copy() {
             Model m = new Model();
-            m.id = id; m.name = name; m.provider = provider; m.baseUrl = baseUrl; m.model = model; m.apiKey = apiKey;
+            m.id = id; m.name = name; m.provider = provider; m.baseUrl = baseUrl; m.model = model; m.apiKey = apiKey; m.sttModel = sttModel;
             return m;
         }
     }
@@ -44,6 +46,8 @@ public class AiModelStore {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class Config {
         public String activeId;
+        /** 语音输入用哪个模型的接口（空 = 当前模型，需要它填了 sttModel） */
+        public String voiceId;
         public List<Model> models = new ArrayList<>();
 
         public Model find(String id) {

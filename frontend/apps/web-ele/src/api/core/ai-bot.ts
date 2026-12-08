@@ -17,10 +17,12 @@ export interface AiModel {
   model: string;
   name: string;
   provider: string;
+  sttModel?: null | string;
 }
 
 export interface AiModelList {
   activeId: null | string;
+  voiceId?: null | string;
   fileState: 'CORRUPT' | 'INSECURE' | 'MISSING' | 'OK';
   models: AiModel[];
 }
@@ -33,6 +35,8 @@ export interface AiModelInput {
   model: string;
   name: string;
   provider?: string;
+  sttModel?: string;
+  useForVoice?: boolean;
 }
 
 export interface AiModelTestResult {
@@ -118,4 +122,19 @@ export async function resetAiConversation(
   conversationId: string,
 ): Promise<void> {
   await chatClient.post('/reset', { conversationId });
+}
+
+/** 语音输入：把录音（base64）交给后端转成文字；文字放进输入框由用户确认后再发送 */
+export async function transcribeAiAudio(
+  audioBase64: string,
+  mime: string,
+): Promise<string> {
+  const r = unwrap(
+    await chatClient.post(
+      '/transcribe',
+      { audio: audioBase64, mime },
+      { ...KEEP_EMPTY, timeout: 90_000 },
+    ),
+  );
+  return r?.text ?? '';
 }
