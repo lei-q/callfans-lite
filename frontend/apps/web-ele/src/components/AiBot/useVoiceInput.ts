@@ -6,7 +6,7 @@ import { transcribeAiAudio } from '#/api/core/ai-bot';
 export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
-    r.onerror = () => reject(r.error);
+    r.addEventListener('error', () => reject(r.error));
     r.addEventListener('load', () =>
       resolve(String(r.result).split(',')[1] ?? ''),
     );
