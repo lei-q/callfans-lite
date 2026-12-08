@@ -26,11 +26,25 @@ public class LiteDbOptimize implements ApplicationRunner {
     @Scheduled(fixedDelay = 6 * 3600_000L, initialDelay = 6 * 3600_000L)
     public void optimize() {
         try {
+            if (!isSqlite()) return;   // PRAGMA 是 SQLite 专用；高性能模式（MySQL）不需要
             long t = System.currentTimeMillis();
             jdbc.execute("PRAGMA optimize");
             log.info("PRAGMA optimize 完成，用时 " + (System.currentTimeMillis() - t) + " ms");
         } catch (Exception e) {
             log.warn("PRAGMA optimize 失败: " + e.getClass().getSimpleName());
         }
+    }
+
+    private volatile Boolean sqlite;
+
+    private boolean isSqlite() {
+        if (sqlite == null) {
+            try {
+                sqlite = jdbc.execute((java.sql.Connection c) -> c.getMetaData().getDatabaseProductName().toLowerCase().contains("sqlite"));
+            } catch (Exception e) {
+                sqlite = Boolean.TRUE;
+            }
+        }
+        return sqlite;
     }
 }

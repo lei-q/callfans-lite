@@ -188,5 +188,23 @@ P0、P1 是前置，P2 之后才能真正切。**没有测试用的 MySQL 和 Mi
   4. `10_lite_schema.sql` 里的 `ALTER` **不是幂等的**，只能在按上面顺序新建的空库上执行一次。
 - 两处与现网不一致的小列：`social_account_tag.account_id`、`social_application_program_org.scheduling_engine` 只在 MySQL 有、SQLite 没有（MySQL 多出来的列，类型允许空，不影响写入，迁移时留空）。
 
-### 下一步（P1）
-消除 SQLite 专用写法（`datetime('now')` 约 16 处、`strftime` 8 处、`INSERT OR REPLACE`、`last_insert_rowid()`、`PRAGMA`），并让应用能用 MySQL 单库启动、跑通现有测试。
+## 11. P1 结果（2026-12-08，应用已能连 MySQL 启动）
+
+**做了什么**
+- 消除 SQLite 专用写法：`datetime('now','localtime')`（共 16 处）改成 `now()`（SQLite 里由兼容函数提供，MySQL 原生有）；`-60 seconds` 的比较改为 Java 传入时间参数；`INSERT OR REPLACE` 改 `REPLACE INTO`；`CAST(… AS INTEGER)` 改 `AS SIGNED`；`last_insert_rowid()` 改用 JDBC 返回的自增键；`PRAGMA optimize` 只在 SQLite 下执行。`strftime` 那 4 处本来就有 MySQL 分支（`TIMESTAMPDIFF`），不用改。
+- 合库：新增 `MysqlDataSourceConfig`（`callfans.db.mode=mysql` 时用**单个** MySQL 库，默认库名 `callfans-standard`）；去掉 3 处 `gy_gateway.sys_user` 前缀。
+- 凭据只来自运行时配置或启动参数，不写进默认配置，日志里不出现账号密码。
+
+**验证了什么**
+- 应用以 `callfans.db.mode=mysql` 连测试 MySQL 8.4 启动成功，启动日志里没有 SQL 报错。
+- 改过的 5 类语句在真实 MySQL 上直接执行通过（REPLACE INTO、CAST AS SIGNED、时间参数比较、`update_time=now()`、自增主键）。
+- SQLite 模式：单元测试无新增失败；新版部署后启动干净，无 SQL 报错。
+- 全量测试对照合并前基线：mobile、social 的失败项与之前完全一致（均为早已存在）；`LocalJobSchedulerTest` 在整套并发运行时偶发失败，单独连跑 3 次都通过，是时间敏感用例，与本次改动无关。
+
+**没验证 / 已知缺口**
+- 启动只执行少量 SQL。大量业务查询（数据中心、调度中心、任务页）**还没在 MySQL 上跑过**，不能说「全部兼容」；P2 导入真实数据后要逐页回归。
+- MyBatis 里是否还有只在 SQLite 下才成立的写法（例如 `ifnull`/`||` 字符串拼接/`group_concat` 的差异）我只做了关键字扫描，没有全量验证。
+- 数据库切换在设置页仍是禁用的（`RuntimeConfigService` 仍拒绝 `db.mode=mysql`），要等 P4 的向导。
+
+### 下一步（P2）
+迁移引擎：预检、导入、校验（先做命令行），用真实数据对测试 MySQL 做一次 dry-run，量出耗时并逐页回归。

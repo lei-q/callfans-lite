@@ -31,12 +31,13 @@ public class LiteTaskReconcileJob {
                     "SELECT t.id AS id FROM social_system_task t WHERE t.task_status = 'IN_EXECUTION' AND t.deleted = 0 "
                             + "AND EXISTS (SELECT 1 FROM social_system_task_log l WHERE l.system_task_id = t.id AND l.deleted = 0) "
                             + "AND NOT EXISTS (SELECT 1 FROM social_system_task_log l WHERE l.system_task_id = t.id AND l.deleted = 0 AND l.task_status IN ('IN_EXECUTION','IN_QUEUE','BE_EXECUTED')) "
-                            + "AND t.update_time < datetime('now','localtime','-60 seconds')");
+                            + "AND t.update_time < ?",
+                    java.time.LocalDateTime.now().minusSeconds(60).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
             for (Map<String, Object> r : stuck) {
                 Object id = r.get("id");
                 List<String> st = jdbc.queryForList("SELECT task_status FROM social_system_task_log WHERE system_task_id = ? AND deleted = 0", String.class, id);
                 String result = st.contains("FAIL") ? "FAIL" : st.contains("TIMEOUT") ? "TIMEOUT" : st.stream().allMatch("CANCEL"::equals) ? "CANCEL" : "SUCCESS";
-                int n = jdbc.update("UPDATE social_system_task SET task_status = ?, update_time = datetime('now','localtime') WHERE id = ? AND task_status = 'IN_EXECUTION'", result, id);
+                int n = jdbc.update("UPDATE social_system_task SET task_status = ?, update_time = now() WHERE id = ? AND task_status = 'IN_EXECUTION'", result, id);
                 if (n > 0) log.info("兜底：父任务 " + id + " 的子任务已全部结束，置为 " + result);
             }
         } catch (Exception e) {

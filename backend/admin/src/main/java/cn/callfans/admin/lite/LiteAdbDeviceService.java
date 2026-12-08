@@ -264,7 +264,7 @@ public class LiteAdbDeviceService {
                 "SELECT id, device_code FROM mobile_device WHERE arm_id = ? AND deleted = 0 AND device_status <> 'OFFLINE'", sid);
         for (Map<String, Object> r : mine) {
             if (!online.contains(String.valueOf(r.get("device_code")))) {
-                jdbc.update("UPDATE mobile_device SET device_status='OFFLINE', update_time=datetime('now','localtime') WHERE id=?", r.get("id"));
+                jdbc.update("UPDATE mobile_device SET device_status='OFFLINE', update_time=now() WHERE id=?", r.get("id"));
                 log.info("设备已离线：" + r.get("device_code"));
             }
         }
@@ -280,7 +280,7 @@ public class LiteAdbDeviceService {
             Map<String, String> info = details(adb, d);
             jdbc.update("INSERT INTO mobile_device (device_code, device_name, device_ip, device_idx, serial_number, brand, manufacturer, model, model_name, device_mode, device_category, device_aliases, "
                             + "system_version, resolution_ratio, battery, device_status, create_time, creator_id, deleted, is_real_phone, asset_source, arm_id, node_id, node_ip) "
-                            + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ONLINE', datetime('now','localtime'), '1', 0, '1', ?, ?, ?, '127.0.0.1')",
+                            + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ONLINE', now(), '1', 0, '1', ?, ?, ?, '127.0.0.1')",
                     d.serial(), info.get("name"), d.serial(), d.serial(), d.serial(), info.get("brand"), info.get("manufacturer"), info.get("model"), info.get("model"), info.get("model"),
                     category(info), info.get("name"),
                     info.get("android"), info.get("size"), info.get("battery"), lan ? "LOCAL_LAN" : "LOCAL_USB", sid, nodeId);
@@ -289,7 +289,7 @@ public class LiteAdbDeviceService {
         } else {
             Object id = ex.get(0).get("id");
             boolean wasOffline = !"ONLINE".equals(ex.get(0).get("device_status"));
-            jdbc.update("UPDATE mobile_device SET device_status='ONLINE', update_time=datetime('now','localtime') WHERE id=?", id);
+            jdbc.update("UPDATE mobile_device SET device_status='ONLINE', update_time=now() WHERE id=?", id);
             if (wasOffline) log.info("设备重新上线：" + d.serial());
             if (wasOffline || now - lastDetailRefresh.getOrDefault(d.serial(), 0L) > 60_000) {   // 电量等一分钟刷新一次
                 Map<String, String> info = details(adb, d);
@@ -331,11 +331,11 @@ public class LiteAdbDeviceService {
         long suite;
         if (sids.isEmpty()) {
             jdbc.update("INSERT INTO social_mobile_suite (suite_idx, suite_name, amount, suite_type, suite_desc, create_time, update_time, creator_id, updator_id, version, deleted, dept_id) "
-                    + "VALUES ((SELECT COALESCE(MAX(CAST(suite_idx AS INTEGER)),0)+10 FROM social_mobile_suite), '本机设备', 0, 'USER', 'USB 与局域网真机', datetime('now','localtime'), datetime('now','localtime'), '1', '1', 0, 0, 100)");
+                    + "VALUES ((SELECT COALESCE(MAX(CAST(suite_idx AS SIGNED)),0)+10 FROM social_mobile_suite), '本机设备', 0, 'USER', 'USB 与局域网真机', now(), now(), '1', '1', 0, 0, 100)");
             suite = jdbc.queryForObject("SELECT id FROM social_mobile_suite WHERE suite_name='本机设备' AND deleted=0", Long.class);
         } else suite = sids.get(0);
         jdbc.update("INSERT INTO social_mobile_suite_org (suite_id, device_id, device_ip, device_idx, device_aliases, brand, device_state, sort_order, create_time, update_time, creator_id, updator_id, version, deleted, dept_id) "
-                + "SELECT ?, d.id, d.device_ip, d.device_idx, d.device_aliases, d.brand, d.device_status, 0, datetime('now','localtime'), datetime('now','localtime'), '1', '1', 0, 0, 100 "
+                + "SELECT ?, d.id, d.device_ip, d.device_idx, d.device_aliases, d.brand, d.device_status, 0, now(), now(), '1', '1', 0, 0, 100 "
                 + "FROM mobile_device d WHERE d.arm_id=? AND d.deleted=0 AND NOT EXISTS (SELECT 1 FROM social_mobile_suite_org o WHERE o.suite_id=? AND o.device_id=d.id AND o.deleted=0)", suite, sid, suite);
         jdbc.update("UPDATE social_mobile_suite_org SET device_state=(SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id) "
                 + "WHERE suite_id=? AND deleted=0 AND device_state IS NOT (SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id)", suite);
@@ -347,7 +347,7 @@ public class LiteAdbDeviceService {
         List<Long> ids = jdbc.queryForList("SELECT id FROM mobile_arm_server WHERE arm_name=? AND deleted=0", Long.class, SERVER_NAME);
         if (ids.isEmpty()) {
             jdbc.update("INSERT INTO mobile_arm_server (arm_name, arm_state, address, create_time, chip_code, node_user, node_passwd, arm_port, arm_area, creator_id, description) "
-                    + "VALUES (?, 'ONLINE', '127.0.0.1', datetime('now','localtime'), 'USB', '', '', '0', '本机', '1', 'Lite：USB 与局域网真机')", SERVER_NAME);
+                    + "VALUES (?, 'ONLINE', '127.0.0.1', now(), 'USB', '', '', '0', '本机', '1', 'Lite：USB 与局域网真机')", SERVER_NAME);
             ids = jdbc.queryForList("SELECT id FROM mobile_arm_server WHERE arm_name=? AND deleted=0", Long.class, SERVER_NAME);
         }
         serverId = ids.get(0);
@@ -355,7 +355,7 @@ public class LiteAdbDeviceService {
         List<Long> nids = jdbc.queryForList("SELECT id FROM mobile_arm_node WHERE arm_id=? AND deleted=0", Long.class, serverId);
         if (nids.isEmpty()) {
             jdbc.update("INSERT INTO mobile_arm_node (node_name, node_code, node_address, node_state, arm_id, create_time, creator_id) "
-                    + "VALUES (?, 1, '127.0.0.1', 'ONLINE', ?, datetime('now','localtime'), '1')", SERVER_NAME, serverId);
+                    + "VALUES (?, 1, '127.0.0.1', 'ONLINE', ?, now(), '1')", SERVER_NAME, serverId);
             nids = jdbc.queryForList("SELECT id FROM mobile_arm_node WHERE arm_id=? AND deleted=0", Long.class, serverId);
         }
         nodeId = nids.get(0);

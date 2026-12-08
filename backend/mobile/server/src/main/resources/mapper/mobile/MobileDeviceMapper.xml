@@ -186,7 +186,7 @@
                 tmd.route_ip,
                 as2.arm_area as deviceArea,
                 tmd.creator_id as creator,
-                IFNULL((SELECT GROUP_CONCAT(DISTINCT su.user_id) FROM <choose><when test="_databaseId == 'sqlite'">sys_user</when><otherwise>gy_gateway.sys_user</otherwise></choose> su INNER JOIN mobile_device_org tdo ON su.user_id = tdo.user_id AND su.del_flag = '0' WHERE tdo.device_id = tmd.id), '') AS userId,
+                IFNULL((SELECT GROUP_CONCAT(DISTINCT su.user_id) FROM sys_user su INNER JOIN mobile_device_org tdo ON su.user_id = tdo.user_id AND su.del_flag = '0' WHERE tdo.device_id = tmd.id), '') AS userId,
                 IFNULL((SELECT GROUP_CONCAT(DISTINCT acc.app_account) FROM social_account acc WHERE acc.device_id
                 = tmd.id AND acc.deleted=0), '') as appAccount,
                 IFNULL((SELECT GROUP_CONCAT(DISTINCT mn.ip) FROM social_mobile_network_association mna LEFT JOIN
@@ -395,7 +395,7 @@
                 AND tmd.remark like CONCAT('%', #{con.remark}, '%')
             </if>
             <if test="null != con.condition and con.condition != ''">
-                AND (EXISTS (SELECT 1 FROM <choose><when test="_databaseId == 'sqlite'">sys_user</when><otherwise>gy_gateway.sys_user</otherwise></choose> su2 INNER JOIN mobile_device_org tdo2 ON su2.user_id = tdo2.user_id AND su2.del_flag = '0' WHERE tdo2.device_id = tmd.id AND (su2.nick_name LIKE CONCAT('%', #{con.condition}, '%') OR su2.user_name LIKE CONCAT('%', #{con.condition}, '%')))
+                AND (EXISTS (SELECT 1 FROM sys_user su2 INNER JOIN mobile_device_org tdo2 ON su2.user_id = tdo2.user_id AND su2.del_flag = '0' WHERE tdo2.device_id = tmd.id AND (su2.nick_name LIKE CONCAT('%', #{con.condition}, '%') OR su2.user_name LIKE CONCAT('%', #{con.condition}, '%')))
                 OR EXISTS (SELECT 1 FROM social_mobile_suite_org mso INNER JOIN social_mobile_suite ms ON mso.suite_id = ms.id AND ms.deleted = 0 WHERE mso.deleted = 0 AND mso.device_id = tmd.id AND ms.suite_name LIKE CONCAT('%', #{con.condition}, '%'))
                 OR as2.address LIKE CONCAT('%', #{con.condition}, '%')
                 OR tmd.device_ip LIKE CONCAT('%', #{con.condition}, '%')

@@ -68,21 +68,30 @@ public class NotifyChannelService {
             if (webhook == null) throw bad("请粘贴 Webhook 地址");
             String hash = NotifySecretCipher.hash(webhook);
             assertNoDuplicate(hash, null);
+            org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
             try {
-                jdbc.update("INSERT INTO notify_channel (name, webhook_url, webhook_mask, webhook_hash, sign_secret, scope, status, creator_id, updator_id) VALUES (?,?,?,?,?,?,?,?,?)",
-                        name, cipher.encrypt(webhook), NotifySecretCipher.mask(webhook), hash,
-                        secret == null ? null : cipher.encrypt(secret), scope, status, operator, operator);
+                jdbc.update(con -> {
+                    java.sql.PreparedStatement ps = con.prepareStatement(
+                            "INSERT INTO notify_channel (name, webhook_url, webhook_mask, webhook_hash, sign_secret, scope, status, creator_id, updator_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                            java.sql.Statement.RETURN_GENERATED_KEYS);
+                    Object[] v = {name, cipher.encrypt(webhook), NotifySecretCipher.mask(webhook), hash,
+                            secret == null ? null : cipher.encrypt(secret), scope, status, operator, operator};
+                    for (int i = 0; i < v.length; i++) ps.setObject(i + 1, v[i]);
+                    return ps;
+                }, keys);
             } catch (DuplicateKeyException e) {
                 throw new NotifyBizException(NotifyBizException.CONFLICT, "该群已配置过渠道，请换一个群");
             }
-            Long id = jdbc.queryForObject("SELECT last_insert_rowid()", Long.class);
+            // 不用 last_insert_rowid()（SQLite 专用）：用 JDBC 返回的自增键，MySQL / SQLite 都能用
+            Number key = keys.getKey();
+            Long id = key == null ? null : key.longValue();
             audit(id, "CREATE", "名称=" + name + "，状态=" + status, operator, request);
             return id;
         }
 
         long id = dto.id();
         require(id);
-        List<String> sets = new ArrayList<>(List.of("name = ?", "status = ?", "updator_id = ?", "update_time = datetime('now','localtime')"));
+        List<String> sets = new ArrayList<>(List.of("name = ?", "status = ?", "updator_id = ?", "update_time = now()"));
         List<Object> args = new ArrayList<>(List.of(name, status, operator == null ? "" : operator));
         if (webhook != null) {
             String hash = NotifySecretCipher.hash(webhook);
@@ -105,7 +114,7 @@ public class NotifyChannelService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(long id, HttpServletRequest request) {
         require(id);
-        jdbc.update("UPDATE notify_channel SET deleted = 1, webhook_hash = NULL, update_time = datetime('now','localtime') WHERE id = ?", id);
+        jdbc.update("UPDATE notify_channel SET deleted = 1, webhook_hash = NULL, update_time = now() WHERE id = ?", id);
         jdbc.update("UPDATE notify_rule SET deleted = 1 WHERE channel_id = ?", id);
         audit(id, "DELETE", null, operator(), request);
     }
@@ -131,7 +140,7 @@ public class NotifyChannelService {
         if (!"NONE".equals(retry) && !"BACKOFF_3".equals(retry)) throw bad("失败重试策略只能是 NONE 或 BACKOFF_3");
         String operator = operator();
 
-        jdbc.update("UPDATE notify_channel SET throttle_seconds = ?, quiet_hours = ?, retry_policy = ?, updator_id = ?, update_time = datetime('now','localtime') WHERE id = ?",
+        jdbc.update("UPDATE notify_channel SET throttle_seconds = ?, quiet_hours = ?, retry_policy = ?, updator_id = ?, update_time = now() WHERE id = ?",
                 throttle, quiet, retry, operator == null ? "" : operator, dto.channelId());
         jdbc.update("DELETE FROM notify_rule WHERE channel_id = ?", dto.channelId());
         for (String c : codes) {
@@ -244,8 +253,8 @@ public class NotifyChannelService {
             return;
         }
         // appId 缺失 = 不改；app_secret 缺失 / 空 = 不改（只能覆盖，不能回显）
-        if (appId != null) jdbc.update("UPDATE notify_app_config SET app_id = ?, update_time = datetime('now','localtime'), updator_id = ? WHERE id = ?", appId, operator, id);
-        if (secret != null) jdbc.update("UPDATE notify_app_config SET app_secret = ?, update_time = datetime('now','localtime'), updator_id = ? WHERE id = ?", cipher.encrypt(secret), operator, id);
+        if (appId != null) jdbc.update("UPDATE notify_app_config SET app_id = ?, update_time = now(), updator_id = ? WHERE id = ?", appId, operator, id);
+        if (secret != null) jdbc.update("UPDATE notify_app_config SET app_secret = ?, update_time = now(), updator_id = ? WHERE id = ?", cipher.encrypt(secret), operator, id);
     }
 
     // ---------------- 内部 ----------------

@@ -11,7 +11,7 @@
 --         resultType="cn.callfans.mcc.content.openapi.service.device.dto.UserInfoVO">
         select su.user_id as userId, su.user_name as userName, su.nick_name as nickName, su.status as status
         from mobile_device_org do
-                 left join <choose><when test="_databaseId == 'sqlite'">sys_user</when><otherwise>gy_gateway.sys_user</otherwise></choose> su
+                 left join sys_user su
                            on do.user_id = su.user_id
         where do.device_id = #{deviceId}
           AND su.del_flag = '0'

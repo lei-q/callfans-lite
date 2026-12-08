@@ -629,7 +629,7 @@ public class PlatformAssetService {
         for (String id : deviceIds) {
             if (blank(id)) continue;
             if (add) {
-                jdbc.update("INSERT OR REPLACE INTO platform_top_device(device_id, create_time) VALUES (?, datetime('now','localtime'))", id);
+                jdbc.update("REPLACE INTO platform_top_device(device_id, create_time) VALUES (?, now())", id);
             } else {
                 jdbc.update("DELETE FROM platform_top_device WHERE device_id = ?", id);
             }

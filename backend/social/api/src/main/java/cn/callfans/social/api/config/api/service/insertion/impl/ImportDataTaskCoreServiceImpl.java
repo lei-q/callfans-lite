@@ -88,7 +88,7 @@ public class ImportDataTaskCoreServiceImpl implements ImportDataTaskCoreService 
 
         if (ObjectUtil.isNotEmpty(dto.getUserName())) {
             queryWrapper.inSql(ImportDataTask::getCreatorId,
-                    "SELECT user_id FROM gy_gateway.sys_user WHERE user_name LIKE '%" + dto.getUserName() + "%' OR nick_name LIKE '%" + dto.getUserName() + "%'");
+                    "SELECT user_id FROM sys_user WHERE user_name LIKE '%" + dto.getUserName() + "%' OR nick_name LIKE '%" + dto.getUserName() + "%'");
         }
 
 
