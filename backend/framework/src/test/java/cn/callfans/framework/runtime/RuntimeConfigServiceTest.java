@@ -52,9 +52,9 @@ class RuntimeConfigServiceTest {
 
     @Test void dbAndStorageModesCannotBeSwitched() {
         var e1 = assertThrows(RuntimeConfigException.class, () -> svc.save("db", m("mode", "mysql", "host", "db.test"), 0));
-        assertTrue(e1.getMessage().contains("待实施"));
+        assertTrue(e1.getMessage().contains("迁移向导"));
         var e2 = assertThrows(RuntimeConfigException.class, () -> svc.save("storage", m("mode", "minio", "endpoint", "http://m.test"), 0));
-        assertTrue(e2.getMessage().contains("待实施"));
+        assertTrue(e2.getMessage().contains("迁移向导"));
         // 仍可只保存连接信息
         svc.save("db", m("host", "db.test", "port", 3307, "username", "app"), 0);
         svc.save("storage", m("endpoint", "http://m.test:9000", "bucketPrefix", "cf"), 0);
@@ -63,6 +63,43 @@ class RuntimeConfigServiceTest {
         assertEquals("db.test", svc.current().db.host);
         assertEquals(3307, svc.current().db.port);
         assertEquals("cf", svc.current().storage.bucketPrefix);
+    }
+
+    @Test void cutoverAndRevertChangeDataModesOnlyThroughWizardApi() {
+        svc.save("db", m("host", "db.test", "port", 3307, "username", "app", "password", "pw1"), 0);
+        svc.save("storage", m("endpoint", "http://m.test:9000", "accessKey", "ak", "secretKey", "sk1", "bucketPrefix", "cf"), 0);
+        String before = RuntimeConfigService.fingerprint(svc.current());
+        RuntimeConfig c = svc.cutover(true, true);
+        assertEquals("mysql", c.db.mode);
+        assertEquals("minio", c.storage.mode);
+        assertNotNull(c.previous);
+        assertEquals("sqlite", c.previous.db.mode, "previous 是切换前的配置");
+        assertNotEquals(before, RuntimeConfigService.fingerprint(c), "切换后指纹变化 → 设置页显示待重启");
+        // 模式已是 mysql 时，保存连接信息（模式不变）允许
+        svc.save("db", m("host", "db2.test"), 0);
+        assertEquals("mysql", svc.current().db.mode);
+        // 「还原上一份快照」不能把数据模式悄悄改回去
+        svc.save("cache", m("mode", "redis", "host", "r.test"), 0);
+        svc.apply("x");
+        RuntimeConfig r = svc.rollback("previous", "y");
+        assertEquals("mysql", r.db.mode);
+        assertEquals("minio", r.storage.mode);
+        RuntimeConfig back = svc.revertData(true, true);
+        assertEquals("sqlite", back.db.mode);
+        assertEquals("local", back.storage.mode);
+        assertEquals("db2.test", back.db.host, "回滚保留连接信息");
+    }
+
+    @Test void mysqlAndMinioModesMapToSpringProperties() {
+        svc.save("db", m("host", "db.test", "port", 3307, "username", "app", "password", "pw1"), 0);
+        svc.save("storage", m("endpoint", "http://m.test:9000", "accessKey", "ak", "secretKey", "sk1", "bucketPrefix", "cf"), 0);
+        assertTrue(RuntimeConfigProperties.toProperties(svc.current(), java.nio.file.Path.of("/tmp")).isEmpty(), "标准模式不覆盖任何属性");
+        var p = RuntimeConfigProperties.toProperties(svc.cutover(true, true), java.nio.file.Path.of("/tmp"));
+        assertEquals("mysql", p.get("callfans.db.mode"));
+        assertEquals("db.test", p.get("callfans.db.mysql.host"));
+        assertEquals("callfans-standard", p.get("callfans.db.mysql.database"));
+        assertEquals("minio", p.get("callfans.storage.mode"));
+        assertEquals("cf", p.get("callfans.storage.bucket-prefix"));
     }
 
     @Test void validationRejectsBadInput() {

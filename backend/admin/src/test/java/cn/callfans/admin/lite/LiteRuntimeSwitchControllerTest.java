@@ -50,9 +50,8 @@ class LiteRuntimeSwitchControllerTest {
         assertEquals("local", ((Map<?, ?>) d.get("effective")).get("cache"));
         assertEquals("local", ((Map<?, ?>) d.get("effective")).get("storage"));
         var caps = (Map<?, ?>) d.get("capabilities");
-        assertEquals(false, ((Map<?, ?>) caps.get("db")).get("switchable"));
-        assertEquals(false, ((Map<?, ?>) caps.get("storage")).get("switchable"));
-        assertTrue(String.valueOf(((Map<?, ?>) caps.get("db")).get("reason")).contains("待实施"));
+        assertEquals(true, ((Map<?, ?>) caps.get("db")).get("viaWizard"));
+        assertEquals(true, ((Map<?, ?>) caps.get("storage")).get("viaWizard"));
         assertEquals(true, ((Map<?, ?>) caps.get("cache")).get("switchable"));
     }
 
@@ -67,10 +66,10 @@ class LiteRuntimeSwitchControllerTest {
     @Test void dbAndStorageModeSwitchRejectedWith400() {
         var r1 = ctl.save("db", m("mode", "mysql", "host", "db.test"), local);
         assertEquals(400, status(r1));
-        assertTrue(msg(r1).contains("待实施"));
+        assertTrue(msg(r1).contains("迁移向导"));
         var r2 = ctl.save("storage", m("mode", "minio", "endpoint", "http://m.test"), local);
         assertEquals(400, status(r2));
-        assertTrue(msg(r2).contains("待实施"));
+        assertTrue(msg(r2).contains("迁移向导"));
         // 保存连接信息本身允许，且 mode 仍是标准
         assertEquals(200, status(ctl.save("db", m("host", "db.test", "password", "pw-xyz"), local)));
         var s = data(ctl.status(local));

@@ -2,7 +2,7 @@
 /**
  * 高性能模式设置（Platform · 系统管理 · 高性能设置）。
  * 缓存（外部 Redis）、定时（XXL-JOB）可以切换，保存后点「应用并重启」由桌面应用重启内置后端生效；
- * 数据库、存储目前只保存连接信息并测试连接，切换待实施（需迁移向导）。
+ * 数据库、存储在这里只保存连接信息并测试连接；切换由「数据迁移向导」完成（数据要跟着搬）。
  * 凭据只显示「已设置」，不回显明文。
  */
 import type {
@@ -20,6 +20,7 @@ import { Loading } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import CloudPlatformCard from './CloudPlatformCard.vue';
+import MigrationWizard from './MigrationWizard.vue';
 
 import {
   applyLiteSwitchApi,
@@ -290,8 +291,8 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
           <el-tag effect="plain">
             {{ $t('highPerformance.job.title') }}：{{ summary?.jobExternal ? 'XXL-JOB' : $t('highPerformance.job.internal') }}
           </el-tag>
-          <el-tag effect="plain" type="info">{{ $t('highPerformance.storage.title') }}：{{ $t('highPerformance.storage.internal') }}</el-tag>
-          <el-tag effect="plain" type="info">{{ $t('highPerformance.db.title') }}：{{ $t('highPerformance.db.internal') }}</el-tag>
+          <el-tag effect="plain">{{ $t('highPerformance.storage.title') }}：{{ status.effective.storage === 'minio' ? $t('highPerformance.storage.external') : $t('highPerformance.storage.internal') }}</el-tag>
+          <el-tag effect="plain">{{ $t('highPerformance.db.title') }}：{{ status.effective.db === 'mysql' ? $t('highPerformance.db.external') : $t('highPerformance.db.internal') }}</el-tag>
         </template>
       </div>
       <el-alert v-if="status?.pendingRestart" :closable="false" show-icon type="warning" :title="$t('highPerformance.pendingRestart')" />
@@ -417,17 +418,15 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
         <template #header>
           <div class="hp-card-head">
             <span class="hp-card-title">{{ $t('highPerformance.storage.title') }}</span>
-            <el-tag size="small" type="info" effect="plain">{{ $t('highPerformance.pendingImpl') }}</el-tag>
           </div>
         </template>
         <p class="hp-desc">{{ $t('highPerformance.storage.desc') }}</p>
         <el-form label-position="top" :model="forms.storage" @submit.prevent>
           <el-form-item :label="$t('highPerformance.mode')">
-            <el-radio-group disabled model-value="local">
+            <el-radio-group disabled :model-value="status?.saved.storage.mode ?? 'local'">
               <el-radio-button value="local">{{ $t('highPerformance.storage.internal') }}</el-radio-button>
               <el-radio-button value="minio">{{ $t('highPerformance.storage.external') }}</el-radio-button>
             </el-radio-group>
-            <el-button class="hp-switch-btn" disabled>{{ $t('highPerformance.switchBtn') }}（{{ $t('highPerformance.pendingImpl') }}）</el-button>
           </el-form-item>
           <el-form-item :error="err('storage', 'endpoint')" :label="$t('highPerformance.storage.endpoint')">
             <el-input v-model="forms.storage.endpoint" placeholder="http://minio.example.com:9000" />
@@ -460,17 +459,15 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
         <template #header>
           <div class="hp-card-head">
             <span class="hp-card-title">{{ $t('highPerformance.db.title') }}</span>
-            <el-tag size="small" type="info" effect="plain">{{ $t('highPerformance.pendingImpl') }}</el-tag>
           </div>
         </template>
         <p class="hp-desc">{{ $t('highPerformance.db.desc') }}</p>
         <el-form label-position="top" :model="forms.db" @submit.prevent>
           <el-form-item :label="$t('highPerformance.mode')">
-            <el-radio-group disabled model-value="sqlite">
+            <el-radio-group disabled :model-value="status?.saved.db.mode ?? 'sqlite'">
               <el-radio-button value="sqlite">{{ $t('highPerformance.db.internal') }}</el-radio-button>
               <el-radio-button value="mysql">{{ $t('highPerformance.db.external') }}</el-radio-button>
             </el-radio-group>
-            <el-button class="hp-switch-btn" disabled>{{ $t('highPerformance.switchBtn') }}（{{ $t('highPerformance.pendingImpl') }}）</el-button>
           </el-form-item>
           <div class="hp-row">
             <el-form-item :error="err('db', 'host')" :label="$t('highPerformance.db.host')">
@@ -511,6 +508,9 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
         </el-form>
       </el-card>
     </div>
+
+    <!-- 数据迁移向导 -->
+    <MigrationWizard :db-host="status?.saved.db.host" :storage-endpoint="status?.saved.storage.endpoint" @restart="restartViaShell" />
 
     <!-- 底部操作 -->
     <div class="hp-footer">

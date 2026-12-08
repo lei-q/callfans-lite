@@ -36,6 +36,22 @@ public final class RuntimeConfigProperties {
                 p.put("callfans.job.admin.password", j.adminPassword);
             }
         }
+        if ("mysql".equals(c.db.mode)) {
+            p.put("callfans.db.mode", "mysql");
+            p.put("callfans.db.mysql.host", c.db.host);
+            if (c.db.port != null) p.put("callfans.db.mysql.port", c.db.port);
+            String name = c.db.dbNames == null ? null : c.db.dbNames.get("standard");   // 合成一个库：用 standard 这一项
+            if (name != null && !name.isEmpty()) p.put("callfans.db.mysql.database", name);
+            if (c.db.username != null) p.put("callfans.db.mysql.username", c.db.username);
+            if (c.db.password != null) p.put("callfans.db.mysql.password", c.db.password);
+        }
+        if ("minio".equals(c.storage.mode)) {
+            p.put("callfans.storage.mode", "minio");
+            p.put("callfans.storage.endpoint", c.storage.endpoint);
+            if (c.storage.accessKey != null) p.put("callfans.storage.access-key", c.storage.accessKey);
+            if (c.storage.secretKey != null) p.put("callfans.storage.secret-key", c.storage.secretKey);
+            if (c.storage.bucketPrefix != null) p.put("callfans.storage.bucket-prefix", c.storage.bucketPrefix);
+        }
         return p;
     }
 }

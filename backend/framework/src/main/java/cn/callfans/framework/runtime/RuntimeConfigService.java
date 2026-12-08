@@ -84,8 +84,9 @@ public class RuntimeConfigService {
     public SaveResult save(String section, Map<String, Object> body, int localDynamicJobs) {
         RuntimeConfig cfg = merged(section, body);
         switch (section) {
-            case "db" -> { if (!"sqlite".equals(cfg.db.mode)) throw new RuntimeConfigException("数据库切换" + PENDING_MSG + "：目前只能保存连接信息，运行模式固定为标准（本机 SQLite）"); }
-            case "storage" -> { if (!"local".equals(cfg.storage.mode)) throw new RuntimeConfigException("存储切换" + PENDING_MSG + "：目前只能保存连接信息，运行模式固定为标准（本地磁盘）"); }
+            // 模式只能由迁移向导改（数据要跟着搬）；这里只允许保存连接信息，模式必须与已保存的一致
+            case "db" -> { if (!current().db.mode.equals(cfg.db.mode)) throw new RuntimeConfigException("数据库模式只能通过「数据迁移向导」切换，这里只能保存连接信息"); }
+            case "storage" -> { if (!current().storage.mode.equals(cfg.storage.mode)) throw new RuntimeConfigException("存储模式只能通过「数据迁移向导」切换，这里只能保存连接信息"); }
             default -> { }
         }
         RuntimeConfigValidator.validate(section, cfg);
@@ -133,6 +134,9 @@ public class RuntimeConfigService {
         } else if ("previous".equals(to)) {
             target = copy(cfg.previous);
             target.previous = null;
+            // 数据库 / 存储的模式只能由迁移向导切换（数据要跟着搬），不能被「还原上一份快照」悄悄改回去
+            target.db = copy(cfg).db;
+            target.storage = copy(cfg).storage;
         } else {
             throw new RuntimeConfigException("未知的还原目标：" + to);
         }
@@ -141,6 +145,35 @@ public class RuntimeConfigService {
         target.switchedAt = OffsetDateTime.now().toString();
         write(target);
         return target;
+    }
+
+    /**
+     * 迁移向导专用：把数据库 / 存储的运行模式切到 mysql / minio（连接信息须已保存）。数据必须已迁移并校验通过——这里不检查，由向导保证。
+     * previous = 切换前的整份配置；调用方随后触发后端重启。
+     */
+    public RuntimeConfig cutover(boolean db, boolean storage) {
+        RuntimeConfig cfg = current();
+        RuntimeConfig prev = snapshot(cfg);
+        if (db) { cfg.db.mode = "mysql"; RuntimeConfigValidator.db(cfg.db); if (RuntimeConfigValidator.isBlank(cfg.db.host)) throw new RuntimeConfigException("请先填写数据库主机地址"); }
+        if (storage) { cfg.storage.mode = "minio"; RuntimeConfigValidator.storage(cfg.storage); if (RuntimeConfigValidator.isBlank(cfg.storage.endpoint)) throw new RuntimeConfigException("请先填写存储地址"); }
+        cfg.previous = prev;
+        cfg.lastApplied = snapshot(cfg);
+        cfg.switchedAt = OffsetDateTime.now().toString();
+        write(cfg);
+        return cfg;
+    }
+
+    /** 迁移向导专用：数据已搬回本地后，把数据库 / 存储模式改回 sqlite / local（保留连接信息）。 */
+    public RuntimeConfig revertData(boolean db, boolean storage) {
+        RuntimeConfig cfg = current();
+        RuntimeConfig prev = snapshot(cfg);
+        if (db) cfg.db.mode = "sqlite";
+        if (storage) cfg.storage.mode = "local";
+        cfg.previous = prev;
+        cfg.lastApplied = snapshot(cfg);
+        cfg.switchedAt = OffsetDateTime.now().toString();
+        write(cfg);
+        return cfg;
     }
 
     private void write(RuntimeConfig cfg) {
@@ -194,6 +227,15 @@ public class RuntimeConfigService {
                     .append('|').append(c.job.accessToken).append('|').append(c.job.executorIp).append('|').append(c.job.executorPort)
                     .append('|').append(c.job.groupId).append('|').append(c.job.appname);
         } else sb.append("job=local");
+        // 数据库 / 存储：标准模式不参与指纹（与旧版本的指纹保持一致）
+        if ("mysql".equals(c.db.mode)) {
+            sb.append("\ndb=mysql|").append(c.db.host).append('|').append(c.db.port).append('|').append(c.db.username).append('|').append(c.db.password)
+                    .append('|').append(c.db.dbNames == null ? null : c.db.dbNames.get("standard"));
+        }
+        if ("minio".equals(c.storage.mode)) {
+            sb.append("\nstorage=minio|").append(c.storage.endpoint).append('|').append(c.storage.accessKey).append('|').append(c.storage.secretKey)
+                    .append('|').append(c.storage.bucketPrefix);
+        }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(sb.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {

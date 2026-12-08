@@ -36,15 +36,34 @@ public class OssUtil {
     @Value("${server.port:13200}")
     private int port;
 
-    public OssUtil(@Value("${callfans.home:${user.home}/CallFans}") String home) throws IOException {
+    /** 非空 = MinIO 模式（callfans.storage.mode=minio）：所有读写走对象存储，本地目录不再使用。 */
+    private final MinioBackend minio;
+
+    public OssUtil(String home) throws IOException { this(home, "local", null, null, null, null); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OssUtil(@Value("${callfans.home:${user.home}/CallFans}") String home,
+                   @Value("${callfans.storage.mode:local}") String mode,
+                   @Value("${callfans.storage.endpoint:}") String endpoint,
+                   @Value("${callfans.storage.access-key:}") String accessKey,
+                   @Value("${callfans.storage.secret-key:}") String secretKey,
+                   @Value("${callfans.storage.bucket-prefix:}") String bucketPrefix) throws IOException {
         this.root = Paths.get(home, "storage").toAbsolutePath().normalize();
-        Files.createDirectories(root);
         new SecureRandom().nextBytes(signKey);
+        if ("minio".equals(mode)) {
+            this.minio = new MinioBackend(endpoint, accessKey, secretKey, bucketPrefix);
+        } else {
+            this.minio = null;
+            Files.createDirectories(root);
+        }
     }
+
+    public boolean isMinio() { return minio != null; }
 
     // ------------------------------------------------------------------ 路径
 
     public Path resolve(String bucket, String object) {
+        if (minio != null) throw new IllegalStateException("MinIO 模式没有本地路径");
         if (bucket == null || bucket.isBlank() || object == null || object.isBlank()) throw new IllegalArgumentException("桶名和对象名不能为空");
         if (bucket.indexOf('\0') >= 0 || object.indexOf('\0') >= 0) throw new IllegalArgumentException("非法字符");
         Path b = root.resolve(bucket).normalize();
@@ -60,6 +79,7 @@ public class OssUtil {
     }
 
     private ObjectWriteResponse store(String bucket, String object, InputStream in) {
+        if (minio != null) return minio.put(bucket, object, in);
         try (in) {
             Path target = resolve(bucket, object);
             Files.createDirectories(target.getParent());
@@ -78,23 +98,26 @@ public class OssUtil {
 
     // ------------------------------------------------------------------ 与 tools-oss 同签名的方法
 
-    public boolean bucketExists(String bucket) { return Files.isDirectory(root.resolve(bucket).normalize()); }
+    public boolean bucketExists(String bucket) { return minio != null ? minio.bucketExists(bucket) : Files.isDirectory(root.resolve(bucket).normalize()); }
     public String getBucketPolicy(String bucket) { return ""; }
     public List<Bucket> getAllBuckets() { return List.of(); }
     public Optional<Bucket> getBucket(String bucket) { return Optional.empty(); }
     public void removeBucket(String bucket) { /* 不支持：避免误删整个目录 */ }
 
     public boolean isObjectExist(String bucket, String object) {
+        if (minio != null) return minio.isObjectExist(bucket, object);
         try { return Files.isRegularFile(resolve(bucket, object)); } catch (IllegalArgumentException e) { return false; }
     }
 
     public boolean isFolderExist(String bucket, String folder) {
+        if (minio != null) return minio.isFolderExist(bucket, folder);
         try { return Files.isDirectory(resolve(bucket, folder)); } catch (IllegalArgumentException e) { return false; }
     }
 
-    public List<Item> getAllObjectsByPrefix(String bucket, String prefix, boolean recursive) { return List.of(); }
+    public List<Item> getAllObjectsByPrefix(String bucket, String prefix, boolean recursive) { return minio != null ? minio.list(bucket, prefix, recursive) : List.of(); }
 
     public InputStream getObject(String bucket, String object) {
+        if (minio != null) return minio.get(bucket, object, 0, 0);
         try {
             return Files.newInputStream(resolve(bucket, object));
         } catch (NoSuchFileException e) {
@@ -105,6 +128,7 @@ public class OssUtil {
     }
 
     public InputStream getObject(String bucket, String object, long offset, long length) {
+        if (minio != null) return minio.get(bucket, object, offset, length);
         try {
             InputStream in = getObject(bucket, object);
             in.skipNBytes(offset);
@@ -114,7 +138,7 @@ public class OssUtil {
         }
     }
 
-    public Iterable<io.minio.Result<Item>> listObjects(String bucket, String prefix, boolean recursive) { return List.of(); }
+    public Iterable<io.minio.Result<Item>> listObjects(String bucket, String prefix, boolean recursive) { return minio != null ? minio.listRaw(bucket, prefix, recursive) : List.of(); }
 
     public ObjectWriteResponse uploadFile(String bucket, MultipartFile file, String object, String contentType) {
         try { return store(bucket, object, file.getInputStream()); } catch (IOException e) { throw new UncheckedIOException(e); }
@@ -139,6 +163,7 @@ public class OssUtil {
     public ObjectWriteResponse uploadFile(String bucket, String object, InputStream in) { return store(bucket, object, in); }
 
     public ObjectWriteResponse createDir(String bucket, String dir) {
+        if (minio != null) return minio.put(bucket, dir.endsWith("/") ? dir : dir + "/", new ByteArrayInputStream(new byte[0]));
         try {
             Path p = resolve(bucket, dir);
             Files.createDirectories(p);
@@ -147,6 +172,7 @@ public class OssUtil {
     }
 
     public String getFileStatusInfo(String bucket, String object) {
+        if (minio != null) return minio.statInfo(bucket, object);
         try {
             Path p = resolve(bucket, object);
             return "size=" + Files.size(p) + ", lastModified=" + Files.getLastModifiedTime(p);
@@ -154,6 +180,7 @@ public class OssUtil {
     }
 
     public ObjectWriteResponse copyFile(String srcBucket, String srcObject, String dstBucket, String dstObject) {
+        if (minio != null) return minio.copy(srcBucket, srcObject, dstBucket, dstObject);
         try {
             Path src = resolve(srcBucket, srcObject), dst = resolve(dstBucket, dstObject);
             Files.createDirectories(dst.getParent());
@@ -163,6 +190,7 @@ public class OssUtil {
     }
 
     public void removeFile(String bucket, String object) {
+        if (minio != null) { minio.remove(bucket, object); return; }
         try { Files.deleteIfExists(resolve(bucket, object)); } catch (IOException e) { throw new UncheckedIOException(e); }
     }
 
@@ -173,6 +201,7 @@ public class OssUtil {
     // ------------------------------------------------------------------ 预签名地址
 
     public String getPresignedObjectUrl(String bucket, String object, Integer expirySeconds) {
+        if (minio != null) return minio.presign(bucket, object, expirySeconds == null ? 3600 : expirySeconds);
         long exp = System.currentTimeMillis() / 1000 + (expirySeconds == null ? 3600 : expirySeconds);
         String path = "/lite/storage/" + enc(bucket) + "/" + encPath(object);
         return "http://127.0.0.1:" + port + path + "?exp=" + exp + "&sig=" + sign(bucket, object, exp);

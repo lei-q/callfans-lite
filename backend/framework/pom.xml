@@ -119,6 +119,18 @@
 </dependencies>
 
     <build>
+        <resources>
+            <resource><directory>src/main/resources</directory></resource>
+            <!-- 向导「建表」用的 MySQL 脚本：与 backend/deploy/mysql/init 同一份，构建时复制进 jar，不手工维护第二份 -->
+            <resource>
+                <directory>../deploy/mysql/init</directory>
+                <targetPath>migration/mysql-schema</targetPath>
+                <includes>
+                    <include>01_schema.sql</include><include>06_ai_log.sql</include><include>07_app_form.sql</include>
+                    <include>08_arm_max_concurrency.sql</include><include>09_rx_schema.sql</include><include>10_lite_schema.sql</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

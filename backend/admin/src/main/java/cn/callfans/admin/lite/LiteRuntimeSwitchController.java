@@ -64,15 +64,15 @@ public class LiteRuntimeSwitchController {
         effective.put("cache", effCache);
         effective.put("job", effJob);
         effective.put("db", effDb);
-        effective.put("storage", "local");
-        effective.put("highPerformance", "redis".equals(effCache) || "xxl".equals(effJob));
+        effective.put("storage", env.getProperty("callfans.storage.mode", "local"));
+        effective.put("highPerformance", "redis".equals(effCache) || "xxl".equals(effJob) || "mysql".equals(effDb) || "minio".equals(env.getProperty("callfans.storage.mode", "local")));
 
         EmbeddedRedis er = EmbeddedRedis.current();
         Map<String, Object> caps = new LinkedHashMap<>();
         caps.put("cache", Map.of("switchable", true));
         caps.put("job", Map.of("switchable", true));
-        caps.put("db", Map.of("switchable", false, "reason", RuntimeConfigService.PENDING_MSG));
-        caps.put("storage", Map.of("switchable", false, "reason", RuntimeConfigService.PENDING_MSG));
+        caps.put("db", Map.of("switchable", true, "viaWizard", true));
+        caps.put("storage", Map.of("switchable", true, "viaWizard", true));
 
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("effective", effective);

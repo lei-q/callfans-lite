@@ -147,8 +147,13 @@ public class LiteConnectionTester {
                     .credentials(s.accessKey == null ? "" : s.accessKey, s.secretKey == null ? "" : s.secretKey).httpClient(ok).build();
             String prefix = s.bucketPrefix;
             if (prefix != null && !prefix.isEmpty()) {
-                boolean exists = mc.bucketExists(io.minio.BucketExistsArgs.builder().bucket(prefix).build());
-                return new Result(true, "连接成功", "桶 " + prefix + (exists ? " 已存在" : " 尚不存在（测试不会创建）"), ms(t0));
+                // 桶名 = <前缀>-<桶名>（与迁移引擎、运行时一致）；测试只读，不创建
+                java.util.List<String> have = new java.util.ArrayList<>(), missing = new java.util.ArrayList<>();
+                for (String b : cn.callfans.framework.migration.StorageSyncEngine.DEFAULT_BUCKETS) {
+                    String rb = cn.callfans.framework.migration.StorageSyncEngine.remoteBucket(prefix, b);
+                    (mc.bucketExists(io.minio.BucketExistsArgs.builder().bucket(rb).build()) ? have : missing).add(rb);
+                }
+                return new Result(true, "连接成功", "已存在 " + have.size() + " 个桶" + (missing.isEmpty() ? "" : "，尚不存在 " + missing.size() + " 个（迁移时会创建，需要建桶权限；测试不会创建）"), ms(t0));
             }
             int n = mc.listBuckets().size();
             return new Result(true, "连接成功", "凭据有效，可见 " + n + " 个桶（未填写桶前缀）", ms(t0));

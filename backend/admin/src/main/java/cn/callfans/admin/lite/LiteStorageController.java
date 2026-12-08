@@ -22,6 +22,7 @@ public class LiteStorageController {
                          HttpServletRequest req, HttpServletResponse resp) throws Exception {
         String full = (String) req.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE);
         String object = full.substring(("/lite/storage/" + bucket + "/").length());
+        if (oss.isMinio()) { resp.setStatus(HttpStatus.NOT_FOUND.value()); return; }
         if (!oss.verify(bucket, object, exp, sig)) { resp.setStatus(HttpStatus.FORBIDDEN.value()); return; }
         if (!oss.isObjectExist(bucket, object)) { resp.setStatus(HttpStatus.NOT_FOUND.value()); return; }
         resp.setContentType("application/octet-stream");

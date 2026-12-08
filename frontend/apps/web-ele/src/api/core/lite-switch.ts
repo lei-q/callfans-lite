@@ -39,14 +39,14 @@ export interface SavedStorage {
   bucketPrefix?: string;
   configured: { secretKey: boolean };
   endpoint?: string;
-  mode: 'local';
+  mode: 'local' | 'minio';
   secretKey?: string;
 }
 export interface SavedDb {
   configured: { password: boolean };
   dbNames: { gateway: string; rx: string; standard: string };
   host?: string;
-  mode: 'sqlite';
+  mode: 'mysql' | 'sqlite';
   password?: string;
   port: null | number;
   username?: string;
@@ -192,5 +192,50 @@ export async function saveCloudSettings(body: CloudSettingsInput): Promise<Cloud
 
 export async function testCloudSettings(body: CloudSettingsInput): Promise<CloudTestResult> {
   const r: any = await liteCloudClient.post('/test', body, { ...KEEP_EMPTY, timeout: 20_000 });
+  return r?.data ?? r;
+}
+
+/** 数据迁移向导（Lite 本机后端 /lite/migration/*）：预检 → 备份 → 试迁移 → 停写切换 → 回滚。后台任务，前端轮询。 */
+const liteMigrationClient = createBackendClient('/lite/migration');
+
+export type MigrationKind = 'backup' | 'cutover' | 'precheck' | 'rollback' | 'trial';
+
+export interface MigrationStep {
+  detail: string;
+  millis: number;
+  name: string;
+  status: 'failed' | 'ok' | 'running' | 'skipped';
+}
+
+export interface MigrationJob {
+  id: string;
+  kind: MigrationKind;
+  log: string[];
+  message: string;
+  millis: number;
+  reportFile?: string;
+  restartRequired: boolean;
+  startedAt: number;
+  status: 'failed' | 'ok' | 'running';
+  steps: MigrationStep[];
+  summary: Record<string, number | string>;
+}
+
+export interface MigrationState {
+  cutoverAt?: string;
+  effectiveDb: string;
+  effectiveStorage: string;
+  gateOn: boolean;
+  hasBackup: boolean;
+  job: MigrationJob | null;
+}
+
+export async function getMigrationStateApi(): Promise<MigrationState> {
+  const r: any = await liteMigrationClient.get('/job');
+  return r?.data ?? r;
+}
+
+export async function startMigrationApi(kind: MigrationKind): Promise<MigrationJob> {
+  const r: any = await liteMigrationClient.post(`/${kind}`);
   return r?.data ?? r;
 }

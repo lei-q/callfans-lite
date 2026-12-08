@@ -108,6 +108,48 @@
       "bucket": "เฉพาะตัวพิมพ์เล็ก ตัวเลข จุด และขีดกลาง",
       "dbName": "ชื่อฐานข้อมูล: ตัวอักษร ตัวเลข ขีดล่าง ขีดกลาง เท่านั้น (สูงสุด 64)",
       "illegalChar": "มีอักขระที่ไม่ถูกต้อง เช่น ขึ้นบรรทัดใหม่"
+    },
+    "migration": {
+      "title": "Data migration wizard",
+      "desc": "Move local data (SQLite database and local files) to external MySQL and MinIO. Connection info comes from the saved Database / File storage settings above. A trial run does not affect normal use; the final switch briefly pauses writes (seconds to minutes) and changes no settings if anything fails.",
+      "needSave": "Save the MySQL connection above first (file storage is optional; without it files stay local and only the database is migrated).",
+      "precheck": "Pre-check",
+      "precheckDesc": "Checks that the database and storage are reachable and the target is usable. Read-only.",
+      "precheckBtn": "Run pre-check",
+      "backup": "Backup",
+      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/CallFans/backup/.",
+      "backupBtn": "Back up now",
+      "trial": "Trial run",
+      "trialDesc": "Creates tables, imports, verifies and syncs files without pausing writes, so you can review results and timing. Repeatable.",
+      "trialBtn": "Run trial",
+      "cutover": "Final switch",
+      "cutoverDesc": "Pause writes → re-import and verify → sync files → switch settings. Restart the backend afterwards.",
+      "cutoverBtn": "Pause writes and switch",
+      "trialFirst": "Run a trial on this page before the final switch.",
+      "cutoverConfirm": "The system becomes read-only while all data is re-imported and verified, then switches to MySQL / MinIO and needs a backend restart. Write requests are rejected in the meantime (seconds to minutes). Nothing is changed if it fails. Continue?",
+      "cutoverGo": "Pause writes and switch",
+      "rollback": "Roll back to standard mode",
+      "rollbackDesc": "Running in high-performance mode. Rolling back pauses writes, exports MySQL data back to a local SQLite file, pulls new files back from MinIO, verifies, then switches back. Data in MySQL and MinIO is not deleted; the old local database file is kept under a new name.",
+      "rollbackBtn": "Roll back",
+      "rollbackConfirm": "Writes will pause while data is exported back and verified, then the app switches to standard mode and needs a restart. Continue?",
+      "rollbackGo": "Roll back",
+      "noBackup": "The pre-switch backup file was not found, so rollback is unavailable.",
+      "runningHigh": "High-performance mode",
+      "readOnly": "Read-only (migrating)",
+      "startFailed": "Failed to start",
+      "restartNow": "Restart backend to apply",
+      "stepName": "Step",
+      "stepStatus": "Status",
+      "stepTime": "Time",
+      "stepDetail": "Detail",
+      "status": {
+        "running": "Running",
+        "ok": "Done",
+        "failed": "Failed",
+        "skipped": "Skipped"
+      },
+      "log": "Log ({n} lines; table names and counts only, no data)",
+      "report": "Report saved: ~/CallFans/migration/{f}"
     }
   }
 }

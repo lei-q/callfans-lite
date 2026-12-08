@@ -73,7 +73,7 @@ public class RuntimeConfigEnvironmentPostProcessor implements EnvironmentPostPro
                 }
             }
             if (!props.isEmpty()) {
-                log.info("高性能模式：缓存=" + applied.cache.mode + "，定时=" + applied.job.mode + "（来自 runtime.json）");
+                log.info("高性能模式：缓存=" + applied.cache.mode + "，定时=" + applied.job.mode + "，数据库=" + applied.db.mode + "，存储=" + applied.storage.mode + "（来自 runtime.json）");
             }
         }
         props.put(APPLIED_FINGERPRINT, RuntimeConfigService.fingerprint(applied));
@@ -86,6 +86,10 @@ public class RuntimeConfigEnvironmentPostProcessor implements EnvironmentPostPro
         try {
             RuntimeConfigValidator.cache(c.cache);
             RuntimeConfigValidator.job(c.job);
+            RuntimeConfigValidator.db(c.db);
+            RuntimeConfigValidator.storage(c.storage);
+            if ("mysql".equals(c.db.mode) && RuntimeConfigValidator.isBlank(c.db.host)) return "数据库主机未填写";
+            if ("minio".equals(c.storage.mode) && RuntimeConfigValidator.isBlank(c.storage.endpoint)) return "存储地址未填写";
             return null;
         } catch (RuntimeConfigException e) {
             return e.getMessage();
