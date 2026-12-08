@@ -68,7 +68,7 @@ class AiBotTest {
             AiAgentService agent = agent(home, llm, platform);
             llm.call("find_devices", "{\"ip\":\"172.25.1.21\"}")
                .call("list_programs", "{\"platform\":\"TikTok\",\"category\":\"yh\"}")
-               .call("create_task", "{\"program_id\":\"301\",\"device_ids\":[\"101\"]}")
+               .call("create_task", "{\"program_id\":\"301\",\"device_ids\":[\"101\"],\"params\":{\"seconds\":600}}")
                .say("Please confirm: run TikTok warm-up on 172.25.1.21.")
                .say("ok, task created.");
             Turn t = agent.send(AUTH, null, "172.25.1.21 run the tiktok account warm-up task");
@@ -81,13 +81,16 @@ class AiBotTest {
             assertEquals("301", body.get("programId").asText());
             assertEquals("1", body.get("appId").asText());
             assertEquals("101", body.get("deviceIds").get(0).asText());
+            assertEquals(600, body.get("seconds").asInt(), "表单参数以 prop 为键平铺");
+            assertEquals("30", body.get("like_prob").asText(), "有默认值的参数自动补全");
+            assertTrue(t.pending().get(0).details().get("params").contains("养号时长(s)=600"));
             assertNotNull(done.reply());
         }
         // 拒绝：不执行
         try (FakeLlm llm = new FakeLlm()) {
             FakePlatform platform = new FakePlatform();
             AiAgentService agent = agent(home, llm, platform);
-            llm.call("create_task", "{\"program_id\":\"301\",\"device_ids\":[\"101\"]}").say("请确认").say("好的，已取消。");
+            llm.call("create_task", "{\"program_id\":\"301\",\"device_ids\":[\"101\"],\"params\":{\"seconds\":600}}").say("请确认").say("好的，已取消。");
             Turn t = agent.send(AUTH, null, "跑养号");
             Turn r = agent.confirm(AUTH, t.conversationId(), t.pending().get(0).id(), false);
             assertEquals(0, platform.writes());
@@ -125,6 +128,50 @@ class AiBotTest {
             Turn t = agent.send(AUTH, null, "x");
             assertTrue(t.pending().isEmpty());
             assertEquals(0, platform.writes());
+        }
+    }
+
+    // ---------- create_task 的表单参数 ----------
+
+    @Test
+    void createTaskChecksFormParams(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            String ids = "\"program_id\":\"301\",\"device_ids\":[\"101\"]";
+            llm.call("get_program_form", "{\"program_id\":\"301\"}")
+               .call("create_task", "{" + ids + "}",                                                        // 缺必填 seconds
+                     "create_task", "{" + ids + ",\"params\":{\"seconds\":0}}",                          // 低于最小值
+                     "create_task", "{" + ids + ",\"params\":{\"seconds\":\"abc\"}}",                    // 不是数字
+                     "create_task", "{" + ids + ",\"params\":{\"seconds\":60,\"hack\":1}}",               // 不认识的参数
+                     "create_task", "{" + ids + ",\"params\":{\"seconds\":60,\"ai\":\"maybe\"}}",       // 不在可选项里
+                     "create_task", "{" + ids + ",\"params\":{\"seconds\":60,\"like_prob\":101}}")        // 超上限
+               .say("请问养号时长多少秒？");
+            Turn t = agent.send(AUTH, null, "跑养号");
+            assertTrue(t.pending().isEmpty());
+            assertEquals(0, platform.writes());
+            String toolMsgs = llm.requests.get(2);
+            assertTrue(toolMsgs.contains("缺少必填参数「养号时长(s)」"));
+            assertTrue(toolMsgs.contains("没有这个参数：hack"));
+            assertTrue(toolMsgs.contains("只能选：1=是、0=否"));
+            assertTrue(llm.requests.get(1).replace("\\\"", "\"").contains("\"supported\":false"), "上传文件类参数标为不支持");
+        }
+    }
+
+    @Test
+    void createTaskNormalizesSelectAndNumbers(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.call("create_task", "{\"program_id\":\"301\",\"device_ids\":[\"101\"],\"params\":{\"seconds\":\"120\",\"ai\":\"是\",\"search_word\":\"cats\"}}")
+               .say("请确认").say("好");
+            Turn t = agent.send(AUTH, null, "x");
+            agent.confirm(AUTH, t.conversationId(), t.pending().get(0).id(), true);
+            JsonNode body = platform.bodies.get(platform.calls.indexOf("POST /social/task"));
+            assertEquals(120, body.get("seconds").asInt());
+            assertEquals("1", body.get("ai").asText(), "选项文字映射成选项值");
+            assertEquals("cats", body.get("search_word").asText());
+            assertTrue(t.pending().get(0).details().get("params").contains("是否AI模型=是"));
         }
     }
 

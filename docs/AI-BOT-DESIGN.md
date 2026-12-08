@@ -37,15 +37,18 @@ AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/COR
 | `find_devices(ip/keyword)` | 只读 | `GET /social/device/page` |
 | `list_accounts(platform, device_ip?)` | 只读 | `POST /social/account/list`（返回 1 起的 index；**账号密码/邮箱等敏感字段不会给模型**） |
 | `list_programs(platform, category?)` | 只读 | `POST /social/dynamic/form/page`（YH=养号 等） |
+| `get_program_form(program_id)` | 只读 | `GET /social/dynamic/form/{id}`（返回表单参数：prop、是否必填、范围、默认值、可选项） |
 | `search_docs(query)` | 只读 | 本地文档检索 |
 | `bind_account(device_id, account_id)` | **写，需确认** | `PUT /social/account/bind`（与账号页「绑定设备」同一接口） |
-| `create_task(program_id, device_ids, title?)` | **写，需确认** | `POST /social/task`（与任务页新建并执行同一接口，会下发到设备） |
+| `create_task(program_id, device_ids, title?, params?)` | **写，需确认** | `POST /social/task`（与任务页新建并执行同一接口，会下发到设备） |
 
 两个示例的流程：
 
 1. 「172.25.1.21 绑定 tiktok 第二个账号」：`find_devices` → `list_accounts(TikTok)`（按平台账号列表顺序取 index=2）→ `bind_account` →
    界面出现确认卡片（设备 IP/名称、平台、**具体账号名**、原绑定设备），用户点「确认执行」才调用绑定接口。
-2. 「172.25.1.21 执行 tiktok 养号任务」：`find_devices` → `list_programs(TikTok, YH)` → `create_task` → 确认卡片 → 确认后创建并下发。
+2. 「172.25.1.21 执行 tiktok 养号任务」：`find_devices` → `list_programs(TikTok, YH)` → `get_program_form` → 缺必填项（如养号时长）就追问用户 → `create_task(params)` → 确认卡片（含任务参数）→ 确认后创建并下发。
+
+**任务表单参数**：`create_task` 按动态表单定义校验 `params`（与界面一致，以 prop 为键平铺进任务体）：必填缺失、数字越界/非整数、select 不在选项内、文本超长、不认识的参数都会报错并把原因（含范围/可选项）回给模型去追问；有默认值的自动补全；select 可以用选项文字（如「是」）自动映射为选项值；确认执行前用最新表单定义再校验一次。上传文件、变量数字、日期时间等类型机器人不支持——若必填则拒绝创建并提示去界面操作。
 
 参数缺失/有歧义（平台名不唯一、多个设备、没有对应任务功能）时，模型被要求先追问；工具报错会把「可用平台」等信息带回给模型以便追问。
 
@@ -89,7 +92,7 @@ AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/COR
 
 - **真实模型效果**：只用脚本化的假模型验证了流程；真实模型是否稳定地选对工具、按用户语言回复、追问缺失参数，没有测过（提示词可能需要按实际模型调整）。
 - **真机/云机执行**：确认后调用的是平台既有接口，本次没有真的下发到设备；`create_task` 只传了 title/programId/appId/deviceIds，
-  **没有按动态表单补全养号任务的表单参数**（时长、次数等），若脚本要求必填参数，可能需要后续让机器人读取表单定义并追问。
+  表单参数按动态表单的字段定义校验，但**仅支持 input / textarea / inputNumber / select**，且 `variableNumber` 的 `_min/_max/_initial` 等扩展键、表单联动（show 条件）未处理；校验逻辑按种子数据里的字段结构写成，没对着真实后端提交过。
 - **界面点击回归**：沙箱里没有登录态，没在真实应用里点过；只做了单元测试。顶栏图标放在 `layouts/basic.vue`；模型配置放在「高性能设置」页（路由 `/applicationSystem/highPerformance`），打开聊天里「先配置模型」会跳到这里，路径没在真实应用里确认过。
 - 平台接口的请求/响应字段（如设备 `deviceIp/deviceAliases`、动态表单 `applicationManagementId`、账号 `appAccount`、分页 `records`）按源码里的 DTO/VO 推断，
   **没有对着真实后端联调**；设备分页的 `deviceIds` 过滤、账号列表的 `accountIds/appId/deviceIp` 过滤、「第二个账号」的排序（取平台账号列表的原顺序）需要真实数据确认。

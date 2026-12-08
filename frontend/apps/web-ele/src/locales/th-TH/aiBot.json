@@ -58,7 +58,8 @@
       "currentDevice": "Currently bound to",
       "task": "Task",
       "devices": "Devices",
-      "title": "Title"
+      "title": "Title",
+      "params": "Parameters"
     },
     "tool": {
       "list_platforms": "List platforms",
@@ -67,7 +68,8 @@
       "list_programs": "List task types",
       "search_docs": "Search docs",
       "bind_account": "Bind account to device",
-      "create_task": "Create & run task"
+      "create_task": "Create & run task",
+      "get_program_form": "Get task parameters"
     }
   }
 }

@@ -58,7 +58,8 @@
       "currentDevice": "原绑定设备",
       "task": "任务",
       "devices": "设备",
-      "title": "标题"
+      "title": "标题",
+      "params": "任务参数"
     },
     "tool": {
       "list_platforms": "查询平台",
@@ -67,7 +68,8 @@
       "list_programs": "查询任务功能",
       "search_docs": "查阅文档",
       "bind_account": "绑定账号到设备",
-      "create_task": "创建并执行任务"
+      "create_task": "创建并执行任务",
+      "get_program_form": "查询任务参数"
     }
   }
 }

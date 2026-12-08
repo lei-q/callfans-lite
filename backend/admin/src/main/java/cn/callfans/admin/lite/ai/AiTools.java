@@ -45,6 +45,7 @@ public class AiTools {
         register(findDevices());
         register(listAccounts());
         register(listPrograms());
+        register(getProgramForm());
         register(searchDocs());
         register(bindAccount());
         register(createTask());
@@ -189,7 +190,8 @@ public class AiTools {
     private Tool createTask() {
         return new Tool("create_task", "对设备创建并立即执行一个任务（如养号）。program_id 必须来自 list_programs。会下发到真机/云机。", true,
                 schema(prop("program_id", "string", "任务功能 id（来自 list_programs）"),
-                        arrayProp("device_ids", "设备 id 列表（来自 find_devices）"), prop("title", "string", "任务标题（可选）")),
+                        arrayProp("device_ids", "设备 id 列表（来自 find_devices）"), prop("title", "string", "任务标题（可选）"),
+                        new Prop("params", JSON.createObjectNode().put("type", "object").put("description", "任务表单参数，键为 get_program_form 返回的 prop；必填项缺失时先问用户，不要编造"))),
                 a -> {
                     String p = opt(a, "program_id");
                     if (!p.matches("\\d{1,20}")) throw new ToolException("program_id 必须是 list_programs 返回的 id");
@@ -201,11 +203,18 @@ public class AiTools {
                     String t = opt(a, "title");
                     if (t.length() > 60) throw new ToolException("title 太长");
                     n.put("title", clean(t, 60));
+                    JsonNode params = a.path("params");
+                    if (!params.isMissingNode() && !params.isNull() && !params.isObject()) throw new ToolException("params 必须是对象");
+                    n.set("params", params.isObject() ? params.deepCopy() : JSON.createObjectNode());
                     return n;
                 }, (a, api) -> {
             LinkedHashMap<String, String> m = new LinkedHashMap<>();
             JsonNode prog = program(api, a.path("program_id").asText());
             m.put("task", s(prog, "programName", 60));
+            // 校验表单：缺必填 / 超范围 / 不认识的参数都会在这里报错，让模型去追问用户；通过后用补全默认值后的参数覆盖
+            ObjectNode resolved = resolveParams(prog, a.path("params"));
+            a.set("params", resolved);
+            if (!resolved.isEmpty()) m.put("params", describeParams(prog, resolved));
             StringBuilder devs = new StringBuilder();
             for (JsonNode id : a.path("device_ids")) { if (devs.length() > 0) devs.append("、"); devs.append(label(device(api, id.asText()))); }
             m.put("devices", devs.toString());
@@ -219,9 +228,124 @@ public class AiTools {
             ObjectNode body = JSON.createObjectNode().put("title", title).put("programId", a.path("program_id").asText());
             if (!appId.isEmpty()) body.put("appId", appId);
             body.set("deviceIds", a.path("device_ids"));
+            // 表单参数与界面一致：以 prop 为键平铺在任务体里；执行前用最新的表单定义再校验一次
+            ObjectNode resolved = resolveParams(prog, a.path("params"));
+            resolved.fields().forEachRemaining(e -> body.set(e.getKey(), e.getValue()));
             JsonNode data = api.call("POST", "/social/task", body);
             return JSON.createObjectNode().put("result", "任务已创建并下发").put("taskId", s(data, "id", 30));
         });
+    }
+
+    private Tool getProgramForm() {
+        return new Tool("get_program_form", "查看某个任务功能的表单参数（名称、是否必填、取值范围、默认值、可选项）。create_task 前先看，必填项缺失要问用户。", false,
+                schema(prop("program_id", "string", "任务功能 id（来自 list_programs）")),
+                a -> {
+                    String p = opt(a, "program_id");
+                    if (!p.matches("\\d{1,20}")) throw new ToolException("program_id 必须是 list_programs 返回的 id");
+                    return JSON.createObjectNode().put("program_id", p);
+                }, null, (a, api) -> {
+            JsonNode prog = program(api, a.path("program_id").asText());
+            ArrayNode out = JSON.createArrayNode();
+            for (JsonNode f : formFields(prog)) {
+                ObjectNode o = out.addObject();
+                o.put("prop", s(f, "prop", 60)).put("label", s(f, "label", 60)).put("type", s(f, "type", 20));
+                o.put("required", f.path("required").asBoolean(false)).put("supported", SUPPORTED_TYPES.contains(f.path("type").asText()));
+                if (f.has("min")) o.set("min", f.get("min"));
+                if (f.has("max")) o.set("max", f.get("max"));
+                String def = f.path("defaultValue").asText("");
+                if (!def.isEmpty()) o.put("default", clean(def, 100));
+                if (f.path("options").isArray()) {
+                    ArrayNode opts = o.putArray("options");
+                    for (JsonNode op : f.get("options")) opts.addObject().put("value", s(op, "name", 40)).put("label", s(op, "content", 40));
+                }
+            }
+            return out;
+        });
+    }
+
+    private static final Set<String> SUPPORTED_TYPES = Set.of("input", "textarea", "inputNumber", "select");
+
+    /** 动态表单的字段定义（只取启用的）；form 可能是数组或 JSON 字符串。 */
+    static List<JsonNode> formFields(JsonNode prog) {
+        JsonNode form = prog.path("form");
+        if (form.isTextual()) { try { form = JSON.readTree(form.asText()); } catch (java.io.IOException e) { form = null; } }
+        List<JsonNode> out = new ArrayList<>();
+        if (form != null && form.isArray())
+            for (JsonNode f : form) if (!f.path("prop").asText("").isEmpty() && !"disable".equals(f.path("status").asText("enable"))) out.add(f);
+        return out;
+    }
+
+    /** 按表单定义校验并补全参数：必填缺失 / 越界 / 未知参数 / 不支持的类型 → ToolException（带说明，模型据此追问用户）。 */
+    static ObjectNode resolveParams(JsonNode prog, JsonNode given) {
+        ObjectNode out = JSON.createObjectNode();
+        List<JsonNode> fields = formFields(prog);
+        Set<String> known = new HashSet<>();
+        for (JsonNode f : fields) known.add(f.path("prop").asText());
+        List<String> problems = new ArrayList<>();
+        if (given != null && given.isObject())
+            given.fieldNames().forEachRemaining(k -> { if (!known.contains(k)) problems.add("没有这个参数：" + clean(k, 40)); });
+        for (JsonNode f : fields) {
+            String prop = f.path("prop").asText(), type = f.path("type").asText(), label = clean(f.path("label").asText(prop), 40);
+            boolean required = f.path("required").asBoolean(false);
+            JsonNode v = given == null ? null : given.get(prop);
+            boolean has = v != null && !v.isNull() && !(v.isTextual() && v.asText().isBlank());
+            if (!has) {
+                String def = f.path("defaultValue").asText("");
+                if (!def.isEmpty() && SUPPORTED_TYPES.contains(type)) { v = JSON.getNodeFactory().textNode(def); has = true; }
+            }
+            if (!has) {
+                if (required) problems.add("缺少必填参数「" + label + "」(" + prop + ")" + rangeHint(f) + (SUPPORTED_TYPES.contains(type) ? "，请询问用户" : "，这个类型的参数需要在界面里填写，机器人无法设置"));
+                continue;
+            }
+            if (!SUPPORTED_TYPES.contains(type)) { problems.add("参数「" + label + "」(" + prop + ") 的类型机器人不支持，请在界面里创建"); continue; }
+            switch (type) {
+                case "inputNumber" -> {
+                    double d;
+                    try { d = Double.parseDouble(v.asText().trim()); } catch (NumberFormatException e) { problems.add("「" + label + "」必须是数字" + rangeHint(f)); continue; }
+                    boolean integer = f.path("precision").asInt(0) == 0;
+                    if (Double.isNaN(d) || Double.isInfinite(d) || (integer && d != Math.rint(d))) { problems.add("「" + label + "」必须是整数"); continue; }
+                    if ((f.has("min") && d < f.get("min").asDouble()) || (f.has("max") && d > f.get("max").asDouble())) { problems.add("「" + label + "」超出范围" + rangeHint(f)); continue; }
+                    if (integer) out.put(prop, (long) d); else out.put(prop, d);
+                }
+                case "select" -> {
+                    String val = v.asText().trim(), hit = null;
+                    for (JsonNode op : f.path("options")) {
+                        if (val.equals(op.path("name").asText()) || val.equals(op.path("content").asText())) { hit = op.path("name").asText(); break; }
+                    }
+                    if (hit == null) {
+                        StringBuilder sb = new StringBuilder();
+                        for (JsonNode op : f.path("options")) sb.append(sb.length() > 0 ? "、" : "").append(clean(op.path("name").asText(), 30)).append('=').append(clean(op.path("content").asText(), 30));
+                        problems.add("「" + label + "」只能选：" + sb);
+                    } else out.put(prop, hit);
+                }
+                default -> {
+                    String t = v.asText();
+                    int max = f.path("maxLength").asInt(2000);
+                    if (t.length() > Math.min(max <= 0 ? 2000 : max, 2000)) problems.add("「" + label + "」太长（最多 " + Math.min(max <= 0 ? 2000 : max, 2000) + " 字）");
+                    else out.put(prop, t.replaceAll("[\\p{Cntrl}&&[^\\n]]", " ").strip());
+                }
+            }
+        }
+        if (!problems.isEmpty()) throw new ToolException(String.join("；", problems));
+        return out;
+    }
+
+    private static String rangeHint(JsonNode f) {
+        if (!f.has("min") && !f.has("max")) return "";
+        return "（范围 " + (f.has("min") ? f.get("min").asText() : "") + "~" + (f.has("max") ? f.get("max").asText() : "") + "）";
+    }
+
+    private static String describeParams(JsonNode prog, ObjectNode resolved) {
+        StringBuilder sb = new StringBuilder();
+        for (JsonNode f : formFields(prog)) {
+            JsonNode v = resolved.get(f.path("prop").asText());
+            if (v == null) continue;
+            String shown = v.asText();
+            if ("select".equals(f.path("type").asText()))
+                for (JsonNode op : f.path("options")) if (shown.equals(op.path("name").asText())) shown = op.path("content").asText(shown);
+            sb.append(sb.length() > 0 ? "；" : "").append(clean(f.path("label").asText(), 30)).append('=').append(clean(shown, 60));
+        }
+        return sb.toString();
     }
 
     // ---------------- 工具共用 ----------------

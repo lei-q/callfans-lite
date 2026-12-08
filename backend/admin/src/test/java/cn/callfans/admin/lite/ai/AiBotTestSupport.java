@@ -79,6 +79,7 @@ final class AiBotTestSupport {
         final List<String> calls = new ArrayList<>();
         final List<JsonNode> bodies = new ArrayList<>();
         String deviceName = "dev-a";
+        static final String FORM = "[{\"prop\":\"seconds\",\"label\":\"养号时长(s)\",\"type\":\"inputNumber\",\"required\":true,\"min\":1,\"max\":99999,\"precision\":0,\"status\":\"enable\"},{\"prop\":\"like_prob\",\"label\":\"点赞概率(%)\",\"type\":\"inputNumber\",\"required\":false,\"min\":1,\"max\":100,\"precision\":0,\"defaultValue\":\"30\",\"status\":\"enable\"},{\"prop\":\"ai\",\"label\":\"是否AI模型\",\"type\":\"select\",\"required\":false,\"options\":[{\"name\":\"1\",\"content\":\"是\"},{\"name\":\"0\",\"content\":\"否\"}],\"status\":\"enable\"},{\"prop\":\"search_word\",\"label\":\"搜索关键词\",\"type\":\"textarea\",\"required\":false,\"maxLength\":100,\"status\":\"enable\"},{\"prop\":\"pic\",\"label\":\"图片\",\"type\":\"uploadFile\",\"required\":false,\"status\":\"enable\"}]";
 
         @Override
         public JsonNode call(String method, String path, JsonNode body) {
@@ -97,7 +98,7 @@ final class AiBotTestSupport {
                 }
                 if (path.startsWith("/social/dynamic/form/page"))
                     return page("{\"id\":\"301\",\"programName\":\"养号\",\"programCategory\":\"YH\"}", "{\"id\":\"302\",\"programName\":\"发帖\",\"programCategory\":\"FT\"}");
-                if (path.startsWith("/social/dynamic/form/301")) return J.readTree("{\"id\":\"301\",\"programName\":\"养号\",\"programCategory\":\"YH\",\"applicationManagementId\":\"1\"}");
+                if (path.startsWith("/social/dynamic/form/301")) { ObjectNode n = (ObjectNode) J.readTree("{\"id\":\"301\",\"programName\":\"养号\",\"programCategory\":\"YH\",\"applicationManagementId\":\"1\"}"); n.set("form", J.readTree(FORM)); return n; }
                 if (path.startsWith("/social/dynamic/form/")) return J.nullNode();
                 if (method.equals("PUT") && path.equals("/social/account/bind")) return J.nullNode();
                 if (method.equals("POST") && path.equals("/social/task")) return J.readTree("{\"id\":\"9001\"}");
