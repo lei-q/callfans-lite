@@ -30,10 +30,8 @@
         logo_path AS logoPath,
         application_management_id AS applicationManagementId,
         form,
-        form2,
         script_id AS scriptId,
-        extended_column AS extendedColumn,
-        is_display_task AS isDisplayTask
+        extended_column AS extendedColumn
         FROM
         social_app_form
         WHERE

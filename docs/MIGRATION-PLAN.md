@@ -206,5 +206,45 @@ P0、P1 是前置，P2 之后才能真正切。**没有测试用的 MySQL 和 Mi
 - MyBatis 里是否还有只在 SQLite 下才成立的写法（例如 `ifnull`/`||` 字符串拼接/`group_concat` 的差异）我只做了关键字扫描，没有全量验证。
 - 数据库切换在设置页仍是禁用的（`RuntimeConfigService` 仍拒绝 `db.mode=mysql`），要等 P4 的向导。
 
-### 下一步（P2）
-迁移引擎：预检、导入、校验（先做命令行），用真实数据对测试 MySQL 做一次 dry-run，量出耗时并逐页回归。
+## 12. P2 结果（2026-12-08：迁移引擎完成，用真实数据 dry-run 通过）
+
+### 交付
+- 引擎 `framework/.../migration/DbMigrationEngine.java`（纯 JDBC，无 Spring 依赖，P4 向导直接复用）：`preCheck` / `migrate` / `verify`。
+- 命令行 `MigrationCli`：`precheck | migrate [--truncate] | verify`，源库只读打开，密码走环境变量 `MIGRATION_MYSQL_PASSWORD`（不进命令行），报告文件权限 0600；退出码 0 通过 / 1 未通过 / 2 参数或连接错误。
+- 建库脚本 `scripts/dev/build-mysql-schema.sh <mysql> <库名>`：按固定顺序建出完整单库，并统一排序规则。
+- 回归工具 `scripts/dev/mapper_explain_check.py`：把全部 Mapper 的 `select` 渲染成最简分支，逐条对 MySQL 做 `EXPLAIN`。
+- 引擎单元测试 6 条（转换规则、规范化口径）。
+
+### dry-run 实测（数据：本机真实库的备份副本，44,565 行 / 142 张表 / 21 MB）
+| 阶段 | 结果 |
+|---|---|
+| 预检 | 0.14 秒；正确拦下「目标表非空」（上游 `01` 脚本带种子数据，需显式 `--truncate`） |
+| 导入 | **1.5 秒，44,565 / 44,565 行全部导入，0 失败** |
+| 校验 | 1.3 秒，行数与每表内容摘要全部一致 |
+| 反向测试 | 故意改坏 1 个值、删 1 行：校验报出「行数不一致」和「内容摘要不一致」，并**精确给出出错的主键**，退出码 1 |
+| 自增起点 | 大 ID 表（19 位）起点正确设为 max+1 |
+| 带真实数据启动应用 | 启动 8.7 秒，后台任务 75 秒内 0 个 SQL 异常 |
+
+**停写窗口修正：** 本机数据导入加校验合计约 3 秒。含预检、备份、重启后端，**实测下限 1 分钟内**，30 分钟上限留给「几十倍数据 + 失败重试」足够。数据量增长后以 dry-run 实测为准。
+
+### dry-run 发现的真实问题（都已处理）
+| # | 问题 | 性质 | 处理 |
+|---|---|---|---|
+| 1 | `social_system_task_log.ai_log` 536 行是纯文本，MySQL 里是 JSON 列 | **上游潜在 bug**：`TaskExecutorService` 失败路径把「[标签] 原因」直接写进 JSON 列，SQLite 不挑所以没暴露，MySQL 会拒绝 | 迁移时存成 JSON 字符串（内容不丢，可校验）；**运行时改成走 `appendAiLog`（JSON 追加）** |
+| 2 | `mobile_system_notify.dept_id` 10 行为 NULL，MySQL 列 NOT NULL 有默认值 | SQLite 比 MySQL 宽松 | 迁移时用列默认值，计数报告 |
+| 3 | `social_dispatch_project.device_scope` 1 行为 NULL（NOT NULL 无默认，含义是「设备数量」） | 前端没传、SQLite 放过 | 迁移时按 0；**运行时新建项目缺省按 0** |
+| 4 | `LiteAdbDeviceService` 用 `IS NOT (子查询)` | SQLite 专用的空值安全比较 | 改成 `COALESCE(...) <> COALESCE(...)` |
+| 5 | 数据中心账号快照查询依赖 SQLite 的 `rowid`，Lite 配置固定走这条 | MySQL 下该查询返回空，**数据中心账号数据会空白** | 加 MySQL 分支（窗口函数，只对传入账号分区） |
+| 6 | 一个库里混着 3 种排序规则（上游 84 张表自己就混） | 分库时不相遇，合库后字符串比较报 `Illegal mix of collations` | 建库最后一步统一成 `utf8mb4_unicode_ci` |
+| 7 | `DynamicFormMapper#queryDynamicFormById` 查不存在的列 `form2`、`is_display_task` | 上游遗留，SQLite 和 MySQL 都会报错 | 去掉这两列 |
+
+**未处理、已记录：** `SystemPlanMapper#list` 引用不存在的表 `social_task_comment`（上游建表脚本里也没有，SQLite 和 MySQL 都一样）。涉及计划详情的业务逻辑，需要你确认这个查询是否还在用。
+
+### 没验证 / 已知缺口
+- **Mapper 回归只覆盖了 54 条 select**（启发式渲染的最简分支；11 条失败里 8 条是渲染残留的假报错、2 条是上面 #7 和 `social_task_comment`、1 条见下）。注解式 SQL、MyBatis-Plus 条件构造、被略过的动态分支，**没有覆盖**。
+- **没有登录态，没法在界面上逐页点**：应用的登录依赖 OneCloud 会话，沙箱里伪造不划算。所以「逐页回归」目前是接口之下的 SQL 级回归，不是界面回归。
+- 数据只有 44 千行；性能数据（大表、索引命中）没有评估。
+- MinIO 侧（P3）还没做。
+
+### 下一步
+P3 存储同步引擎（本地目录 → MinIO，幂等、校验）；P4 设置页向导、切换、反向导出回滚。

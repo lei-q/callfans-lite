@@ -338,7 +338,7 @@ public class LiteAdbDeviceService {
                 + "SELECT ?, d.id, d.device_ip, d.device_idx, d.device_aliases, d.brand, d.device_status, 0, now(), now(), '1', '1', 0, 0, 100 "
                 + "FROM mobile_device d WHERE d.arm_id=? AND d.deleted=0 AND NOT EXISTS (SELECT 1 FROM social_mobile_suite_org o WHERE o.suite_id=? AND o.device_id=d.id AND o.deleted=0)", suite, sid, suite);
         jdbc.update("UPDATE social_mobile_suite_org SET device_state=(SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id) "
-                + "WHERE suite_id=? AND deleted=0 AND device_state IS NOT (SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id)", suite);
+                + "WHERE suite_id=? AND deleted=0 AND COALESCE(device_state, '') <> COALESCE((SELECT d.device_status FROM mobile_device d WHERE d.id=social_mobile_suite_org.device_id), '')", suite);
         jdbc.update("UPDATE social_mobile_suite SET amount=(SELECT COUNT(*) FROM social_mobile_suite_org o WHERE o.suite_id=? AND o.deleted=0) WHERE id=?", suite, suite);
     }
 

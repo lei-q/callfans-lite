@@ -1974,7 +1974,7 @@
         的最新一行（collection_time DESC, rowid DESC）。
         写法：由传入的账号 id 列表生成驱动行 → 每个账号一次相关子查询（走 (account_id, collection_time) 索引，
         LIMIT 1 即停）→ 再按 rowid 回表取列。不做整表窗口函数分区。
-        仅 SQLite 方言可用（依赖 rowid）；MySQL（TDengine 模式）不会调用本查询。
+        SQLite 分支依赖 rowid；MySQL 分支用窗口函数（见下）。
     -->
     <select id="selectUserInfoSnapshots" resultType="cn.callfans.social.api.config.api.vo.datacenter.UserInfoSnapshotVO">
         <if test="_databaseId == 'sqlite'">
@@ -2007,7 +2007,23 @@
         JOIN social_s_xhs_user_info_ocr o ON o.rowid = r.rid
         </if>
         <if test="_databaseId != 'sqlite'">
-        SELECT NULL AS accountId WHERE 1=0
+        <!-- MySQL（高性能模式）：没有 rowid，用窗口函数；只对传入的账号分区（WHERE account_id IN），不扫全表。
+             同一时间戳下用 id 倒序保证结果确定。 -->
+        SELECT x.account_id AS accountId, x.nickname AS nickname, x.fans AS fans, x.follows AS follows, x.interaction AS interaction
+        FROM (
+            SELECT o.account_id, o.nickname, o.fans, o.follows, o.interaction,
+                   ROW_NUMBER() OVER (PARTITION BY o.account_id ORDER BY o.collection_time DESC, o.id DESC) AS rn
+            FROM social_s_xhs_user_info_ocr o
+            WHERE o.account_id IN
+                <foreach collection="accountIds" item="aid" open="(" separator="," close=")">#{aid}</foreach>
+                <if test="beforeExclusive != null">
+                    AND o.collection_time &lt; #{beforeExclusive}
+                </if>
+                <if test="untilExclusive != null">
+                    AND o.collection_time &lt; #{untilExclusive}
+                </if>
+        ) x
+        WHERE x.rn = 1
         </if>
     </select>
 

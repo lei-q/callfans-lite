@@ -102,6 +102,8 @@ public class TaskExecutorService {
     @Resource
     private ISystemTaskLogService systemTaskLogService;
     @Resource
+    private cn.callfans.social.api.config.api.repository.SystemTaskLogRepository systemTaskLogRepository;
+    @Resource
     private DispatchDevicePoolRepository dispatchDevicePoolRepository;
 
     @Resource
@@ -940,15 +942,19 @@ public class TaskExecutorService {
         if (systemTaskLog != null && systemTaskLog.getId() != null && isStillActiveStatus(systemTaskLog.getTaskStatus())) {
             systemTaskLog.setTaskStatus(TaskStatusEnum.FAIL);
             systemTaskLog.setEndTime(LocalDateTime.now());
-            String existingLog = systemTaskLog.getAiLog();
-            String combined = (existingLog == null ? "" : existingLog + "\n")
-                    + logTag + " " + errorReason;
-            // aiLog 字段最大长度兜底
-            if (combined.length() > 2000) {
-                combined = combined.substring(combined.length() - 2000);
+            // ai_log 在 MySQL 里是 JSON 数组列：不能再把「[标签] 原因」这种纯文本直接写进去（会被 MySQL 拒绝，SQLite 不挑所以以前没暴露）。
+            // 状态更新这里不带 aiLog，错误原因用与 RPA 上送同一结构的 JSON 追加。
+            String reasonText = logTag + " " + errorReason;
+            if (reasonText.length() > 2000) {
+                reasonText = reasonText.substring(reasonText.length() - 2000);
             }
-            systemTaskLog.setAiLog(combined);
+            systemTaskLog.setAiLog(null);
             systemTaskLogService.updateById(systemTaskLog);
+            try {
+                systemTaskLogRepository.appendAiLog(Long.valueOf(systemTaskLog.getId()), reasonText);
+            } catch (NumberFormatException e) {
+                log.warn("{}: 任务日志编号不是数字，未追加失败原因, logId={}", scene, systemTaskLog.getId());
+            }
             log.warn("{}: SystemTaskLog → FAIL, logId={}", scene, systemTaskLog.getId());
         }
 

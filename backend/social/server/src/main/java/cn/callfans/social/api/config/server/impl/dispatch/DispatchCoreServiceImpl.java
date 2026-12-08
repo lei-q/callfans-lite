@@ -301,6 +301,10 @@ public class DispatchCoreServiceImpl implements DispatchCoreService {
         }
         DispatchProject bean = BeanUtil.toBean(dto, DispatchProject.class);
         bean.setProjectStatus(ProjectStatusEnum.CONFIGURING);
+        // 设备范围（设备数量）：MySQL 里这列是 NOT NULL 无默认值，前端没传时按 0 台，避免高性能模式下新建项目失败
+        if (bean.getDeviceScope() == null) {
+            bean.setDeviceScope(0);
+        }
         // autoStart 缺省 false（历史项目/未传均不会被 ProjectAutoStartJob 误启动）
         if (bean.getAutoStart() == null) {
             bean.setAutoStart(Boolean.FALSE);
