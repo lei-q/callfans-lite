@@ -562,3 +562,49 @@ html[data-ui='shell'] .bg-sidebar:not(.bg-sidebar-deep) > .vben-scrollbar {
 html[data-ui='shell'][data-shell='darwin'] .bg-sidebar:not(.bg-sidebar-deep) .vben-sidebar-collapse-btn {
   top: 8px !important;
 }
+
+/* ---------- 输入框：聚焦环只由外层包装画一圈 ----------
+   全局 :focus-visible 轮廓会同时作用在内层 <input>/<textarea> 上，和外层包装的聚焦环叠成双层边框；
+   键盘焦点仍然可见（外层包装在 :focus-within 时有主色描边）。 */
+html[data-ui='shell'] .el-input__inner:focus-visible,
+html[data-ui='shell'] .el-textarea__inner:focus-visible,
+html[data-ui='shell'] .el-select__input:focus-visible,
+html[data-ui='shell'] .el-input-number input:focus-visible,
+html[data-ui='shell'] .el-cascader input:focus-visible,
+html[data-ui='shell'] .el-date-editor input:focus-visible,
+html[data-ui='shell'] .el-autocomplete input:focus-visible,
+html[data-ui='shell'] .el-input__wrapper:focus-within,
+html[data-ui='shell'] input.el-input__inner {
+  outline: none;
+}
+
+/* 多行输入框本身就是外层，聚焦时画一圈（与单行输入框一致），不叠轮廓 */
+html[data-ui='shell'] .el-textarea__inner:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px hsl(var(--primary)) inset, 0 0 0 3px hsl(var(--primary) / 20%);
+}
+
+/* 校验失败时保持红色描边，聚焦也不被主色盖掉 */
+html[data-ui='shell'] .el-form-item.is-error .el-input__wrapper,
+html[data-ui='shell'] .el-form-item.is-error .el-textarea__inner,
+html[data-ui='shell'] .el-form-item.is-error .el-select__wrapper {
+  box-shadow: 0 0 0 1px hsl(var(--destructive)) inset !important;
+}
+
+/* 禁用态：灰底、不可点光标 */
+html[data-ui='shell'] .el-input.is-disabled .el-input__wrapper,
+html[data-ui='shell'] .el-textarea.is-disabled .el-textarea__inner {
+  background-color: hsl(var(--muted));
+  cursor: not-allowed;
+}
+
+/* 输入框内的清除/下拉图标与文字垂直居中，高度统一 */
+html[data-ui='shell'] .el-input__wrapper {
+  align-items: center;
+}
+
+/* 聚焦环用 :focus-within 判断（不依赖 Element Plus 的 is-focus 类，窗口失焦/程序化聚焦时也一致） */
+html[data-ui='shell'] .el-input__wrapper:focus-within,
+html[data-ui='shell'] .el-select__wrapper:focus-within {
+  box-shadow: 0 0 0 1px hsl(var(--primary)) inset, 0 0 0 3px hsl(var(--primary) / 20%);
+}
