@@ -11,7 +11,7 @@ import type {
   AiTurn,
 } from '#/api/core/ai-bot';
 
-import { nextTick, onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
@@ -38,7 +38,27 @@ interface ChatItem {
 
 const emit = defineEmits<{ openSettings: [] }>();
 
-const items = ref<ChatItem[]>([]);
+const HISTORY_KEY = 'callfans.aibot.history';
+
+/** 读取上次的对话记录（只恢复文字；待确认卡片和后端会话不恢复，旧的卡片不能再执行） */
+function loadHistory(): ChatItem[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter(
+        (i) =>
+          i &&
+          typeof i.text === 'string' &&
+          (i.role === 'user' || i.role === 'assistant'),
+      )
+      .map((i) => ({ error: !!i.error, role: i.role, text: i.text }));
+  } catch {
+    return [];
+  }
+}
+
+const items = ref<ChatItem[]>(loadHistory());
 const input = ref('');
 const busy = ref(false);
 const conversationId = ref('');
@@ -46,6 +66,26 @@ const models = ref<AiModelList | null>(null);
 const box = ref<HTMLElement | null>(null);
 /** 已处理（确认/取消）的待确认卡片 id → 结果 */
 const resolved = ref<Record<string, 'approved' | 'declined'>>({});
+
+watch(
+  items,
+  (v) => {
+    try {
+      const keep = v
+        .filter((i) => i.text)
+        .slice(-100)
+        .map((i) => ({
+          error: !!i.error,
+          role: i.role,
+          text: i.text.slice(0, 8000),
+        }));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(keep));
+    } catch {
+      /* 存储不可用就只保留在内存里 */
+    }
+  },
+  { deep: true },
+);
 
 async function loadModels() {
   try {

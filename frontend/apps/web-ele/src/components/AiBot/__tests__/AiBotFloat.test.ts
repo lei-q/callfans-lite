@@ -33,6 +33,13 @@ const mountIt = () =>
     },
   });
 
+const isHidden = () => {
+  const el = document.querySelector(
+    '[data-testid="ai-float-panel"]',
+  ) as HTMLElement | null;
+  return !el || el.style.display === 'none';
+};
+
 describe('aiBotFloat', () => {
   it('点击悬浮球展开悬浮窗口，再点收起', async () => {
     const w = mountIt();
@@ -41,7 +48,7 @@ describe('aiBotFloat', () => {
       '[data-testid="ai-float-ball"]',
     ) as HTMLElement;
     expect(ball).toBeTruthy();
-    expect(document.querySelector('[data-testid="ai-float-panel"]')).toBeNull();
+    expect(isHidden()).toBe(true);
     ball.dispatchEvent(
       new MouseEvent('pointerdown', {
         bubbles: true,
@@ -67,7 +74,7 @@ describe('aiBotFloat', () => {
       new MouseEvent('pointerup', { bubbles: true, clientX: 10, clientY: 10 }),
     );
     await flushPromises();
-    expect(document.querySelector('[data-testid="ai-float-panel"]')).toBeNull();
+    expect(isHidden()).toBe(true);
     w.unmount();
   });
 
@@ -122,7 +129,7 @@ describe('aiBotFloat', () => {
       }),
     );
     await flushPromises();
-    expect(document.querySelector('[data-testid="ai-float-panel"]')).toBeNull();
+    expect(isHidden()).toBe(true);
     expect(localStorage.getItem('callfans.aibot.pos')).toBeTruthy();
     w.unmount();
   });

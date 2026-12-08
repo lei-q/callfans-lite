@@ -42,6 +42,7 @@ function mountChat() {
 describe('aiBotChat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     api.listAiModels.mockResolvedValue({
       activeId: 'm1',
       fileState: 'OK',
@@ -173,5 +174,34 @@ describe('aiBotChat', () => {
     await btn.trigger('click');
     expect(api.resetAiConversation).toHaveBeenCalledWith('c3');
     expect(w.findAll('.ai-msg').length).toBe(0);
+  });
+
+  it('重新打开（重新挂载）后恢复文字记录；新对话会清掉记录', async () => {
+    api.sendAiMessage.mockResolvedValue({
+      conversationId: 'c9',
+      error: null,
+      pending: [],
+      reply: '你好，我是小法',
+      steps: [],
+    });
+    api.resetAiConversation.mockResolvedValue(undefined);
+    const w1 = mountChat();
+    await flushPromises();
+    await w1.find('textarea').setValue('hi');
+    await w1.find('[data-testid="ai-send"]').trigger('click');
+    await flushPromises();
+    w1.unmount();
+
+    const w2 = mountChat();
+    await flushPromises();
+    expect(w2.text()).toContain('hi');
+    expect(w2.text()).toContain('你好，我是小法');
+    const btn = w2
+      .findAll('button')
+      .find((b) => b.text() === 'aiBot.chat.newChat')!;
+    await btn.trigger('click');
+    await flushPromises();
+    w2.unmount();
+    expect(mountChat().text()).not.toContain('你好，我是小法');
   });
 });

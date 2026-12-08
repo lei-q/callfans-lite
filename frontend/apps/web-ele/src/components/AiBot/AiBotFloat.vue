@@ -122,8 +122,9 @@ function panelStyle() {
 
 <template>
   <Teleport to="body">
+    <!-- 用 v-show：关闭窗口只是隐藏，对话不会丢 -->
     <div
-      v-if="open"
+      v-show="open"
       class="ai-float-panel"
       :style="panelStyle()"
       data-testid="ai-float-panel"
