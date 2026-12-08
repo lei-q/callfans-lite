@@ -4,19 +4,22 @@
  * 位置记在 localStorage；拖动超过 4px 视为拖动，不触发点击。
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
 
 import { $t } from '@vben/locales';
 
-import { ChatDotRound, Close } from '@element-plus/icons-vue';
+import { Close, Setting } from '@element-plus/icons-vue';
 
+import AiModelCard from '#/views/Platform/pages/system/AiModelCard.vue';
+
+import AiBotAvatar from './AiBotAvatar.vue';
 import AiBotChat from './AiBotChat.vue';
 
 const POS_KEY = 'callfans.aibot.pos';
-const SIZE = 48;
+const SIZE = 56;
 
 const open = ref(false);
-const router = useRouter();
+const settingsOpen = ref(false);
+const chat = ref<InstanceType<typeof AiBotChat> | null>(null);
 const pos = ref({ x: 0, y: 0 });
 let drag: null | {
   moved: boolean;
@@ -87,12 +90,13 @@ onMounted(() => {
 });
 onBeforeUnmount(() => window.removeEventListener('resize', onResize));
 
+/** 直接在窗口里弹出模型配置（不跳转页面，没有菜单权限也能配） */
 function openSettings() {
-  open.value = false;
-  // 模型配置在「设置 → 高性能设置」页面里（AI 模型卡片）
-  void router
-    .push({ path: '/applicationSystem/highPerformance' })
-    .catch(() => {});
+  settingsOpen.value = true;
+}
+
+function onSettingsClosed() {
+  void chat.value?.loadModels();
 }
 
 /** 面板贴着悬浮球：球在屏幕下半部分就向上展开，右半部分就向左展开 */
@@ -125,18 +129,32 @@ function panelStyle() {
       data-testid="ai-float-panel"
     >
       <div class="ai-float-head">
-        <span>{{ $t('aiBot.title') }}</span>
-        <button
-          type="button"
-          class="ai-float-close"
-          :aria-label="$t('aiBot.chat.close')"
-          @click="open = false"
-        >
-          <el-icon><Close /></el-icon>
-        </button>
+        <span class="ai-float-title">
+          <AiBotAvatar :size="26" />
+          {{ $t('aiBot.title') }}
+        </span>
+        <span>
+          <button
+            type="button"
+            class="ai-float-close"
+            :aria-label="$t('aiBot.chat.configure')"
+            data-testid="ai-float-settings"
+            @click="openSettings"
+          >
+            <el-icon><Setting /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="ai-float-close"
+            :aria-label="$t('aiBot.chat.close')"
+            @click="open = false"
+          >
+            <el-icon><Close /></el-icon>
+          </button>
+        </span>
       </div>
       <div class="ai-float-body">
-        <AiBotChat @open-settings="openSettings" />
+        <AiBotChat ref="chat" @open-settings="openSettings" />
       </div>
     </div>
     <button
@@ -150,8 +168,17 @@ function panelStyle() {
       @pointermove="onMove"
       @pointerup="onUp"
     >
-      <el-icon :size="22"><ChatDotRound /></el-icon>
+      <AiBotAvatar :size="56" />
     </button>
+    <el-dialog
+      v-model="settingsOpen"
+      :title="$t('aiBot.settings.title')"
+      width="640px"
+      append-to-body
+      @closed="onSettingsClosed"
+    >
+      <AiModelCard />
+    </el-dialog>
   </Teleport>
 </template>
 
@@ -162,17 +189,16 @@ function panelStyle() {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   padding: 0;
-  color: #fff;
   cursor: grab;
   touch-action: none;
   user-select: none;
-  background: var(--el-color-primary);
+  background: transparent;
   border: 0;
   border-radius: 9999px;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
 }
 
 .ai-float-ball:active {
@@ -199,7 +225,14 @@ function panelStyle() {
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
+.ai-float-title {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .ai-float-close {
+  margin-left: 4px;
   padding: 2px;
   color: inherit;
   cursor: pointer;

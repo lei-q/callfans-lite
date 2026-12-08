@@ -6,17 +6,31 @@ import { describe, expect, it, vi } from 'vitest';
 import AiBotFloat from '../AiBotFloat.vue';
 
 vi.mock('@vben/locales', () => ({ $t: (k: string) => k }));
-vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn().mockResolvedValue(undefined) }),
+vi.mock('#/views/Platform/pages/system/AiModelCard.vue', () => ({
+  default: { template: '<div data-testid="model-card-stub" />' },
 }));
 vi.mock('../AiBotChat.vue', () => ({
-  default: { template: '<div data-testid="chat-stub" />' },
+  default: {
+    emits: ['openSettings'],
+    methods: { loadModels() {} },
+    template:
+      '<button data-testid="chat-stub" @click="$emit(\'openSettings\')" />',
+  },
 }));
 
 const mountIt = () =>
   mount(AiBotFloat, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus] },
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        ElDialog: {
+          props: ['modelValue'],
+          template:
+            '<div v-if="modelValue" data-testid="dialog-stub"><slot /></div>',
+        },
+      },
+    },
   });
 
 describe('aiBotFloat', () => {
@@ -54,6 +68,29 @@ describe('aiBotFloat', () => {
     );
     await flushPromises();
     expect(document.querySelector('[data-testid="ai-float-panel"]')).toBeNull();
+    w.unmount();
+  });
+
+  it('聊天里点「先配置模型」直接弹出模型配置，不跳转页面', async () => {
+    const w = mountIt();
+    await flushPromises();
+    const ball = document.querySelector(
+      '[data-testid="ai-float-ball"]',
+    ) as HTMLElement;
+    ball.dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 1, clientY: 1 }),
+    );
+    ball.dispatchEvent(
+      new MouseEvent('pointerup', { bubbles: true, clientX: 1, clientY: 1 }),
+    );
+    await flushPromises();
+    (
+      document.querySelector('[data-testid="chat-stub"]') as HTMLElement
+    ).click();
+    await flushPromises();
+    expect(
+      document.querySelector('[data-testid="model-card-stub"]'),
+    ).toBeTruthy();
     w.unmount();
   });
 

@@ -25,6 +25,8 @@ import {
   sendAiMessage,
 } from '#/api/core/ai-bot';
 
+import AiBotAvatar from './AiBotAvatar.vue';
+
 interface ChatItem {
   error?: boolean;
   pending?: AiPendingAction[];
@@ -188,6 +190,7 @@ defineExpose({ loadModels });
 
     <div ref="box" class="ai-chat-body">
       <div v-if="items.length === 0" class="ai-chat-hint">
+        <AiBotAvatar :size="64" class="ai-hint-avatar" />
         <p>{{ $t('aiBot.chat.welcome') }}</p>
         <ul>
           <li>{{ $t('aiBot.chat.example1') }}</li>
@@ -267,6 +270,7 @@ defineExpose({ loadModels });
         </div>
       </div>
       <div v-if="busy" class="ai-msg ai-msg-assistant ai-thinking">
+        <AiBotAvatar :size="22" thinking />
         {{ $t('aiBot.chat.thinking') }}
       </div>
     </div>
@@ -391,7 +395,14 @@ defineExpose({ loadModels });
   gap: 8px;
   margin-top: 8px;
 }
+.ai-hint-avatar {
+  margin: 8px auto 12px;
+}
+
 .ai-thinking {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
