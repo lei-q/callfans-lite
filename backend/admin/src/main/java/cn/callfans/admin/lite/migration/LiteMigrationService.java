@@ -388,6 +388,8 @@ public class LiteMigrationService {
             step(j, "数据库预检", () -> {
                 DbMigrationEngine.Report r = e.preCheck();
                 List<String> errs = r.errors.stream().filter(x -> !(owned && x.startsWith("目标表不是空的"))).toList();
+                if (!owned && errs.stream().anyMatch(x -> x.startsWith("目标库缺表")))
+                    throw new StepFailed("目标库里已有内容，且不是向导建的、结构也不完整，不会改动它。请换一个空库（或不存在的库名）");
                 if (!errs.isEmpty()) throw new StepFailed("预检未通过：" + errs.stream().limit(3).toList() + (errs.size() > 3 ? " 等 " + errs.size() + " 项" : ""));
                 if (!owned && r.targetRows.values().stream().anyMatch(n -> n > 0)) throw new StepFailed("目标库有数据且不是向导导入的，不会覆盖");
                 return null;
