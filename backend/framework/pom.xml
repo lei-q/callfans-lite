@@ -99,6 +99,17 @@
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
         </dependency>
+        <!-- 存储迁移引擎（StorageSyncEngine）用 MinIO 客户端；运行时由 admin 经 tools-oss 带入，这里只参与编译和测试 -->
+        <dependency>
+            <groupId>io.minio</groupId>
+            <artifactId>minio</artifactId>
+            <version>8.5.10</version>
+            <scope>provided</scope>
+            <exclusions>
+                <!-- 只用于 snowball 批量上传，本模块不用；离线仓库里 1.26.0 没有 jar -->
+                <exclusion><groupId>org.apache.commons</groupId><artifactId>commons-compress</artifactId></exclusion>
+            </exclusions>
+        </dependency>
 <!-- 测试：Lite 内置 Redis 启动器的集成测试 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
