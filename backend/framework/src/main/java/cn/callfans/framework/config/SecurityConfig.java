@@ -115,6 +115,8 @@ public class SecurityConfig {
                                 "/lan/**", "/lan-ws/**", "/lan-bgs/**",
                                 // Lite 本地脚本执行器（控制器自己校验：仅回环地址、无 Origin 头）
                                 "/rpa-local/**",
+                                // Lite 桌面外壳查询「是否空闲」决定何时安装更新（控制器自己校验：仅回环地址、无 Origin 头，只返回数量）
+                                "/lite/update/idle",
                                 // Lite 的 VMess 协议服务（控制器自己校验：仅回环地址、无 Origin 头）
                                 "/api/v1/outbounds/**", "/api/v1/proxies",
                                 "/favicon.ico", "/swagger-resources/**", "/webjars/**", "/v2/**", "/swagger-ui.html/**", "/doc.html", "/v3/**",

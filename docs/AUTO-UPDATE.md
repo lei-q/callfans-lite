@@ -1,0 +1,47 @@
+# 应用自动更新：设计与验证说明
+
+## 行为
+
+1. **每天自动检测一次**：应用启动 45 秒后检测一次，之后每小时看一眼，距上次检测满 24 小时才再检测（时间记在 `~/CallFans/config/update-state.json`）。也可在「高性能设置 → 应用更新」里手动检测。
+2. **有新版本就提示下载**：右上角弹通知（下载 / 忽略此版本），设置页里的卡片也会显示。忽略的版本不再自动提示，手动检测仍会提示。
+3. **下载后校验**：下载到 `~/CallFans/updates/`，用 Release 里的 `SHA256SUMS.txt` 校验；没有校验和文件或哈希不一致一律丢弃，不安装。
+4. **空闲才安装**：下载完成后每分钟问一次本机后端（`GET /lite/update/idle`，数设备任务的排队+运行数），**连续两次空闲**才弹窗询问「现在安装并重启 / 稍后」；选稍后 1 小时后再问。在界面点「立即安装」也一样：有任务在执行就拒绝。查不到后端也当作不空闲。
+5. **安装**：
+   - macOS：应用退出后由临时脚本挂载 dmg → 备份旧 app → `ditto` 新 app → `codesign --verify` → 失败则还原 → 重新打开。
+   - Windows：应用退出后静默运行 NSIS 安装程序（`/S`）。
+
+## 更新源
+
+默认 `https://api.github.com/repos/lei-q/callfans-lite/releases/latest`（公开仓库，匿名即可；只看正式版，不含预发布和草稿）。
+可在 `~/CallFans/config/update.json` 写 `{"feedUrl": "https://..."}` 换成别的源（必须 https）。
+**依赖 CI 的产物命名**：`CallFans-Lite-<版本>-<mac|win>-<x64|arm64>.<dmg|exe>` 和 `SHA256SUMS.txt`（见 `docs/CI-CD.md`），改命名要同步改 `desktop/updater-core.js` 的 `pickAssets`。
+
+## 为什么不用 electron-updater
+
+macOS 的自动更新（Squirrel.Mac）要求应用有开发者签名，当前只有 ad-hoc 签名，用不了；所以自己实现「校验哈希 + 退出后替换」。
+
+## 安全
+
+- 只信任 https（本机调试 http://127.0.0.1 除外），重定向最多 5 次；响应与安装包大小有上限。
+- 不校验哈希不安装；安装包文件权限 0600；`/lite/update/idle` 仅回环、不能带 Origin、免登录、只返回数量。
+- IPC 只响应本机后端页面发来的请求。
+- 安装包没有开发者签名也没有公证：校验哈希只能保证「下载的就是 Release 里发布的那个文件」，不能防止 Release 本身被替换（如 GitHub 账号被盗）。
+
+## 代码
+
+- `desktop/updater-core.js`（版本比较、选包、校验和、检测节奏、空闲判定）、`desktop/updater.js`（检测/下载/校验/等空闲/安装流程）、`desktop/main.js`（接入、安装脚本、IPC）、`desktop/preload.js`（暴露给页面）。
+- 后端 `LiteUpdateController`、`LiteScriptRunner.activeCount()`；前端 `AppUpdateCard.vue`、`AppUpdateWatcher.vue`、`api/core/app-update.ts`。
+
+## 验证
+
+- `cd desktop && npm test`：14 个（版本比较、选包、校验和、https 限制、每日节奏、空闲门；本地假 Release 服务跑通 检测→下载→哈希校验、哈希错误丢弃、缺校验和拒绝、忽略版本、空闲/忙碌时的立即安装、检测失败）。
+- 后端 `LiteUpdateControllerTest`（空闲/忙碌、非回环与带 Origin 被拒）；前端 `AppUpdate.test.ts`。
+- 对真实的 GitHub Release 验证了检测（1.0.32 发现 1.0.33；1.0.33 判定为最新）。
+
+## 未验证
+
+- **真实的下载 + 安装 + 重启**（没有比 1.0.33 更新的 Release 可供实装；macOS 替换脚本、Windows 静默安装都没有在真机上跑过）。
+- 「连续两次空闲后弹窗」的定时流程（每分钟轮询，没有写端到端用例）。
+- Windows 的 NSIS `/S` 静默安装行为和安装后是否自动启动。
+- 未签名应用在 macOS 上被替换后是否触发新的 Gatekeeper 提示（预期不会，因为下载不带隔离属性，但没实测）。
+- 空闲只统计「设备任务排队/运行中」，不包含计划里即将到点但尚未排队的任务。

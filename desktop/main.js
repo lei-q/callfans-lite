@@ -8,6 +8,7 @@ const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { createUpdater } = require('./updater');
 
 const PREFERRED_PORT = 13200;
 const IS_WIN = process.platform === 'win32';
@@ -309,6 +310,70 @@ ipcMain.handle('callfans:restart-backend', (e) => {
   return { ok: true, started: true };
 });
 
+// ---------------------------------------------------------------- 自动更新
+// 每天检测一次新版本（GitHub Release）；有新版本在界面提示，用户点下载后校验哈希，等没有任务执行时再询问并安装。
+function installUpdate(installerPath) {
+  return new Promise((resolve, reject) => {
+    if (process.platform === 'darwin') {
+      const appBundle = path.resolve(process.execPath, '..', '..', '..');
+      if (!appBundle.endsWith('.app')) return reject(new Error('当前不是安装版，无法自动安装'));
+      const script = path.join(os.tmpdir(), `callfans-update-${process.pid}.sh`);
+      fs.writeFileSync(script, [
+        '#!/bin/bash',
+        'PID="$1"; DMG="$2"; APP="$3"',
+        'while kill -0 "$PID" 2>/dev/null; do sleep 1; done',
+        'MNT="$(mktemp -d /tmp/callfans-upd.XXXXXX)"',
+        'hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null || { open "$APP"; exit 1; }',
+        'SRC="$(ls -d "$MNT"/*.app | head -1)"',
+        'BAK="$APP.update-backup"',
+        'rm -rf "$BAK"',
+        'if mv "$APP" "$BAK" && ditto "$SRC" "$APP" && codesign --verify --deep --strict "$APP"; then rm -rf "$BAK"; else rm -rf "$APP"; mv "$BAK" "$APP"; fi',
+        'hdiutil detach "$MNT" -quiet; rm -rf "$MNT" "$0"',
+        'open "$APP"',
+      ].join('\n'), { mode: 0o700 });
+      spawn('/bin/bash', [script, String(process.pid), installerPath, appBundle], { detached: true, stdio: 'ignore' }).unref();
+    } else if (IS_WIN) {
+      // 应用退出后再静默运行安装程序（NSIS 安装完会自动启动应用）
+      spawn('cmd.exe', ['/c', `ping 127.0.0.1 -n 5 >nul & "${installerPath}" /S`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } else {
+      return reject(new Error('当前系统不支持自动安装'));
+    }
+    resolve();
+    quitApp();
+  });
+}
+
+const updater = createUpdater({
+  currentVersion: app.getVersion(),
+  platform: process.platform,
+  arch: process.arch,
+  home: HOME,
+  getPort: () => port,
+  notify: (st) => { if (win && !win.isDestroyed()) win.webContents.send('callfans:update', st); },
+  askInstall: async (version) => {
+    if (win) showWindow();
+    const r = await dialog.showMessageBox(win || undefined, {
+      type: 'question', buttons: ['现在安装并重启', '稍后'], defaultId: 0, cancelId: 1,
+      message: `当前没有任务在执行，可以安装新版本 ${version} 了。`,
+      detail: '安装会关闭并重启应用（约 1 分钟）。选「稍后」会在 1 小时后再提醒。',
+    });
+    return r.response === 0;
+  },
+  install: installUpdate,
+  log: (m) => console.log('[updater]', m),
+});
+
+// 只放行本机后端页面发来的请求
+function fromApp(e) {
+  const url = e.senderFrame && e.senderFrame.url;
+  return !!(origin && url && url.startsWith(origin));
+}
+ipcMain.handle('callfans:update-state', (e) => (fromApp(e) ? updater.getState() : null));
+ipcMain.handle('callfans:update-check', (e) => (fromApp(e) ? updater.check({ manual: true }) : null));
+ipcMain.handle('callfans:update-download', (e) => (fromApp(e) ? updater.download() : null));
+ipcMain.handle('callfans:update-install-now', (e) => (fromApp(e) ? updater.installNow() : { ok: false, reason: 'forbidden' }));
+ipcMain.handle('callfans:update-skip', (e) => (fromApp(e) ? updater.skip() : null));
+
 // ---------------------------------------------------------------- 启动流程
 async function boot() {
   try {
@@ -340,6 +405,7 @@ app.whenReady().then(async () => {
     permission === 'media' ? isLocalPage(origin) && (!details || details.mediaType === 'audio') : false);
   buildMenu();
   createWindow();
+  updater.start();
   buildTray();
   boot();
   app.on('activate', () => showWindow());

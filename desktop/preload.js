@@ -26,7 +26,17 @@ function subscribe(name, cb) {
   return () => listeners.get(name).delete(cb);
 }
 
+// 应用更新：状态由主进程推送（'callfans:update'），页面也可主动读取
+const updateListeners = new Set();
+ipcRenderer.on('callfans:update', (_e, st) => updateListeners.forEach((cb) => { try { cb(st); } catch { /* ignore */ } }));
+
 contextBridge.exposeInMainWorld('callfansDesktop', {
+  getUpdateState: () => ipcRenderer.invoke('callfans:update-state'),
+  checkUpdate: () => ipcRenderer.invoke('callfans:update-check'),
+  downloadUpdate: () => ipcRenderer.invoke('callfans:update-download'),
+  installUpdateNow: () => ipcRenderer.invoke('callfans:update-install-now'),
+  skipUpdate: () => ipcRenderer.invoke('callfans:update-skip'),
+  onUpdateState: (cb) => { if (typeof cb !== 'function') return () => {}; updateListeners.add(cb); return () => updateListeners.delete(cb); },
   platform: process.platform,   // 页面据此给无边框窗口的红绿灯让位
   restartBackend: () => ipcRenderer.invoke('callfans:restart-backend'),
   onConfigRolledBack: (cb) => subscribe('config-rolled-back', cb),

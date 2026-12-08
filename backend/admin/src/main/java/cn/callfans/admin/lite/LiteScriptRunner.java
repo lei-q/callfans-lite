@@ -453,6 +453,13 @@ public class LiteScriptRunner {
     }
 
     public Job job(String id) { return jobs.get(id); }
+    /** 排队中 + 运行中的设备任务数（自动更新据此判断是否空闲）。 */
+    public int activeCount() {
+        int n = 0;
+        for (Job j : jobs.values()) for (Task t : j.tasks) if ("Waiting".equals(t.state) || "Running".equals(t.state)) n++;
+        return n;
+    }
+
     public Optional<Job> jobByName(String name) { return jobs.values().stream().filter(j -> j.name.equals(name)).max(Comparator.comparingLong(j -> j.createTime)); }
 
     /** 日志里 TEXT_LINK>…<TEXT_LINK 之间的发帖链接 */

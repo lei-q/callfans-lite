@@ -1,0 +1,23 @@
+{
+  "appUpdate": {
+    "title": "App Update",
+    "desc": "Checks for a new version once a day. When one is found you are asked to download it; after download and verification it is installed only when no tasks are running.",
+    "current": "Current version",
+    "lastCheck": "Last check",
+    "check": "Check for updates",
+    "download": "Download",
+    "skip": "Skip this version",
+    "installNow": "Install now",
+    "hasNew": "New version {version}",
+    "upToDate": "You are up to date",
+    "notes": "Release notes",
+    "availableTitle": "New version {version} available",
+    "availableDesc": "Current version {current}. It will be installed once no tasks are running.",
+    "downloadedTitle": "{version} downloaded",
+    "downloadedDesc": "You will be asked to install when no tasks are running; you can also install now from High-Performance Settings.",
+    "downloadedWaiting": "{version} downloaded and verified. It will be installed when idle (never while tasks are running).",
+    "busy": "Tasks are still running; install is possible once idle",
+    "installFailed": "Cannot install, please try again later",
+    "unsupported": "No installer for this system. Please download manually from the releases page."
+  }
+}

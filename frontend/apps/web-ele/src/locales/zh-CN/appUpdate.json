@@ -1,0 +1,23 @@
+{
+  "appUpdate": {
+    "title": "应用更新",
+    "desc": "每天自动检测一次新版本；检测到后提示你下载，下载完成并校验通过后，会等没有任务执行的空闲时候再询问安装。",
+    "current": "当前版本",
+    "lastCheck": "上次检测",
+    "check": "检查更新",
+    "download": "下载更新",
+    "skip": "忽略此版本",
+    "installNow": "立即安装",
+    "hasNew": "新版本 {version}",
+    "upToDate": "已经是最新版本",
+    "notes": "更新内容",
+    "availableTitle": "发现新版本 {version}",
+    "availableDesc": "当前版本 {current}。下载后会等没有任务执行时再安装。",
+    "downloadedTitle": "{version} 已下载",
+    "downloadedDesc": "将在没有任务执行的空闲时候询问安装，也可以去「高性能设置」里立即安装。",
+    "downloadedWaiting": "{version} 已下载并校验通过，等空闲时安装（有任务执行时不会安装）。",
+    "busy": "现在还有任务在执行，空闲后才能安装",
+    "installFailed": "无法安装，请稍后再试",
+    "unsupported": "当前系统没有对应的安装包，请到发布页手动下载。"
+  }
+}

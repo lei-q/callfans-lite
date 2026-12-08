@@ -13,6 +13,8 @@ asar: true
 files:
   - main.js
   - preload.js
+  - updater.js
+  - updater-core.js
   - package.json
   - build/icon.png
   - build/tray.png

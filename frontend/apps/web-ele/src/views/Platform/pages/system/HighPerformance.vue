@@ -20,6 +20,7 @@ import { Loading } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import AiModelCard from './AiModelCard.vue';
+import AppUpdateCard from './AppUpdateCard.vue';
 import CloudPlatformCard from './CloudPlatformCard.vue';
 import MigrationWizard from './MigrationWizard.vue';
 
@@ -301,6 +302,8 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
       <el-alert v-if="status && status.configState === 'CORRUPT'" :closable="false" show-icon type="error" :title="$t('highPerformance.corrupt')" />
       <el-alert v-if="status && !status.desktopShell" :closable="false" show-icon type="info" :title="$t('highPerformance.noShell')" />
     </div>
+
+    <AppUpdateCard />
 
     <CloudPlatformCard />
 

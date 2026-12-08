@@ -1,0 +1,125 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { createUpdater } = require('../updater');
+
+const NAME = 'CallFans-Lite-1.0.99-mac-arm64.dmg';
+const BODY = Buffer.alloc(300000, 7);
+const HASH = crypto.createHash('sha256').update(BODY).digest('hex');
+
+function server({ tag = 'v1.0.99', sums = `${HASH}  ${NAME}\n`, idle = true, prerelease = false, noSums = false } = {}) {
+  const srv = http.createServer((req, res) => {
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    if (req.url === '/feed') {
+      const assets = [{ name: NAME, size: BODY.length, browser_download_url: `${base}/dl/${NAME}` }];
+      if (!noSums) assets.push({ name: 'SHA256SUMS.txt', browser_download_url: `${base}/dl/SHA256SUMS.txt` });
+      res.end(JSON.stringify({ tag_name: tag, prerelease, body: '更新说明', html_url: 'https://example/r', assets }));
+    } else if (req.url === `/dl/${NAME}`) { res.setHeader('content-length', BODY.length); res.end(BODY); }
+    else if (req.url === '/dl/SHA256SUMS.txt') res.end(sums);
+    else if (req.url === '/lite/update/idle') res.end(JSON.stringify({ idle, active: idle ? 0 : 2 }));
+    else { res.statusCode = 404; res.end(); }
+  });
+  return new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv)));
+}
+
+function make(srv, extra = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cfupd-'));
+  const states = [];
+  const u = createUpdater({
+    currentVersion: '1.0.33', platform: 'darwin', arch: 'arm64', home,
+    feedUrl: `http://127.0.0.1:${srv.address().port}/feed`, getPort: () => srv.address().port,
+    notify: (s) => states.push(s.status), askInstall: async () => false, install: async () => {}, ...extra,
+  });
+  return { u, home, states };
+}
+
+test('有新版本 → available；下载并校验通过 → downloaded', async () => {
+  const srv = await server();
+  const { u, home } = make(srv);
+  const st = await u.check({ manual: true });
+  assert.equal(st.status, 'available');
+  assert.equal(st.latest, '1.0.99');
+  const d = await u.download();
+  assert.equal(d.status, 'downloaded');
+  assert.ok(fs.existsSync(path.join(home, 'updates', NAME)));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config', 'update-state.json'))).lastCheck > 0, true);
+  u.stop(); srv.close();
+});
+
+test('已是最新或预发布 → 不提示', async () => {
+  for (const o of [{ tag: 'v1.0.33' }, { tag: 'v1.0.10' }, { prerelease: true }]) {
+    const srv = await server(o);
+    const { u } = make(srv);
+    assert.equal((await u.check({ manual: true })).status, 'idle');
+    srv.close();
+  }
+});
+
+test('哈希不一致 → 报错并丢弃文件，不会进入安装', async () => {
+  const srv = await server({ sums: `${'0'.repeat(64)}  ${NAME}\n` });
+  const { u, home } = make(srv);
+  await u.check({ manual: true });
+  const d = await u.download();
+  assert.equal(d.status, 'error');
+  assert.match(d.error, /校验失败/);
+  assert.ok(!fs.existsSync(path.join(home, 'updates', NAME)));
+  assert.ok(!fs.existsSync(path.join(home, 'updates', NAME + '.part')));
+  srv.close();
+});
+
+test('缺 SHA256SUMS.txt → 拒绝（不校验就不装）', async () => {
+  const srv = await server({ noSums: true });
+  const { u } = make(srv);
+  const st = await u.check({ manual: true });
+  assert.equal(st.status, 'error');
+  assert.match(st.error, /SHA256SUMS/);
+  srv.close();
+});
+
+test('忽略此版本后，自动检测不再提示，手动检测仍提示', async () => {
+  const srv = await server();
+  const { u } = make(srv);
+  await u.check({ manual: true });
+  u.skip();
+  assert.equal((await u.check()).status, 'idle');
+  assert.equal((await u.check({ manual: true })).status, 'available');
+  srv.close();
+});
+
+test('立即安装：有任务在执行时拒绝；空闲时才调用 install', async () => {
+  let installed = 0;
+  const busy = await server({ idle: false });
+  let m = make(busy, { install: async () => { installed++; } });
+  await m.u.check({ manual: true }); await m.u.download();
+  assert.deepEqual(await m.u.installNow(), { ok: false, reason: 'busy' });
+  assert.equal(installed, 0);
+  m.u.stop(); busy.close();
+
+  const idle = await server({ idle: true });
+  m = make(idle, { install: async () => { installed++; } });
+  await m.u.check({ manual: true }); await m.u.download();
+  assert.deepEqual(await m.u.installNow(), { ok: true });
+  assert.equal(installed, 1);
+  m.u.stop(); idle.close();
+});
+
+test('后端查不到（连接失败）当作不空闲', async () => {
+  const srv = await server();
+  const { u } = make(srv, { getPort: () => 1 });
+  assert.equal(await u._isIdle(), false);
+  srv.close();
+});
+
+test('检测失败：自动检测静默，手动检测报错', async () => {
+  const srv = await server();
+  const port = srv.address().port; srv.close();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cfupd-'));
+  const mk = () => createUpdater({ currentVersion: '1.0.33', platform: 'darwin', arch: 'arm64', home, feedUrl: `http://127.0.0.1:${port}/feed`, getPort: () => port, notify() {}, askInstall: async () => false, install: async () => {} });
+  assert.equal((await mk().check()).status, 'idle');
+  assert.equal((await mk().check({ manual: true })).status, 'error');
+});
