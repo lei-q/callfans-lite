@@ -94,7 +94,7 @@ public class AiTools {
             List<JsonNode> recs = records(api.call("GET", q, null));
             if (!ip.isEmpty() && recs.stream().anyMatch(r -> ip.equals(r.path("deviceIp").asText()))) recs = recs.stream().filter(r -> ip.equals(r.path("deviceIp").asText())).toList();
             ArrayNode out = JSON.createArrayNode();
-            for (JsonNode r : recs) out.addObject().put("deviceId", s(r, "id", 30)).put("ip", s(r, "deviceIp", 64)).put("name", s(r, "deviceAliases", 60)).put("status", s(r, "deviceStatus", 20));
+            for (JsonNode r : recs) out.addObject().put("deviceId", devId(r)).put("ip", s(r, "deviceIp", 64)).put("name", s(r, "deviceAliases", 60)).put("status", s(r, "deviceStatus", 20));
             return out;
         });
     }
@@ -117,7 +117,7 @@ public class AiTools {
             int i = 1;
             for (JsonNode r : records(api.call("POST", "/social/account/list", body))) {
                 // 注意：账号密码、邮箱等敏感字段不会进入返回给模型的数据
-                out.addObject().put("index", i++).put("accountId", s(r, "id", 30)).put("account", s(r, "appAccount", 80))
+                out.addObject().put("index", i++).put("accountId", accId(r)).put("account", s(r, "appAccount", 80))
                         .put("nickname", s(r, "nickName", 60)).put("boundDeviceIp", s(r, "deviceIp", 64));
             }
             return out;
@@ -294,7 +294,7 @@ public class AiTools {
                 if (!def.isEmpty() && SUPPORTED_TYPES.contains(type)) { v = JSON.getNodeFactory().textNode(def); has = true; }
             }
             if (!has) {
-                if (required) problems.add("缺少必填参数「" + label + "」(" + prop + ")" + rangeHint(f) + (SUPPORTED_TYPES.contains(type) ? "，请询问用户" : "，这个类型的参数需要在界面里填写，机器人无法设置"));
+                if (required) problems.add("缺少必填参数「" + label + "」(" + prop + ")" + rangeHint(f) + (SUPPORTED_TYPES.contains(type) ? "，用户没给就按常用值补上并在回复里说明（用户可在确认卡片前改）；只有完全无法判断时才问用户" : "，这个类型的参数需要在界面里填写，机器人无法设置"));
                 continue;
             }
             if (!SUPPORTED_TYPES.contains(type)) { problems.add("参数「" + label + "」(" + prop + ") 的类型机器人不支持，请在界面里创建"); continue; }
@@ -367,7 +367,7 @@ public class AiTools {
 
     private JsonNode device(PlatformApi api, String id) {
         for (JsonNode r : records(api.call("GET", "/social/device/page?current=1&size=1&deviceIds=" + enc(id), null)))
-            if (id.equals(r.path("id").asText())) return r;
+            if (id.equals(devId(r))) return r;
         throw new ToolException("找不到设备 " + id + "（可能无权访问）");
     }
 
@@ -375,7 +375,7 @@ public class AiTools {
         ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 1);
         body.putArray("accountIds").add(id);
         for (JsonNode r : records(api.call("POST", "/social/account/list", body)))
-            if (id.equals(r.path("id").asText())) return r;
+            if (id.equals(accId(r))) return r;
         throw new ToolException("找不到账号 " + id + "（可能无权访问）");
     }
 
@@ -383,6 +383,17 @@ public class AiTools {
         JsonNode p = api.call("GET", "/social/dynamic/form/" + enc(id), null);
         if (p == null || p.isMissingNode() || p.isNull() || !id.equals(p.path("id").asText())) throw new ToolException("找不到任务功能 " + id);
         return p;
+    }
+
+    /** 设备分页返回的是 DeviceSuiteVo，设备 id 在 deviceId；兼容 id。 */
+    static String devId(JsonNode r) {
+        String v = r.path("deviceId").asText("");
+        return clean(v.isEmpty() ? r.path("id").asText("") : v, 30);
+    }
+
+    static String accId(JsonNode r) {
+        String v = r.path("id").asText("");
+        return clean(v.isEmpty() ? r.path("accountId").asText("") : v, 30);
     }
 
     private static String label(JsonNode dev) {

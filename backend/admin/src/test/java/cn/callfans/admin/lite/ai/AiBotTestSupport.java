@@ -88,7 +88,7 @@ final class AiBotTestSupport {
             try {
                 if (path.startsWith("/social/application/management/page")) return page("{\"id\":\"1\",\"applicationName\":\"TikTok\"}", "{\"id\":\"2\",\"applicationName\":\"Instagram\"}");
                 if (path.startsWith("/social/device/page"))
-                    return page(J.createObjectNode().put("id", "101").put("deviceIp", "172.25.1.21").put("deviceAliases", deviceName).put("deviceStatus", "ON").toString());
+                    return page(J.createObjectNode().put("deviceId", "101").put("deviceIp", "172.25.1.21").put("deviceAliases", deviceName).put("deviceStatus", "ON").toString());
                 if (path.startsWith("/social/account/list")) {
                     if (body != null && body.has("accountIds")) {
                         String id = body.get("accountIds").get(0).asText();

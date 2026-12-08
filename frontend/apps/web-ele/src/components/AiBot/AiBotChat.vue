@@ -26,6 +26,7 @@ import {
 } from '#/api/core/ai-bot';
 
 import AiBotAvatar from './AiBotAvatar.vue';
+import { renderMarkdown } from './markdown';
 
 interface ChatItem {
   error?: boolean;
@@ -215,7 +216,15 @@ defineExpose({ loadModels });
             {{ $t(`aiBot.tool.${s.tool}`) }}
           </el-tag>
         </div>
-        <div v-if="it.text" class="ai-text" data-testid="ai-text">
+        <!-- 助手文本经 renderMarkdown 整体转义后才还原少量格式，不会注入标签 -->
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <div
+          v-if="it.text && it.role === 'assistant' && !it.error"
+          class="ai-text ai-md"
+          data-testid="ai-text"
+          v-html="renderMarkdown(it.text)"
+        ></div>
+        <div v-else-if="it.text" class="ai-text" data-testid="ai-text">
           {{ it.text }}
         </div>
         <div
@@ -411,5 +420,28 @@ defineExpose({ loadModels });
   gap: 8px;
   align-items: flex-end;
   padding-top: 8px;
+}
+.ai-md {
+  white-space: normal;
+}
+
+.ai-md :deep(p) {
+  margin: 0 0 6px;
+}
+
+.ai-md :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.ai-md :deep(ol),
+.ai-md :deep(ul) {
+  padding-left: 20px;
+  margin: 4px 0;
+}
+
+.ai-md :deep(code) {
+  padding: 0 4px;
+  background: var(--el-fill-color);
+  border-radius: 4px;
 }
 </style>
