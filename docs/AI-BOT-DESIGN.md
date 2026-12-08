@@ -27,7 +27,7 @@ AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/COR
 - 接口地址必须 `https://`（本机模型允许 `http://127.0.0.1`），不允许带账号/参数。
 - **key 的处理**：只存 `config/ai-models.json`（0600，权限过宽则拒绝使用）；接口只返回 `keyConfigured`；留空保存 = 保留原 key；
   不进安装包/默认配置；错误信息经 `redact()` 抹掉 key；日志只记「已保存/key 已配置」；对话历史里没有 key（key 只在 HTTP 头里）。
-- 仅支持 OpenAI 兼容接口。**Anthropic 原生接口没做**（可通过其 OpenAI 兼容端点接入，或后续加一个 `LlmClient` 实现）。
+- 支持两种接口类型：OpenAI 兼容（`/chat/completions`，key 走 `Authorization`）和 Anthropic 原生（`AnthropicClient`，`/v1/messages`，key 走 `x-api-key`；选「常用 → Anthropic」预设即可）。
 
 ## 3. 机器人能做什么（工具）
 
@@ -75,7 +75,7 @@ AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/COR
 
 ## 6. 验证
 
-后端 `AiBotTest`（14 个，`mvn -o -pl admin -am test -Dtest=AiBotTest`）：
+后端 `AiBotTest`（17 个，`mvn -o -pl admin -am test -Dtest=AiBotTest`）：
 - 本地假 OpenAI 兼容 HTTP 服务（按脚本回复并记录请求）+ 真实 `OpenAiCompatClient` + 假平台接口，跑通「一句话 → 工具调用 → 待确认 → 确认执行」
   （绑定第二个账号、创建养号任务；拒绝后不执行；重复确认被拒；确认前无任何写调用）。
 - 工具参数校验（未知工具 `run_sql`、非法 id、空设备列表、注入式 IP、非 JSON 参数 → 都不触达平台）、不存在的 id 不产生确认卡片。
@@ -97,6 +97,6 @@ AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/COR
 - 平台接口的请求/响应字段（如设备 `deviceIp/deviceAliases`、动态表单 `applicationManagementId`、账号 `appAccount`、分页 `records`）按源码里的 DTO/VO 推断，
   **没有对着真实后端联调**；设备分页的 `deviceIds` 过滤、账号列表的 `accountIds/appId/deviceIp` 过滤、「第二个账号」的排序（取平台账号列表的原顺序）需要真实数据确认。
 - **流式输出**：没做（目前整条回复一次返回，界面显示「思考中…」）。
-- **Anthropic 原生接口**：没做。
+- **Anthropic 原生接口**：只用本地假服务验证了请求/响应转换（含工具调用往返），没连过真实 Anthropic 服务。
 - 文档检索随安装包的位置、语义检索：没做。
 - 工具调用没有逐条的审计记录（只在日志里记「执行了已确认的操作：工具名」）；平台自身的审计照常。

@@ -54,7 +54,7 @@ public class LiteAiSettingsController {
             String name = text(body, "name");
             if (name.isEmpty() || name.length() > 40) throw AiGuard.bad("请填写模型显示名称（40 字以内）");
             m.name = name;
-            m.provider = "openai";
+            m.provider = checkedProvider(text(body, "provider"), m.provider);
             m.baseUrl = checkedBaseUrl(text(body, "baseUrl"));
             m.model = checkedModelName(text(body, "model"));
             String key = text(body, "apiKey");
@@ -96,6 +96,7 @@ public class LiteAiSettingsController {
         return AiGuard.run(req, log, "测试模型连接", () -> {
             AiModelStore.Model saved = store.load().config().find(text(body, "id"));
             AiModelStore.Model m = new AiModelStore.Model();
+            m.provider = checkedProvider(text(body, "provider"), saved == null ? "openai" : saved.provider);
             m.baseUrl = checkedBaseUrl(text(body, "baseUrl").isEmpty() && saved != null ? saved.baseUrl : text(body, "baseUrl"));
             m.model = checkedModelName(text(body, "model").isEmpty() && saved != null ? saved.model : text(body, "model"));
             String key = text(body, "apiKey");
@@ -146,6 +147,12 @@ public class LiteAiSettingsController {
     }
 
     private static String text(JsonNode n, String f) { return n.hasNonNull(f) ? n.get(f).asText("").trim() : ""; }
+
+    static String checkedProvider(String v, String fallback) {
+        if (v.isEmpty()) return fallback == null ? "openai" : fallback;
+        if (!v.equals("openai") && !v.equals("anthropic")) throw AiGuard.bad("不支持的接口类型");
+        return v;
+    }
 
     static String checkedKey(String v) {
         if (v.length() > 400 || v.chars().anyMatch(ch -> ch < 0x21 || ch > 0x7e)) throw AiGuard.bad("API key 含有不允许的字符（只能是可见 ASCII，不含空格）");

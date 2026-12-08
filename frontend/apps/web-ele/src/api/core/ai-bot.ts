@@ -32,6 +32,7 @@ export interface AiModelInput {
   id?: string;
   model: string;
   name: string;
+  provider?: string;
 }
 
 export interface AiModelTestResult {
@@ -78,18 +79,43 @@ export async function activateAiModel(id: string): Promise<AiModelList> {
   return unwrap(await modelClient.post('/active', { id }));
 }
 
-export async function testAiModel(body: Partial<AiModelInput>): Promise<AiModelTestResult> {
-  return unwrap(await modelClient.post('/test', body, { ...KEEP_EMPTY, timeout: 70_000 }));
+export async function testAiModel(
+  body: Partial<AiModelInput>,
+): Promise<AiModelTestResult> {
+  return unwrap(
+    await modelClient.post('/test', body, { ...KEEP_EMPTY, timeout: 70_000 }),
+  );
 }
 
-export async function sendAiMessage(text: string, conversationId?: string): Promise<AiTurn> {
-  return unwrap(await chatClient.post('/message', { conversationId: conversationId ?? '', text }, { ...KEEP_EMPTY, timeout: 150_000 }));
+export async function sendAiMessage(
+  text: string,
+  conversationId?: string,
+): Promise<AiTurn> {
+  return unwrap(
+    await chatClient.post(
+      '/message',
+      { conversationId: conversationId ?? '', text },
+      { ...KEEP_EMPTY, timeout: 150_000 },
+    ),
+  );
 }
 
-export async function confirmAiAction(conversationId: string, actionId: string, approve: boolean): Promise<AiTurn> {
-  return unwrap(await chatClient.post('/confirm', { actionId, approve, conversationId }, { ...KEEP_EMPTY, timeout: 150_000 }));
+export async function confirmAiAction(
+  conversationId: string,
+  actionId: string,
+  approve: boolean,
+): Promise<AiTurn> {
+  return unwrap(
+    await chatClient.post(
+      '/confirm',
+      { actionId, approve, conversationId },
+      { ...KEEP_EMPTY, timeout: 150_000 },
+    ),
+  );
 }
 
-export async function resetAiConversation(conversationId: string): Promise<void> {
+export async function resetAiConversation(
+  conversationId: string,
+): Promise<void> {
   await chatClient.post('/reset', { conversationId });
 }

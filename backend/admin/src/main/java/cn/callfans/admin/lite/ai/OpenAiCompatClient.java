@@ -22,10 +22,13 @@ public class OpenAiCompatClient implements LlmClient {
     private final Duration timeout;
 
     public OpenAiCompatClient() { this(Duration.ofSeconds(60)); }
-    public OpenAiCompatClient(Duration timeout) { this.timeout = timeout; }
+    public OpenAiCompatClient(Duration timeout) { this.timeout = timeout; this.anthropic = new AnthropicClient(timeout); }
+
+    private final AnthropicClient anthropic;
 
     @Override
     public Reply chat(AiModelStore.Model m, List<Msg> messages, JsonNode tools, int maxTokens) {
+        if ("anthropic".equals(m.provider)) return anthropic.chat(m, messages, tools, maxTokens);
         ObjectNode body = JSON.createObjectNode();
         body.put("model", m.model);
         body.put("temperature", 0.2);

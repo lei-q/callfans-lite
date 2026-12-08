@@ -4,7 +4,12 @@
  * 写操作（绑定账号、下发任务）不会直接执行：机器人返回「待确认操作」卡片，用户点「确认执行」后才真正执行。
  * 卡片内容由后端按实际数据生成，不是模型写的文字。
  */
-import type { AiModelList, AiPendingAction, AiStep, AiTurn } from '#/api/core/ai-bot';
+import type {
+  AiModelList,
+  AiPendingAction,
+  AiStep,
+  AiTurn,
+} from '#/api/core/ai-bot';
 
 import { nextTick, onMounted, ref } from 'vue';
 
@@ -62,9 +67,19 @@ function applyTurn(t: AiTurn) {
   conversationId.value = t.conversationId;
   const steps = (t.steps ?? []).filter((s) => s.tool);
   if (t.reply || t.pending?.length || steps.length > 0) {
-    items.value.push({ pending: t.pending ?? [], role: 'assistant', steps, text: t.reply ?? '' });
+    items.value.push({
+      pending: t.pending ?? [],
+      role: 'assistant',
+      steps,
+      text: t.reply ?? '',
+    });
   }
-  if (t.error) items.value.push({ error: true, role: 'assistant', text: errorText(t.error) });
+  if (t.error)
+    items.value.push({
+      error: true,
+      role: 'assistant',
+      text: errorText(t.error),
+    });
 }
 
 async function send() {
@@ -78,7 +93,12 @@ async function send() {
     applyTurn(await sendAiMessage(text, conversationId.value || undefined));
   } catch {
     // 业务错误由请求拦截器弹出；对话失效时开新对话
-    if (!items.value.some((i) => i.error)) items.value.push({ error: true, role: 'assistant', text: $t('aiBot.chat.failed') });
+    if (!items.value.some((i) => i.error))
+      items.value.push({
+        error: true,
+        role: 'assistant',
+        text: $t('aiBot.chat.failed'),
+      });
   } finally {
     busy.value = false;
     void scrollDown();
@@ -88,7 +108,10 @@ async function send() {
 async function decide(a: AiPendingAction, approve: boolean) {
   if (busy.value || resolved.value[a.id]) return;
   busy.value = true;
-  resolved.value = { ...resolved.value, [a.id]: approve ? 'approved' : 'declined' };
+  resolved.value = {
+    ...resolved.value,
+    [a.id]: approve ? 'approved' : 'declined',
+  };
   try {
     applyTurn(await confirmAiAction(conversationId.value, a.id, approve));
   } catch {
@@ -100,7 +123,8 @@ async function decide(a: AiPendingAction, approve: boolean) {
 }
 
 async function newChat() {
-  if (conversationId.value) void resetAiConversation(conversationId.value).catch(() => {});
+  if (conversationId.value)
+    void resetAiConversation(conversationId.value).catch(() => {});
   conversationId.value = '';
   items.value = [];
   resolved.value = {};
@@ -140,11 +164,26 @@ defineExpose({ loadModels });
         data-testid="ai-model-select"
         @change="onSwitch"
       >
-        <el-option v-for="m in models.models" :key="m.id" :label="m.name" :value="m.id" />
+        <el-option
+          v-for="m in models.models"
+          :key="m.id"
+          :label="m.name"
+          :value="m.id"
+        />
       </el-select>
-      <el-button v-else size="small" type="primary" data-testid="ai-go-settings" @click="emit('openSettings')">{{ $t('aiBot.chat.configure') }}</el-button>
-      <span class="ai-chat-spacer" />
-      <el-button size="small" text @click="newChat">{{ $t('aiBot.chat.newChat') }}</el-button>
+      <el-button
+        v-else
+        size="small"
+        type="primary"
+        data-testid="ai-go-settings"
+        @click="emit('openSettings')"
+      >
+        {{ $t('aiBot.chat.configure') }}
+      </el-button>
+      <span class="ai-chat-spacer"></span>
+      <el-button size="small" text @click="newChat">
+        {{ $t('aiBot.chat.newChat') }}
+      </el-button>
     </div>
 
     <div ref="box" class="ai-chat-body">
@@ -156,15 +195,35 @@ defineExpose({ loadModels });
           <li>{{ $t('aiBot.chat.example3') }}</li>
         </ul>
       </div>
-      <div v-for="(it, i) in items" :key="i" class="ai-msg" :class="[`ai-msg-${it.role}`, { 'ai-msg-error': it.error }]">
+      <div
+        v-for="(it, i) in items"
+        :key="i"
+        class="ai-msg"
+        :class="[`ai-msg-${it.role}`, { 'ai-msg-error': it.error }]"
+      >
         <div v-if="it.steps?.length" class="ai-steps">
-          <el-tag v-for="(s, j) in it.steps" :key="j" size="small" effect="plain" :type="s.ok ? 'info' : 'danger'">
+          <el-tag
+            v-for="(s, j) in it.steps"
+            :key="j"
+            size="small"
+            effect="plain"
+            :type="s.ok ? 'info' : 'danger'"
+          >
             {{ $t(`aiBot.tool.${s.tool}`) }}
           </el-tag>
         </div>
-        <div v-if="it.text" class="ai-text" data-testid="ai-text">{{ it.text }}</div>
-        <div v-for="a in it.pending" :key="a.id" class="ai-pending" data-testid="ai-pending">
-          <div class="ai-pending-title">{{ $t('aiBot.confirm.title') }}：{{ $t(`aiBot.tool.${a.tool}`) }}</div>
+        <div v-if="it.text" class="ai-text" data-testid="ai-text">
+          {{ it.text }}
+        </div>
+        <div
+          v-for="a in it.pending"
+          :key="a.id"
+          class="ai-pending"
+          data-testid="ai-pending"
+        >
+          <div class="ai-pending-title">
+            {{ $t('aiBot.confirm.title') }}：{{ $t(`aiBot.tool.${a.tool}`) }}
+          </div>
           <dl>
             <template v-for="(v, k) in a.details" :key="k">
               <dt>{{ detailLabel(String(k)) }}</dt>
@@ -176,15 +235,40 @@ defineExpose({ loadModels });
             <pre>{{ JSON.stringify(a.args, null, 2) }}</pre>
           </details>
           <div v-if="!resolved[a.id]" class="ai-pending-actions">
-            <el-button size="small" type="primary" :disabled="busy" data-testid="ai-confirm" @click="decide(a, true)">{{ $t('aiBot.confirm.ok') }}</el-button>
-            <el-button size="small" :disabled="busy" data-testid="ai-decline" @click="decide(a, false)">{{ $t('aiBot.confirm.cancel') }}</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="busy"
+              data-testid="ai-confirm"
+              @click="decide(a, true)"
+            >
+              {{ $t('aiBot.confirm.ok') }}
+            </el-button>
+            <el-button
+              size="small"
+              :disabled="busy"
+              data-testid="ai-decline"
+              @click="decide(a, false)"
+            >
+              {{ $t('aiBot.confirm.cancel') }}
+            </el-button>
           </div>
-          <el-tag v-else size="small" :type="resolved[a.id] === 'approved' ? 'success' : 'info'">
-            {{ resolved[a.id] === 'approved' ? $t('aiBot.confirm.approved') : $t('aiBot.confirm.declined') }}
+          <el-tag
+            v-else
+            size="small"
+            :type="resolved[a.id] === 'approved' ? 'success' : 'info'"
+          >
+            {{
+              resolved[a.id] === 'approved'
+                ? $t('aiBot.confirm.approved')
+                : $t('aiBot.confirm.declined')
+            }}
           </el-tag>
         </div>
       </div>
-      <div v-if="busy" class="ai-msg ai-msg-assistant ai-thinking">{{ $t('aiBot.chat.thinking') }}</div>
+      <div v-if="busy" class="ai-msg ai-msg-assistant ai-thinking">
+        {{ $t('aiBot.chat.thinking') }}
+      </div>
     </div>
 
     <div class="ai-chat-input">
@@ -198,32 +282,123 @@ defineExpose({ loadModels });
         type="textarea"
         @keydown="onKey"
       />
-      <el-button type="primary" :disabled="busy || !input.trim()" data-testid="ai-send" @click="send">{{ $t('aiBot.chat.send') }}</el-button>
+      <el-button
+        type="primary"
+        :disabled="busy || !input.trim()"
+        data-testid="ai-send"
+        @click="send"
+      >
+        {{ $t('aiBot.chat.send') }}
+      </el-button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.ai-chat { display: flex; flex-direction: column; height: 100%; }
-.ai-chat-top { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
-.ai-chat-spacer { flex: 1; }
-.ai-chat-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 2px; }
-.ai-chat-hint { color: var(--el-text-color-secondary); font-size: 13px; }
-.ai-chat-hint ul { padding-left: 18px; margin: 6px 0; }
-.ai-msg { margin: 8px 0; max-width: 92%; }
-.ai-msg-user { margin-left: auto; }
-.ai-msg-user .ai-text { background: var(--el-color-primary-light-9); }
-.ai-text { white-space: pre-wrap; word-break: break-word; padding: 8px 10px; border-radius: 8px; background: var(--el-fill-color-light); font-size: 13px; line-height: 1.55; }
-.ai-msg-error .ai-text { background: var(--el-color-danger-light-9); color: var(--el-color-danger); }
-.ai-steps { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
-.ai-pending { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--el-color-warning-light-5); border-radius: 8px; background: var(--el-color-warning-light-9); font-size: 13px; }
-.ai-pending-title { font-weight: 600; margin-bottom: 4px; }
-.ai-pending dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
-.ai-pending dt { color: var(--el-text-color-secondary); }
-.ai-pending dd { margin: 0; word-break: break-all; }
-.ai-args { margin-top: 4px; font-size: 12px; color: var(--el-text-color-secondary); }
-.ai-args pre { margin: 4px 0 0; white-space: pre-wrap; }
-.ai-pending-actions { display: flex; gap: 8px; margin-top: 8px; }
-.ai-thinking { color: var(--el-text-color-secondary); font-size: 13px; }
-.ai-chat-input { display: flex; gap: 8px; align-items: flex-end; padding-top: 8px; }
+.ai-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ai-chat-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.ai-chat-spacer {
+  flex: 1;
+}
+.ai-chat-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+.ai-chat-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.ai-chat-hint ul {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+.ai-msg {
+  margin: 8px 0;
+  max-width: 92%;
+}
+.ai-msg-user {
+  margin-left: auto;
+}
+.ai-msg-user .ai-text {
+  background: var(--el-color-primary-light-9);
+}
+.ai-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ai-msg-error .ai-text {
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger);
+}
+.ai-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.ai-pending {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 8px;
+  background: var(--el-color-warning-light-9);
+  font-size: 13px;
+}
+.ai-pending-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.ai-pending dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+.ai-pending dt {
+  color: var(--el-text-color-secondary);
+}
+.ai-pending dd {
+  margin: 0;
+  word-break: break-all;
+}
+.ai-args {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.ai-args pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+.ai-pending-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ai-thinking {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.ai-chat-input {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding-top: 8px;
+}
 </style>

@@ -1,33 +1,69 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { flushPromises, mount } from '@vue/test-utils';
+
 import ElementPlus from 'element-plus';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AiBotChat from '../AiBotChat.vue';
 
 const api = vi.hoisted(() => ({
-  activateAiModel: vi.fn(), confirmAiAction: vi.fn(), listAiModels: vi.fn(), resetAiConversation: vi.fn(), sendAiMessage: vi.fn(),
+  activateAiModel: vi.fn(),
+  confirmAiAction: vi.fn(),
+  listAiModels: vi.fn(),
+  resetAiConversation: vi.fn(),
+  sendAiMessage: vi.fn(),
 }));
 vi.mock('#/api/core/ai-bot', () => api);
 vi.mock('@vben/locales', () => ({ $t: (k: string) => k }));
 
 const pendingTurn = {
-  conversationId: 'c1', error: null, reply: '请确认绑定',
+  conversationId: 'c1',
+  error: null,
+  reply: '请确认绑定',
   steps: [{ message: 'ok', ok: true, tool: 'find_devices' }],
-  pending: [{ args: { account_id: '202', device_id: '101' }, details: { account: 'second_acc', device: '172.25.1.21（dev-a）', platform: 'TikTok' }, id: 'a1', tool: 'bind_account' }],
+  pending: [
+    {
+      args: { account_id: '202', device_id: '101' },
+      details: {
+        account: 'second_acc',
+        device: '172.25.1.21（dev-a）',
+        platform: 'TikTok',
+      },
+      id: 'a1',
+      tool: 'bind_account',
+    },
+  ],
 };
 
 function mountChat() {
   return mount(AiBotChat, { global: { plugins: [ElementPlus] } });
 }
 
-describe('AiBotChat', () => {
+describe('aiBotChat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.listAiModels.mockResolvedValue({ activeId: 'm1', fileState: 'OK', models: [{ baseUrl: 'x', id: 'm1', keyConfigured: true, model: 'gpt', name: 'M1', provider: 'openai' }] });
+    api.listAiModels.mockResolvedValue({
+      activeId: 'm1',
+      fileState: 'OK',
+      models: [
+        {
+          baseUrl: 'x',
+          id: 'm1',
+          keyConfigured: true,
+          model: 'gpt',
+          name: 'M1',
+          provider: 'openai',
+        },
+      ],
+    });
   });
 
   it('没有配置模型时显示「先配置模型」入口', async () => {
-    api.listAiModels.mockResolvedValue({ activeId: null, fileState: 'MISSING', models: [] });
+    api.listAiModels.mockResolvedValue({
+      activeId: null,
+      fileState: 'MISSING',
+      models: [],
+    });
     const w = mountChat();
     await flushPromises();
     expect(w.find('[data-testid="ai-go-settings"]').exists()).toBe(true);
@@ -37,14 +73,25 @@ describe('AiBotChat', () => {
 
   it('写操作先显示待确认卡片，点确认才调用 confirm；确认后显示结果', async () => {
     api.sendAiMessage.mockResolvedValue(pendingTurn);
-    api.confirmAiAction.mockResolvedValue({ conversationId: 'c1', error: null, pending: [], reply: '已完成', steps: [{ message: 'executed', ok: true, tool: 'bind_account' }] });
+    api.confirmAiAction.mockResolvedValue({
+      conversationId: 'c1',
+      error: null,
+      pending: [],
+      reply: '已完成',
+      steps: [{ message: 'executed', ok: true, tool: 'bind_account' }],
+    });
     const w = mountChat();
     await flushPromises();
-    await w.find('textarea').setValue('172.25.1.21 这台设备绑定 tiktok 的第二个账号');
+    await w
+      .find('textarea')
+      .setValue('172.25.1.21 这台设备绑定 tiktok 的第二个账号');
     await w.find('[data-testid="ai-send"]').trigger('click');
     await flushPromises();
 
-    expect(api.sendAiMessage).toHaveBeenCalledWith('172.25.1.21 这台设备绑定 tiktok 的第二个账号', undefined);
+    expect(api.sendAiMessage).toHaveBeenCalledWith(
+      '172.25.1.21 这台设备绑定 tiktok 的第二个账号',
+      undefined,
+    );
     const card = w.find('[data-testid="ai-pending"]');
     expect(card.exists()).toBe(true);
     expect(card.text()).toContain('second_acc');
@@ -60,8 +107,20 @@ describe('AiBotChat', () => {
   });
 
   it('点取消会以 approve=false 提交，且之后同一会话带着 conversationId 继续', async () => {
-    api.sendAiMessage.mockResolvedValueOnce(pendingTurn).mockResolvedValueOnce({ conversationId: 'c1', error: null, pending: [], reply: 'ok', steps: [] });
-    api.confirmAiAction.mockResolvedValue({ conversationId: 'c1', error: null, pending: [], reply: '已取消', steps: [] });
+    api.sendAiMessage.mockResolvedValueOnce(pendingTurn).mockResolvedValueOnce({
+      conversationId: 'c1',
+      error: null,
+      pending: [],
+      reply: 'ok',
+      steps: [],
+    });
+    api.confirmAiAction.mockResolvedValue({
+      conversationId: 'c1',
+      error: null,
+      pending: [],
+      reply: '已取消',
+      steps: [],
+    });
     const w = mountChat();
     await flushPromises();
     await w.find('textarea').setValue('绑定');
@@ -77,7 +136,13 @@ describe('AiBotChat', () => {
   });
 
   it('后端返回错误时显示错误气泡；模型输出里的 HTML 不会被当成标签渲染', async () => {
-    api.sendAiMessage.mockResolvedValue({ conversationId: 'c2', error: 'max_rounds', pending: [], reply: '<img src=x onerror=alert(1)>hi', steps: [] });
+    api.sendAiMessage.mockResolvedValue({
+      conversationId: 'c2',
+      error: 'max_rounds',
+      pending: [],
+      reply: '<img src=x onerror=alert(1)>hi',
+      steps: [],
+    });
     const w = mountChat();
     await flushPromises();
     await w.find('textarea').setValue('x');
@@ -89,14 +154,22 @@ describe('AiBotChat', () => {
   });
 
   it('新对话会通知后端重置并清空界面', async () => {
-    api.sendAiMessage.mockResolvedValue({ conversationId: 'c3', error: null, pending: [], reply: 'hello', steps: [] });
+    api.sendAiMessage.mockResolvedValue({
+      conversationId: 'c3',
+      error: null,
+      pending: [],
+      reply: 'hello',
+      steps: [],
+    });
     api.resetAiConversation.mockResolvedValue(undefined);
     const w = mountChat();
     await flushPromises();
     await w.find('textarea').setValue('hi');
     await w.find('[data-testid="ai-send"]').trigger('click');
     await flushPromises();
-    const btn = w.findAll('button').find((b) => b.text() === 'aiBot.chat.newChat')!;
+    const btn = w
+      .findAll('button')
+      .find((b) => b.text() === 'aiBot.chat.newChat')!;
     await btn.trigger('click');
     expect(api.resetAiConversation).toHaveBeenCalledWith('c3');
     expect(w.findAll('.ai-msg').length).toBe(0);

@@ -175,6 +175,43 @@ class AiBotTest {
         }
     }
 
+    // ---------- Anthropic 原生接口 ----------
+
+    @Test
+    void anthropicProviderEndToEnd(@TempDir Path home) throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var reqs = new java.util.ArrayList<String>();
+        var keyHeader = new java.util.ArrayList<String>();
+        var script = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        script.add("{\"content\":[{\"type\":\"text\",\"text\":\"查一下\"},{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"find_devices\",\"input\":{\"ip\":\"172.25.1.21\"}}]}");
+        script.add("{\"content\":[{\"type\":\"text\",\"text\":\"设备在线\"}]}");
+        server.createContext("/v1/messages", ex -> {
+            reqs.add(new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            keyHeader.add(ex.getRequestHeaders().getFirst("x-api-key"));
+            byte[] b = script.poll().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length); ex.getResponseBody().write(b); ex.close();
+        });
+        server.start();
+        try {
+            AiModelStore store = new AiModelStore(home);
+            var c = new AiModelStore.Config();
+            var m = new AiModelStore.Model();
+            m.id = "a1"; m.name = "claude"; m.provider = "anthropic"; m.model = "claude-test"; m.apiKey = KEY;
+            m.baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            c.models.add(m); c.activeId = "a1"; store.save(c);
+            var agent = new AiAgentService(store, new OpenAiCompatClient(java.time.Duration.ofSeconds(5)), new AiTools(new DocSearch(List.of())), a -> new FakePlatform());
+            Turn t = agent.send(AUTH, null, "查 172.25.1.21");
+            assertEquals("设备在线", t.reply());
+            assertEquals(KEY, keyHeader.get(0));
+            JsonNode second = AiBotTestSupport.J.readTree(reqs.get(1));
+            assertTrue(second.get("system").asText().contains("CallFans"));
+            assertEquals("tool_result", second.get("messages").get(2).get("content").get(0).get("type").asText());
+            assertEquals("tu1", second.get("messages").get(2).get("content").get(0).get("tool_use_id").asText());
+            assertEquals("find_devices", reqs.get(0).contains("input_schema") ? "find_devices" : "missing");
+            for (String r : reqs) assertFalse(r.contains(KEY));
+        } finally { server.stop(0); }
+    }
+
     // ---------- 轮数限制 ----------
 
     @Test
