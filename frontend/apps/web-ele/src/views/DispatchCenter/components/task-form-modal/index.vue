@@ -148,7 +148,9 @@ const [Modal, modalApi] = useVbenModal({
         {
           fieldName: 'business',
           componentProps: {
-            options: dictStore.getDictOptions('PROJECT_BUSINESS') || [],
+            options: (dictStore.getDictOptions('PROJECT_BUSINESS') || []).filter(
+              (item: any) => item.name !== 'DAILY_TASK',
+            ),
             disabled: isEdit,
             onChange: (value: string) => {
               businessType.value = value;

@@ -68,6 +68,7 @@
     "contentLengthExceedsLimit": "Độ dài nội dung vượt quá giới hạn, tối đa {max}",
     "formatErrorOnlyChineseLettersNumbersUnderscoreAt": "Định dạng không hợp lệ. Chỉ cho phép tiếng Trung, chữ cái, số, gạch dưới và @",
     "formatErrorCheckEmail": "Định dạng không hợp lệ, vui lòng kiểm tra email",
+    "phoneFormat": "Định dạng số điện thoại không hợp lệ",
     "pleaseEnterPositiveInteger": "Vui lòng nhập số nguyên dương",
     "maxInput5GroupsKeywords": "Có thể nhập tối đa 5 nhóm từ khóa, mỗi nhóm tối đa 100 ký tự, phân cách bằng dấu chấm phẩy hoặc xuống dòng",
     "formatErrorPositiveIntegerOrRange": "Định dạng không hợp lệ. Vui lòng nhập số nguyên dương hoặc khoảng (vd: 1-10)",

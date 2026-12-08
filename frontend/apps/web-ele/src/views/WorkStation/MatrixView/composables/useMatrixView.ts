@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 import { useAccessStore } from '@vben/stores';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { getApplicationManagementPageApi, getSuitePageApi } from '#/api';
 import { getAccountTagListApi } from '#/api/core/account';
@@ -1442,6 +1442,22 @@ export function useMatrixView() {
     const deviceIds = collectSelectedDeviceIds();
     if (!deviceIds.length) {
       ElMessage.warning($t('matrixView.message.selectDeviceFirst'));
+      return;
+    }
+
+    try {
+      await ElMessageBox.confirm(
+        $t('matrixView.message.confirmRemoveDevices', {
+          n: deviceIds.length,
+        }),
+        $t('common.tip'),
+        {
+          type: 'warning',
+          cancelButtonText: $t('common.cancel'),
+          confirmButtonText: $t('common.confirm'),
+        },
+      );
+    } catch {
       return;
     }
 

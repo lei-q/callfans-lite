@@ -91,7 +91,10 @@ export type TaskLogRow = {
 export const getFormOptions = (
   taskStatusOptions: OptionItem[] = [],
   cascaderOptions: CascaderOption[] = [],
-  options: { handleReset?: () => Promise<void> } = {},
+  options: {
+    handleReset?: () => Promise<void>;
+    onProjectAffiliationChange?: (value: any) => void;
+  } = {},
 ): VbenFormProps => ({
   collapsed: false,
   commonConfig: { labelWidth: 130 },
@@ -127,6 +130,7 @@ export const getFormOptions = (
         clearable: true,
         // multiple: true,
         filterable: true,
+        onChange: (value: any) => options.onProjectAffiliationChange?.(value),
         // collapseTags: true,
         // collapseTagsTooltip: true,
       },

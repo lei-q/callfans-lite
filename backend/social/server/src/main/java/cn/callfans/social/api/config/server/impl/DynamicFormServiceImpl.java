@@ -67,7 +67,7 @@ public class DynamicFormServiceImpl extends ServiceImpl<DynamicFormMapper, Dynam
         dynamicForm.setApplicationManagementId(dynamicFormDTO.getAppId());
         dynamicForm.setScriptId(dynamicFormDTO.getScriptId());
         dynamicForm.setFormTemplate(dynamicFormDTO.getFormTemplate());
-        // 业务场景：校验并规范化；新增未传默认「直播间运营」，更新未传保持原值（null 不更新）
+        // 业务场景：校验并规范化；新增未传默认「日常任务」，更新未传保持原值（null 不更新）
         List<String> bizTypes = ProjectBusinessEnum.normalize(dynamicFormDTO.getBizTypes());
         if (bizTypes.isEmpty()) {
             bizTypes = dynamicForm.getId() == null ? List.of(ProjectBusinessEnum.DEFAULT.name()) : null;

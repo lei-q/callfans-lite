@@ -19,6 +19,37 @@ const failed = ref(false);
 const videoSrc = ref('');
 
 let observer: IntersectionObserver | null = null;
+let loadTimer: null | ReturnType<typeof setTimeout> = null;
+
+function clearLoadTimer() {
+  if (loadTimer) {
+    clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+}
+
+function handleVideoReady(video: HTMLVideoElement) {
+  clearLoadTimer();
+  loading.value = false;
+  tryCapture(video);
+}
+
+function handleVideoMetadata(video: HTMLVideoElement) {
+  // 只加载元数据，再定位到第一帧，避免整段视频并发下载把缩略图拖超时。
+  try {
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      video.currentTime = Math.min(0.1, video.duration / 2);
+    }
+  } catch {
+    // 某些编码不允许 seek，仍等待 loadeddata
+  }
+}
+
+function handleVideoError() {
+  clearLoadTimer();
+  loading.value = false;
+  failed.value = true;
+}
 
 function tryCapture(video) {
   if (video.videoWidth === 0 || video.videoHeight === 0) return;
@@ -48,6 +79,13 @@ onMounted(() => {
       loading.value = true;
       const url = formatProcessUrl(props.videoUrl) || props.videoUrl;
       videoSrc.value = toProxyUrl(url);
+      clearLoadTimer();
+      loadTimer = setTimeout(() => {
+        if (loading.value) {
+          loading.value = false;
+          failed.value = true;
+        }
+      }, 20000);
     },
     { rootMargin: '120px' },
   );
@@ -57,6 +95,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   observer?.disconnect();
+  clearLoadTimer();
 });
 </script>
 
@@ -68,8 +107,11 @@ onBeforeUnmount(() => {
       muted
       playsinline
       preload="metadata"
-      @loadeddata="loading = false; tryCapture($event.target)"
-      @error="loading = false; failed = true"
+      @loadedmetadata="handleVideoMetadata($event.target)"
+      @loadeddata="handleVideoReady($event.target)"
+      @seeked="handleVideoReady($event.target)"
+      @canplay="handleVideoReady($event.target)"
+      @error="handleVideoError"
     />
     <div v-if="loading" class="video_loading">
       <el-icon class="is-loading"><Loading /></el-icon>

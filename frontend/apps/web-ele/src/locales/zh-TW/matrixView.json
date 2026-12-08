@@ -322,6 +322,7 @@
       "projectGroupingSaved": "已將 {n} 台裝置儲存到專案「{name}」",
       "projectDevicesAppended": "已追加 {n} 台選中裝置",
       "projectDevicesRemoved": "已移除 {n} 台選中裝置",
+      "confirmRemoveDevices": "確定將選中的 {n} 台裝置從專案中移除嗎？",
       "editProjectFirst": "請先開啟要編輯的專案",
       "enterProjectName": "請輸入專案名稱",
       "projectEditPending": "編輯專案介面尚未接入，目前僅支援新建",

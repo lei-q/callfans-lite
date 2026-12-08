@@ -4,6 +4,13 @@
       "socialMedia": "社媒",
       "socialMediaCenter": "社媒中心"
     },
+    "platform": {
+      "filter": "平台",
+      "allPlatforms": "全部平台",
+      "multiHint": "Ctrl/Shift 點擊可多選",
+      "selectOneForAdd": "請先選擇一個平台再新增帳號",
+      "selectOneForImport": "請先選擇一個平台再匯入帳號"
+    },
     "buttons": {
       "setGrouping": "帳號分組",
       "taskLog": "任務記錄",

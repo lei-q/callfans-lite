@@ -65,6 +65,15 @@ const defineRules: Record<string, RuleFn> = {
     }
     return true;
   },
+  phone: (value) => {
+    if (value === undefined || value === null || value === '') {
+      return true;
+    }
+    const normalized = String(value).replace(/[\s()-]/g, '');
+    return /^\+?\d{6,20}$/.test(normalized)
+      ? true
+      : $t('common.phoneFormat');
+  },
   variableNumber: variableNumberRule,
 };
 

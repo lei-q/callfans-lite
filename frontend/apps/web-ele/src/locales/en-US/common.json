@@ -68,6 +68,7 @@
     "contentLengthExceedsLimit": "Content length exceeds limit, maximum length is {max}",
     "formatErrorOnlyChineseLettersNumbersUnderscoreAt": "Invalid format. Only Chinese, letters, numbers, underscore and @ are allowed",
     "formatErrorCheckEmail": "Invalid format, please check email",
+    "phoneFormat": "Invalid phone number format",
     "pleaseEnterPositiveInteger": "Please enter a positive integer",
     "maxInput5GroupsKeywords": "You can input up to 5 keyword groups, each up to 100 chars, separated by semicolon or line break",
     "formatErrorPositiveIntegerOrRange": "Invalid format. Please enter a positive integer or range (e.g. 1-10)",

@@ -270,7 +270,20 @@ export const useSourceMaterialStore = defineStore('sourceMaterial', () => {
     setCurrentPage(1);
   }
 
+  function $reset() {
+    resetMaterialList();
+    resetFilterConditions();
+    folderTree.value = [];
+    tagList.value = [];
+    tagListTotal.value = {};
+    tagTotal.value = {};
+    materialTypeTotal.value = {};
+    checkMaterialIds.value = [];
+    checkMaterials.value = [];
+  }
+
   return {
+    $reset,
     activeMaterialClassify,
     checkMaterialIds,
     checkMaterials,

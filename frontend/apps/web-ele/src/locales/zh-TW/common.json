@@ -68,6 +68,7 @@
     "contentLengthExceedsLimit": "內容長度超出限制，最大長度為{max}",
     "formatErrorOnlyChineseLettersNumbersUnderscoreAt": "格式錯誤，只支持中文、字母、數字、下劃線和@",
     "formatErrorCheckEmail": "格式錯誤，請檢查郵箱",
+    "phoneFormat": "格式錯誤，請檢查手機號碼",
     "pleaseEnterPositiveInteger": "請輸入正整數",
     "maxInput5GroupsKeywords": "最多輸入5組關鍵詞，每組最多100字元，可用分號或換行分隔",
     "formatErrorPositiveIntegerOrRange": "格式錯誤，請輸入正整數或區間（如1-10）",

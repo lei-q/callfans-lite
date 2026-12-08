@@ -14,7 +14,7 @@ import { $t } from '@vben/locales';
 import { useVbenModal } from '@vben/common-ui';
 import { useDispatchTaskStore, useDictStore } from '#/store';
 import { storeToRefs } from 'pinia';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { CircleCloseFilled } from '@element-plus/icons-vue';
 
 import {
@@ -222,6 +222,20 @@ function addDraftStep() {
 
 async function removeStep(item: StepRow) {
   if (removingKey.value) return;
+
+  try {
+    await ElMessageBox.confirm(
+      $t('common.confirmDelete'),
+      $t('common.tip'),
+      {
+        type: 'warning',
+        cancelButtonText: $t('common.no'),
+        confirmButtonText: $t('common.yes'),
+      },
+    );
+  } catch {
+    return;
+  }
 
   // 本次新加的，未落库，直接本地删
   if (item.id == null) {

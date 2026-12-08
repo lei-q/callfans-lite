@@ -548,18 +548,20 @@ defineExpose({
         </div>
       </template>
 
-      <el-button type="primary" @click="handleSearch">
-        <el-icon class="btn-icon"><Search /></el-icon>
-        {{ $t('common.search') }}
-      </el-button>
-      <el-button @click="handleReset">
-        <el-icon class="btn-icon"><Refresh /></el-icon>
-        {{ $t('common.reset') }}
-      </el-button>
+      <div class="filter-submit-actions">
+        <el-button type="primary" @click="handleSearch">
+          <el-icon class="btn-icon"><Search /></el-icon>
+          {{ $t('common.search') }}
+        </el-button>
+        <el-button @click="handleReset">
+          <el-icon class="btn-icon"><Refresh /></el-icon>
+          {{ $t('common.reset') }}
+        </el-button>
+      </div>
 
       <div class="filter-actions">
         <div class="customize-wrapper" @click.stop>
-          <el-button @click.stop="customizePanelVisible = !customizePanelVisible">
+          <el-button type="primary" plain @click.stop="customizePanelVisible = !customizePanelVisible">
             <el-icon class="btn-icon"><Setting /></el-icon>
             {{ $t('activity.filter.dataCustomizeButton') }}
           </el-button>
@@ -590,7 +592,7 @@ defineExpose({
             </div>
           </div>
         </div>
-        <el-button @click="emit('export')">{{ $t('activity.filter.exportButton') }}</el-button>
+        <el-button type="primary" plain @click="emit('export')">{{ $t('activity.filter.exportButton') }}</el-button>
       </div>
     </div>
   </div>
@@ -608,6 +610,16 @@ defineExpose({
   flex-wrap: wrap;
   gap: 16px;
   align-items: center;
+}
+
+.filter-submit-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.filter-submit-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 .filter-item {

@@ -1043,7 +1043,7 @@ onBeforeUnmount(() => {
         <el-button type="danger" plain @click="delAllFn()">
           {{ $t('common.batchDelete') }}
         </el-button>
-        <el-button type="success" @click="handleExecute('executeAll')">
+        <el-button type="primary" plain @click="handleExecute('executeAll')">
           {{ $t('textLibrary.batchExecute') }}
         </el-button>
       </div>

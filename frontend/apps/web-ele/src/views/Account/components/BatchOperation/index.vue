@@ -789,6 +789,7 @@ async function getTaskList() {
     }
     const res: any = await postApplicationManagementTypeApi({
       applicationStatus: 0,
+      bizTypes: ['DAILY_TASK'],
       id,
       systemConfig: 1,
     });

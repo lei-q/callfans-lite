@@ -32,6 +32,8 @@ class ApplicationManagementAppTypeBizTypeTest {
     private static final String REP = ProjectBusinessEnum.WORD_OF_MOUTH_MAINTENANCE.name();
     /** 直播间运营（后端枚举编码） */
     private static final String LIVE = ProjectBusinessEnum.LIVE_ROOM_OPERATION.name();
+    /** 日常任务（后端枚举编码，默认值） */
+    private static final String DAILY = ProjectBusinessEnum.DAILY_TASK.name();
 
     private ApplicationManagementServiceImpl service;
 
@@ -40,13 +42,14 @@ class ApplicationManagementAppTypeBizTypeTest {
         primeLambdaCache(DynamicForm.class);
         service = new ApplicationManagementServiceImpl();
         IDynamicFormService dynamicFormService = mock(IDynamicFormService.class);
-        // 数据集：1=历史(NULL) 2=历史(空数组) 3=口碑 4=直播 5=口碑+直播
+        // 数据集：1=历史(NULL) 2=历史(空数组) 3=口碑 4=直播 5=口碑+直播 6=日常
         List<DynamicForm> data = List.of(
                 form(1L, "历史NULL", null),
                 form(2L, "历史空", List.of()),
                 form(3L, "口碑", List.of(REP)),
                 form(4L, "直播", List.of(LIVE)),
-                form(5L, "双类型", List.of(REP, LIVE)));
+                form(5L, "双类型", List.of(REP, LIVE)),
+                form(6L, "日常", List.of(DAILY)));
         when(dynamicFormService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(data);
         Field f = ApplicationManagementServiceImpl.class.getDeclaredField("dynamicFormService");
         f.setAccessible(true);
@@ -76,16 +79,17 @@ class ApplicationManagementAppTypeBizTypeTest {
     }
 
     @Test
-    @DisplayName("无参数：返回全部，历史数据 bizTypes 兜底为直播间运营")
+    @DisplayName("无参数：返回全部，历史数据 bizTypes 兜底为日常任务")
     void noFilter() {
         List<ApplicationTypeVO> result = service.getAppType(dto());
-        assertEquals(List.of("1", "2", "3", "4", "5"), result.stream().map(ApplicationTypeVO::getId).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6"), result.stream().map(ApplicationTypeVO::getId).toList());
         Map<String, List<String>> types = result.stream()
                 .collect(Collectors.toMap(ApplicationTypeVO::getId, ApplicationTypeVO::getBizTypes));
-        assertEquals(List.of(LIVE), types.get("1"));
-        assertEquals(List.of(LIVE), types.get("2"));
+        assertEquals(List.of(DAILY), types.get("1"));
+        assertEquals(List.of(DAILY), types.get("2"));
         assertEquals(List.of(REP), types.get("3"));
         assertEquals(List.of(REP, LIVE), types.get("5"));
+        assertEquals(List.of(DAILY), types.get("6"));
     }
 
     @Test
@@ -93,13 +97,19 @@ class ApplicationManagementAppTypeBizTypeTest {
     void emptyFilter() {
         ApplicationDTO dto = dto();
         dto.setBizTypes(Collections.emptyList());
-        assertEquals(List.of("1", "2", "3", "4", "5"), ids(dto));
+        assertEquals(List.of("1", "2", "3", "4", "5", "6"), ids(dto));
     }
 
     @Test
-    @DisplayName("单类型：直播间运营 = 历史数据 + 直播 + 双类型")
+    @DisplayName("单类型：日常任务 = 历史数据 + 日常")
+    void singleDaily() {
+        assertEquals(List.of("1", "2", "6"), ids(dto(DAILY)));
+    }
+
+    @Test
+    @DisplayName("单类型：直播间运营 = 直播 + 双类型")
     void singleLive() {
-        assertEquals(List.of("1", "2", "4", "5"), ids(dto(LIVE)));
+        assertEquals(List.of("4", "5"), ids(dto(LIVE)));
     }
 
     @Test
@@ -109,9 +119,9 @@ class ApplicationManagementAppTypeBizTypeTest {
     }
 
     @Test
-    @DisplayName("多类型组合：取并集，等于全部")
+    @DisplayName("多类型组合：取并集")
     void multi() {
-        assertEquals(List.of("1", "2", "3", "4", "5"), ids(dto(REP, LIVE)));
+        assertEquals(List.of("3", "4", "5"), ids(dto(REP, LIVE)));
         // 重复值去重
         assertEquals(List.of("3", "5"), ids(dto(REP, REP)));
     }
@@ -127,8 +137,9 @@ class ApplicationManagementAppTypeBizTypeTest {
     @Test
     @DisplayName("枚举：orDefault / normalize / filterValues")
     void enumHelpers() {
-        assertEquals(List.of(LIVE), ProjectBusinessEnum.orDefault(null));
-        assertEquals(List.of(LIVE), ProjectBusinessEnum.orDefault(List.of("脏数据")));
+        assertEquals(ProjectBusinessEnum.DAILY_TASK, ProjectBusinessEnum.DEFAULT);
+        assertEquals(List.of(DAILY), ProjectBusinessEnum.orDefault(null));
+        assertEquals(List.of(DAILY), ProjectBusinessEnum.orDefault(List.of("脏数据")));
         assertEquals(List.of(REP), ProjectBusinessEnum.orDefault(List.of(REP)));
         assertEquals(List.of(), ProjectBusinessEnum.normalize(null));
         assertEquals(List.of(LIVE, REP), ProjectBusinessEnum.normalize(Arrays.asList(LIVE, " ", null, REP, LIVE)));

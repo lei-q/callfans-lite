@@ -3888,6 +3888,10 @@ public class DispatchCoreServiceImpl implements DispatchCoreService {
     /**
      * 项目开始时，将时间范围内且未执行（NOT_STARTED）的事件的Job启动。
      * 已在 addEvent 时创建但被 stop 的 Job 直接启动；无 Job 的按事件开始时间重建。
+     * <p>
+     * 注意：开始时间在未来的事件同样要启动 Job。addEvent 创建事件时项目尚未开始，
+     * Job 会被 stop；若此处跳过未来事件，Job 将一直处于停止状态，到点不会触发，
+     * 表现为「项目已在执行中，但事件到点不执行、状态不更新」。
      */
     private void startPendingEventJobs(String projectId) {
         LocalDateTime now = LocalDateTime.now();
@@ -3902,6 +3906,7 @@ public class DispatchCoreServiceImpl implements DispatchCoreService {
             if (event.getStartTime() == null) {
                 continue;
             }
+            // 已过结束时间的事件无法再执行
             if (event.getEndTime() != null && event.getEndTime().isBefore(now)) {
                 log.warn("项目开始跳过已过期事件, eventId={}, endTime={}", event.getId(), event.getEndTime());
                 continue;
@@ -3911,12 +3916,22 @@ public class DispatchCoreServiceImpl implements DispatchCoreService {
             try {
                 if (event.getJobId() != null) {
                     callfansJobService.start(event.getJobId());
-                    log.info("项目开始，未执行事件Job已启动: projectId={}, eventId={}, jobId={}",
-                            projectId, event.getId(), event.getJobId());
+                    log.info("项目开始，未执行事件Job已启动: projectId={}, eventId={}, jobId={}, startTime={}",
+                            projectId, event.getId(), event.getJobId(), event.getStartTime());
                 } else {
                     recreateXxlJob(event, event.getStartTime());
                     log.info("项目开始，未执行事件新建Job: projectId={}, eventId={}, startTime={}",
                             projectId, event.getId(), event.getStartTime());
+                }
+                // 开始时间已到但状态仍为未开始：cron 的触发时点已过（cron 无年份段，下次命中要等一年），
+                // 直接补执行一次，避免事件永远停留在未开始
+                if (!event.getStartTime().isAfter(now)) {
+                    DispatchEvent latest = dispatchEventRepository.getById(event.getId());
+                    if (latest != null && latest.getEventStatus() == ProjectEventStatusEnum.NOT_STARTED) {
+                        eventExecutionService.executeEvent(event.getId(), EventTypeEnum.EVENT);
+                        log.info("项目开始，补执行已到开始时间未执行事件: projectId={}, eventId={}, startTime={}",
+                                projectId, event.getId(), event.getStartTime());
+                    }
                 }
             } catch (Exception e) {
                 log.error("项目开始启动事件Job异常, projectId={}, eventId={}", projectId, event.getId(), e);

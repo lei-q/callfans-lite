@@ -322,6 +322,7 @@
       "projectGroupingSaved": "บันทึก {n} เครื่องไปยังโปรเจกต์「{name}」แล้ว",
       "projectDevicesAppended": "เพิ่มอุปกรณ์ที่เลือก {n} เครื่องแล้ว",
       "projectDevicesRemoved": "ลบอุปกรณ์ที่เลือก {n} เครื่องแล้ว",
+      "confirmRemoveDevices": "ลบอุปกรณ์ที่เลือก {n} เครื่องออกจากโปรเจกต์นี้หรือไม่?",
       "editProjectFirst": "โปรดเปิดโปรเจกต์ที่จะแก้ไขก่อน",
       "enterProjectName": "กรุณากรอกชื่อโปรเจกต์",
       "projectEditPending": "ยังไม่เชื่อมต่อ API แก้ไขโปรเจกต์ ปัจจุบันรองรับเฉพาะการสร้างใหม่",

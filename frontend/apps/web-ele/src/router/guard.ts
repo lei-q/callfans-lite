@@ -39,6 +39,7 @@ type BackendMenu = {
   path?: string;
   perms?: string;
   status?: string;
+  visible?: string;
 };
 
 /** 与旧项目一致：后端 icon 字段对应 assets/iconfont 的 class（如 device → icon-device） */
@@ -63,7 +64,8 @@ function resolveMenuIcon(menu: BackendMenu) {
     return toIconfontMenuIcon('wangluopeizhi-copy');
   if (path.includes('groupmanage')) return toIconfontMenuIcon('grouping');
   if (path.includes('customer')) return 'mdi:account-group';
-  if (path.includes('account')) return toIconfontMenuIcon('account');
+  // 账号页统一使用菜单 logo_path；未配置 logo 时不再回退成通用「小人」图标
+  if (path.includes('account')) return '';
   if (path.includes('application')) return toIconfontMenuIcon('application');
   if (path.includes('aigc')) return toIconfontMenuIcon('AIGC');
   if (path.includes('template')) return toIconfontMenuIcon('liuchengshuoming');
@@ -158,6 +160,9 @@ function mapMenuToAccessMenu(
 ): any | null {
   const path = normalizePath(menu.path || '');
   if (!path) return null;
+  // Lite：社媒平台子菜单（/Account/<平台>）就是进入账号页的入口，不能像上游那样从导航里隐藏（Lite 没有「账号管理」入口）
+  // visible=1 的菜单仅保留路由，不进入侧边导航
+  if (menu.status === '1' || menu.visible === '1') return null;
 
   const children = (menu.children || [])
     .map((child) => mapMenuToAccessMenu(child, [...parents, path]))
@@ -172,7 +177,7 @@ function mapMenuToAccessMenu(
     parent: parents[parents.length - 1],
     parents,
     path,
-    show: menu.status !== '1',
+    show: menu.status !== '1' && menu.visible !== '1',
   };
 }
 
@@ -183,6 +188,8 @@ function mapMenuToRouteWithParent(
 ): null | RouteRecordRaw {
   const fullPath = normalizePath(menu.path || '');
   if (!fullPath) return null;
+  // 已隐藏的菜单不注册路由，避免旧标签/旧路径残留空组件
+  if (menu.status === '1' || menu.visible === '1') return null;
 
   const path =
     parentPath && fullPath.startsWith(`${parentPath}/`)

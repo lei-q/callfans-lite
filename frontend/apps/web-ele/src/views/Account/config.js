@@ -4,6 +4,7 @@ export function getFormOptions(
   loginStatusOptions = [],
   fansMagnitudeOptions = [],
   suiteOptions = [],
+  extraOptions = {},
 ) {
   return {
     collapsed: false,
@@ -77,12 +78,19 @@ export function getFormOptions(
     ],
     showCollapseButton: true,
     submitOnEnter: true,
+    ...extraOptions,
   };
 }
 
 export function useColumns() {
   return [
     { type: 'checkbox', width: 50, align: 'center' },
+    {
+      field: 'appName',
+      minWidth: 150,
+      slots: { default: 'platformName' },
+      title: $t('account.modal.appName'),
+    },
     {
       field: 'deviceIp',
       minWidth: 130,

@@ -279,7 +279,13 @@ export const useNotifyStore = defineStore('app-notify', () => {
     activeTab.value = tab;
   }
 
+  function $reset() {
+    clearAllLocal();
+    activeTab.value = 'all';
+  }
+
   return {
+    $reset,
     items,
     activeTab,
     unreadCount,

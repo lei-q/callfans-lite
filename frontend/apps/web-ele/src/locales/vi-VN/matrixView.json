@@ -322,6 +322,7 @@
       "projectGroupingSaved": "Đã lưu {n} thiết bị vào dự án 「{name}」",
       "projectDevicesAppended": "Đã thêm {n} thiết bị đã chọn",
       "projectDevicesRemoved": "Đã gỡ {n} thiết bị đã chọn",
+      "confirmRemoveDevices": "Gỡ {n} thiết bị đã chọn khỏi dự án này?",
       "editProjectFirst": "Vui lòng mở dự án cần sửa trước",
       "enterProjectName": "Vui lòng nhập tên dự án",
       "projectEditPending": "API sửa dự án chưa được kết nối, hiện chỉ hỗ trợ tạo mới",

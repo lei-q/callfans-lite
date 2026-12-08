@@ -245,15 +245,15 @@ public class ProjectBriefingExportService {
 
             // ---------- sheet 2: 账号有效性监测 ----------
             Sheet detailSheet = workbook.createSheet("账号有效性监测");
-            int[] widths = {0, 6, 16, 16, 16, 28, 18, 16, 8, 8, 26, 8, 18};
+            int[] widths = {0, 6, 16, 16, 22, 28, 18, 21, 10, 8, 8, 26, 8, 18};
             for (int i = 1; i < widths.length; i++) {
                 detailSheet.setColumnWidth(i, widths[i] * 256);
             }
 
             String[] headers = {"序号", "设备IP", "用户昵称", "用户账号", "文章标题", "目标账号",
-                    "互动时间", "点赞", "评论", "评论内容", "收藏", "账号健康度判断"};
+                    "互动时间", "操作类型", "点赞", "评论", "评论内容", "收藏", "账号健康度判断"};
             String[] keys = {"index", "deviceIp", "nickName", "appAccount", "articleTitle", "authorUserId",
-                    "interactionTime", "likeCount", "commentCount", "commentContent",
+                    "interactionTime", "actionType", "likeCount", "commentCount", "commentContent",
                     "collectCount", "healthStatus"};
 
             Row detailHead = detailSheet.createRow(1);
@@ -267,7 +267,7 @@ public class ProjectBriefingExportService {
                 Row row = detailSheet.createRow(detailRowIndex++);
                 row.setHeightInPoints(56);
                 for (int i = 0; i < keys.length; i++) {
-                    boolean leftAlign = i == 4 || i == 9;
+                    boolean leftAlign = i == 4 || i == 10;
                     writeCell(row, i + 1, data.get(keys[i]), leftAlign ? valueStyle : centerStyle);
                 }
             }
@@ -328,8 +328,8 @@ public class ProjectBriefingExportService {
      * 项目总览页填充值。
      * <p>
      * 口碑维护的互动指标（总计完成互动 / 互动评论）取自 Redis xhs_article：
-     * 总计 = Σlike_count + Σcomment_count（沿用既有口径，收藏仅在明细中单列）；
-     * 收藏不参与总览计算。
+     * 按文章标题分组后，每组取"组内最新一条"的 like_count / comment_count 求和；
+     * 总计 = Σlike_count + Σcomment_count（收藏仅在明细中单列，不参与总览）。
      */
     private Map<String, Object> buildWomOverview(DispatchProject project,
                                                  List<CluePersistenceService.XhsArticleEntry> entries) {
@@ -338,11 +338,15 @@ public class ProjectBriefingExportService {
                 new LambdaQueryWrapper<DispatchDevicePool>()
                         .eq(DispatchDevicePool::getProjectId, projectId));
 
-        // 计数为累计值：按 timestamp 升序后，用"当前 - 上一条"的正增量累计；
-        // 首条按 count > 0 计入（与明细 sheet 的有效性判定口径一致）。
-        List<CluePersistenceService.XhsArticleEntry> sortedAsc = sortWomEntriesByTimestamp(entries);
-        long likeTotal = sumPositiveDelta(sortedAsc, "like");
-        long commentTotal = sumPositiveDelta(sortedAsc, "comment");
+        // 明细按文章标题分组，每组固定返回"组内最新一条"的点赞/评论/收藏统计；
+        // 总览 = 各分组最新统计之和（收藏不参与总览，与既有口径一致）。
+        long likeTotal = 0L;
+        long commentTotal = 0L;
+        for (List<CluePersistenceService.XhsArticleEntry> group : groupWomEntriesByTitle(entries)) {
+            CluePersistenceService.XhsArticleEntry latest = group.get(group.size() - 1);
+            likeTotal += latest.likeCount;
+            commentTotal += latest.commentCount;
+        }
 
         String entryModeText = "—";
         try {
@@ -380,8 +384,7 @@ public class ProjectBriefingExportService {
      * 账号有效性监测页数据：数据源为 Redis
      * {@code dispatch:clue:convert:xhs_article:{projectId}}。
      * <p>
-     * 一条 Redis 记录输出一行，按 action 落到对应列：
-     * {@code like → 点赞}、{@code comment → 评论}、{@code collect → 收藏}，其余计数列留空。
+     * 一条 Redis 记录输出一行；点赞/评论/收藏三列取本行记录的原始计数。
      * <p>
      * Redis 未返回的字段做反查补全：
      * <ul>
@@ -389,17 +392,23 @@ public class ProjectBriefingExportService {
      *     <li>账号信息：account_id 匹配 {@code social_account.app_account}，未命中再按 device_ip 匹配；</li>
      *     <li>设备信息：账号表 deviceId 反查设备表，仅在 IP 缺失时使用。</li>
      * </ul>
-     * 有效性判定：全部记录按 timestamp 升序排列，取当前记录 action 对应计数，
-     * 与上一条记录的同类型计数比较，严格大于视为有效；首条 count &gt; 0 视为有效。
+     * 分组：全部记录按文章标题分组，组内按互动时间升序。
      * <p>
-     * 输出顺序不按账号分组，直接按 timestamp 倒序排列（最新数据在第一行）。
+     * 有效性判定（逐行独立，用下一条验证本行）：
+     * <ul>
+     *     <li>第 i 条：取第 i+1 条中与该条 action 对应的计数，严格大于本行才视为"有效"；</li>
+     *     <li>下一条相等或变小，说明本次操作未生效，记"无效"；</li>
+     *     <li>组内最后一条没有下一条，无法判断，记"待验证"；</li>
+     *     <li>action 未知记"无效"。</li>
+     * </ul>
+     * <p>
+     * 输出顺序：分组按组内最早互动时间升序，组内按互动时间升序。
      */
     private List<Map<String, Object>> buildWomValidityRows(
             List<CluePersistenceService.XhsArticleEntry> entries) {
         if (entries.isEmpty()) {
             return Collections.singletonList(emptyValidityRow());
         }
-        List<CluePersistenceService.XhsArticleEntry> sortedAsc = sortWomEntriesByTimestamp(entries);
 
         // 1) 批量补全账号信息：先按 app_account，未命中的再按 device_ip
         Set<String> accountIds = new HashSet<>();
@@ -462,51 +471,13 @@ public class ProjectBriefingExportService {
             }
         }
 
-        // 3) 一条记录一行：先按时间升序判定有效性（对比上一条同类型计数），
-        //    输出行再按 timestamp 倒序（最新数据在第一行）
-        List<WomValidityItem> items = new ArrayList<>();
-        Long prevLike = null;
-        Long prevComment = null;
-        Long prevCollect = null;
-        for (CluePersistenceService.XhsArticleEntry entry : sortedAsc) {
-            String action = StrUtil.nullToEmpty(entry.action).toLowerCase();
-            long current;
-            Long previous;
-            if ("like".equals(action)) {
-                current = entry.likeCount;
-                previous = prevLike;
-            } else if ("comment".equals(action)) {
-                current = entry.commentCount;
-                previous = prevComment;
-            } else if ("collect".equals(action)) {
-                current = entry.collectCount;
-                previous = prevCollect;
-            } else {
-                current = -1L;
-                previous = null;
-            }
-            String healthStatus;
-            if (current < 0) {
-                healthStatus = "—";
-            } else {
-                healthStatus = (previous == null ? current > 0 : current > previous) ? "有效" : "无效";
-            }
-            items.add(new WomValidityItem(entry, healthStatus));
-
-            prevLike = entry.likeCount;
-            prevComment = entry.commentCount;
-            prevCollect = entry.collectCount;
-        }
-
-        items.sort(Comparator.comparing(
-                (WomValidityItem item) -> item.entry.timestamp,
-                Comparator.nullsLast(Comparator.<LocalDateTime>reverseOrder())));
+        // 3) 一条记录一行：按文章标题分组，组内时间升序；行内展示组级统计与有效性
+        List<WomValidityItem> items = computeWomValidity(entries);
 
         List<Map<String, Object>> rows = new ArrayList<>();
         int idx = 1;
         for (WomValidityItem item : items) {
             CluePersistenceService.XhsArticleEntry entry = item.entry;
-            String action = StrUtil.nullToEmpty(entry.action).toLowerCase();
             Account account = accountByAppAccount.get(StrUtil.nullToEmpty(entry.accountId));
             if (account == null) {
                 account = accountByDeviceIp.get(StrUtil.nullToEmpty(entry.deviceIp));
@@ -523,10 +494,11 @@ public class ProjectBriefingExportService {
             row.put("authorUserId", StrUtil.nullToEmpty(entry.authorUserId));
             row.put("interactionTime", entry.timestamp != null
                     ? entry.timestamp.format(DATE_TIME_FMT) : "—");
-            row.put("likeCount", "like".equals(action) ? entry.likeCount : "");
-            row.put("commentCount", "comment".equals(action) ? entry.commentCount : "");
+            row.put("actionType", womActionText(entry.action));
+            row.put("likeCount", item.likeCount);
+            row.put("commentCount", item.commentCount);
             row.put("commentContent", StrUtil.nullToEmpty(entry.comment));
-            row.put("collectCount", "collect".equals(action) ? entry.collectCount : "");
+            row.put("collectCount", item.collectCount);
             row.put("healthStatus", item.healthStatus);
             rows.add(row);
         }
@@ -534,15 +506,22 @@ public class ProjectBriefingExportService {
     }
 
     /**
-     * 明细行中间对象：Redis 元素 + 已计算的有效性，用于先判定后排序输出。
+     * 明细行中间对象：Redis 元素 + 所在分组的固定统计与组级有效性，用于按组排序输出。
      */
-    private static class WomValidityItem {
-        private final CluePersistenceService.XhsArticleEntry entry;
-        private final String healthStatus;
+    static class WomValidityItem {
+        final CluePersistenceService.XhsArticleEntry entry;
+        final String healthStatus;
+        final long likeCount;
+        final long commentCount;
+        final long collectCount;
 
-        private WomValidityItem(CluePersistenceService.XhsArticleEntry entry, String healthStatus) {
+        WomValidityItem(CluePersistenceService.XhsArticleEntry entry, String healthStatus,
+                        long likeCount, long commentCount, long collectCount) {
             this.entry = entry;
             this.healthStatus = healthStatus;
+            this.likeCount = likeCount;
+            this.commentCount = commentCount;
+            this.collectCount = collectCount;
         }
     }
 
@@ -571,41 +550,123 @@ public class ProjectBriefingExportService {
     }
 
     /**
-     * 全部记录按 timestamp 升序排序，空时间置后；用于有效性判定与总览增量计算。
-     * <p>
-     * 不按账号分组，直接按时间戳形成一条序列。
+     * 操作类型展示文案：like/comment/collect → 点赞/评论/收藏；缺失显示 "—"。
      */
-    private static List<CluePersistenceService.XhsArticleEntry> sortWomEntriesByTimestamp(
-            List<CluePersistenceService.XhsArticleEntry> entries) {
-        List<CluePersistenceService.XhsArticleEntry> sorted = new ArrayList<>(entries);
-        sorted.sort(Comparator.comparing(
-                (CluePersistenceService.XhsArticleEntry e) -> e.timestamp,
-                Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder())));
-        return sorted;
+    private static String womActionText(String action) {
+        String normalized = StrUtil.nullToEmpty(action).toLowerCase();
+        if ("like".equals(normalized)) {
+            return "点赞";
+        }
+        if ("comment".equals(normalized)) {
+            return "评论";
+        }
+        if ("collect".equals(normalized)) {
+            return "收藏";
+        }
+        return StrUtil.isBlank(action) ? "—" : action;
     }
 
     /**
-     * 累计值按"当前 - 上一条"的正增量求和；首条 count &gt; 0 时全额计入。
+     * 按文章标题分组：组内按互动时间升序；分组之间按"组内最早互动时间"升序、标题升序。
      * <p>
-     * 与明细页有效性判定同口径：计数为累计快照时，只有严格增长才代表本次产生了新互动。
+     * 标题为空的记录统一归入"未知文章"组，保证每条记录有且仅有一个分组。
      */
-    private static long sumPositiveDelta(
-            List<CluePersistenceService.XhsArticleEntry> sorted, String action) {
-        long sum = 0L;
-        Long previous = null;
-        for (CluePersistenceService.XhsArticleEntry entry : sorted) {
-            long current = "like".equals(action) ? entry.likeCount
-                    : "comment".equals(action) ? entry.commentCount : entry.collectCount;
-            if (previous == null) {
-                if (current > 0) {
-                    sum += current;
-                }
-            } else if (current > previous) {
-                sum += current - previous;
-            }
-            previous = current;
+    static List<List<CluePersistenceService.XhsArticleEntry>> groupWomEntriesByTitle(
+            List<CluePersistenceService.XhsArticleEntry> entries) {
+        Map<String, List<CluePersistenceService.XhsArticleEntry>> grouped = new LinkedHashMap<>();
+        for (CluePersistenceService.XhsArticleEntry entry : entries) {
+            grouped.computeIfAbsent(womTitleKey(entry), k -> new ArrayList<>()).add(entry);
         }
-        return sum;
+        List<List<CluePersistenceService.XhsArticleEntry>> groups = new ArrayList<>(grouped.values());
+        for (List<CluePersistenceService.XhsArticleEntry> group : groups) {
+            group.sort(Comparator.comparing(
+                    (CluePersistenceService.XhsArticleEntry e) -> e.timestamp,
+                    Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder())));
+        }
+        groups.sort(Comparator
+                .comparing((List<CluePersistenceService.XhsArticleEntry> g) -> g.get(0).timestamp,
+                        Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder()))
+                .thenComparing(g -> womTitleKey(g.get(0))));
+        return groups;
+    }
+
+    /**
+     * 分组键：文章标题（去首尾空白）；空标题统一归入"未知文章"组。
+     */
+    static String womTitleKey(CluePersistenceService.XhsArticleEntry entry) {
+        String title = StrUtil.nullToEmpty(entry.articleTitle).trim();
+        return title.isEmpty() ? "未知文章" : title;
+    }
+
+    /**
+     * 生成明细行中间对象：每行携带本行原始的三项统计与"本行"的有效性。
+     * <p>
+     * 有效性逐行独立判定：用下一条的同类型计数验证本行，严格 &gt; 才有效；
+     * 最后一条没有下一条，记"待验证"。
+     * <p>
+     * 输出顺序：分组按组内最早互动时间升序，组内按互动时间升序。
+     */
+    static List<WomValidityItem> computeWomValidity(
+            List<CluePersistenceService.XhsArticleEntry> entries) {
+        List<WomValidityItem> items = new ArrayList<>();
+        for (List<CluePersistenceService.XhsArticleEntry> group : groupWomEntriesByTitle(entries)) {
+            for (int i = 0; i < group.size(); i++) {
+                CluePersistenceService.XhsArticleEntry entry = group.get(i);
+                CluePersistenceService.XhsArticleEntry next =
+                        i + 1 < group.size() ? group.get(i + 1) : null;
+                items.add(new WomValidityItem(entry, evaluateWomHealth(entry, next),
+                        entry.likeCount, entry.commentCount, entry.collectCount));
+            }
+        }
+        return items;
+    }
+
+    /**
+     * 单行有效性：用下一条记录中与"本行 action"对应的计数验证本行。
+     * <ul>
+     *     <li>下一条的同类型计数严格大于本行 → "有效"（本次操作确实生效）；</li>
+     *     <li>相等或变小 → "无效"（本次操作未生效）；</li>
+     *     <li>没有下一条（文章分组内最后一条）→ 默认"有效"；</li>
+     *     <li>action 未知 → "无效"。</li>
+     * </ul>
+     *
+     * @param current 当前行记录
+     * @param next    同组更晚一条记录，可为 null（组内最后一条）
+     */
+    static String evaluateWomHealth(CluePersistenceService.XhsArticleEntry current,
+                                    CluePersistenceService.XhsArticleEntry next) {
+        if (current == null) {
+            return "无效";
+        }
+        String action = StrUtil.nullToEmpty(current.action).toLowerCase();
+        Long currentCount = womActionCount(current, action);
+        if (currentCount == null) {
+            return "无效";
+        }
+        if (next == null) {
+            return "有效";
+        }
+        Long nextCount = womActionCount(next, action);
+        if (nextCount == null) {
+            return "无效";
+        }
+        return nextCount > currentCount ? "有效" : "无效";
+    }
+
+    /**
+     * 按操作类型取对应计数；action 未知返回 null。
+     */
+    private static Long womActionCount(CluePersistenceService.XhsArticleEntry entry, String action) {
+        if ("like".equals(action)) {
+            return entry.likeCount;
+        }
+        if ("comment".equals(action)) {
+            return entry.commentCount;
+        }
+        if ("collect".equals(action)) {
+            return entry.collectCount;
+        }
+        return null;
     }
 
     /**
@@ -632,6 +693,7 @@ public class ProjectBriefingExportService {
         row.put("articleTitle", "");
         row.put("authorUserId", "");
         row.put("interactionTime", "");
+        row.put("actionType", "");
         row.put("likeCount", "");
         row.put("commentCount", "");
         row.put("commentContent", "");

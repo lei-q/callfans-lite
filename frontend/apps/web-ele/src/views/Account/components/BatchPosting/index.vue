@@ -419,6 +419,7 @@ async function ensurePostingList() {
   try {
     const response: any = await postApplicationManagementTypeApi({
       applicationStatus: 0,
+      bizTypes: ['DAILY_TASK'],
       id: props.appId,
       programCategory: 'FT',
       systemConfig: 1,

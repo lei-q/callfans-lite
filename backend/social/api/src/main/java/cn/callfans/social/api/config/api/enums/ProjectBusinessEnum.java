@@ -11,11 +11,16 @@ import java.util.List;
 /**
  * 调度项目业务枚举。
  * <p>同时作为应用功能「业务场景」多选字段（{@code bizTypes}）的取值：接口与落库均为枚举 {@code name()}。
- * <p>历史数据（biz_types 为 NULL / 空）统一视为 {@link #DEFAULT}（直播间运营）。
+ * <p>历史数据（biz_types 为 NULL / 空）统一视为 {@link #DEFAULT}（日常任务）。
  */
 @Getter
 @AllArgsConstructor
 public enum ProjectBusinessEnum implements BaseEnum<String> {
+    /**
+     * 日常任务。
+     * <p>绝大多数任务类目默认业务场景；仅用于应用功能，不作为调度项目业务类型。
+     */
+    DAILY_TASK("dispatch.project.business.daily_task"),
     /**
      * 直播间运维/社媒内容分发/聊天群聊维护
      */
@@ -35,7 +40,7 @@ public enum ProjectBusinessEnum implements BaseEnum<String> {
     private final String i18nKey;
 
     /** 历史数据默认业务场景 */
-    public static final ProjectBusinessEnum DEFAULT = LIVE_ROOM_OPERATION;
+    public static final ProjectBusinessEnum DEFAULT = DAILY_TASK;
 
     /**
      * 按枚举编码解析，不匹配返回 null

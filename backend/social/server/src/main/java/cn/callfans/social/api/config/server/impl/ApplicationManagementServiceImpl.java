@@ -581,7 +581,7 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
                     .filter(dynamicForm -> !dynamicForm.getSystemConfig().equals(applicationDTO.getSystemConfig()))
                     .toList();
         }
-        // 按业务类型筛选（多选取并集）；不传则不过滤。历史数据 biz_types 为空，按「直播间运营」处理。
+        // 按业务类型筛选（多选取并集）；不传则不过滤。历史数据 biz_types 为空，按「日常任务」处理。
         // 非法类型值不做校验，参与匹配后自然查不到数据
         List<String> filterBizTypes = ProjectBusinessEnum.filterValues(applicationDTO.getBizTypes());
         if (!filterBizTypes.isEmpty()) {

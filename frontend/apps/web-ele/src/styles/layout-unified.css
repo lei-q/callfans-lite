@@ -208,3 +208,80 @@ form .el-input-number {
   border: 1px solid var(--el-border-color-lighter);
   border-top: none;
 } */
+/* All normal primary actions are solid. Action types differ by color only. */
+.el-button--primary.is-plain {
+  color: #fff !important;
+  background-color: hsl(var(--primary)) !important;
+  border-color: hsl(var(--primary)) !important;
+}
+
+.el-button--primary.is-plain:hover {
+  color: #fff !important;
+  background-color: hsl(var(--primary-600)) !important;
+  border-color: hsl(var(--primary-600)) !important;
+}
+
+/* Lock/disable: red (not yellow). */
+.el-button.el-button--warning:not(.is-link):not(.is-text) {
+  color: var(--el-color-danger) !important;
+  background-color: var(--el-color-danger-light-9) !important;
+  border-color: var(--el-color-danger-light-5) !important;
+}
+
+.el-button.el-button--warning:not(.is-link):not(.is-text):hover {
+  color: var(--el-color-danger) !important;
+  background-color: var(--el-color-danger-light-8) !important;
+  border-color: var(--el-color-danger-light-3) !important;
+}
+
+.el-button.el-button--warning.is-link,
+.el-button.el-button--warning.is-text {
+  color: var(--el-color-danger) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+/* Enable/unlock: green. */
+.el-button.el-button--success:not(.is-link):not(.is-text) {
+  color: #fff !important;
+  background-color: var(--el-color-success) !important;
+  border-color: var(--el-color-success) !important;
+}
+
+.el-button.el-button--success:not(.is-link):not(.is-text):hover {
+  color: #fff !important;
+  background-color: var(--el-color-success-light-3) !important;
+  border-color: var(--el-color-success-light-3) !important;
+}
+
+.el-button.el-button--success.is-link,
+.el-button.el-button--success.is-text {
+  color: var(--el-color-success) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+/* Delete: red solid. */
+.el-button.el-button--danger:not(.is-link):not(.is-text) {
+  color: #fff !important;
+  background-color: var(--el-color-danger) !important;
+  border-color: var(--el-color-danger) !important;
+}
+
+.el-button.el-button--danger:not(.is-link):not(.is-text):hover {
+  color: #fff !important;
+  background-color: var(--el-color-danger-light-3) !important;
+  border-color: var(--el-color-danger-light-3) !important;
+}
+/* Remove the visible focus ring/border on toolbar buttons after click. */
+.toolbar-actions .el-button:focus,
+.toolbar-actions .el-button:focus-visible,
+.vxe-buttons--wrapper .el-button:focus,
+.vxe-buttons--wrapper .el-button:focus-visible,
+.btnlist .el-button:focus,
+.btnlist .el-button:focus-visible,
+.filter-actions .el-button:focus,
+.filter-actions .el-button:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}

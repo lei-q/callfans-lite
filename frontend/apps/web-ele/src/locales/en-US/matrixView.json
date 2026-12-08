@@ -322,6 +322,7 @@
       "projectGroupingSaved": "Saved {n} device(s) to project \"{name}\"",
       "projectDevicesAppended": "Appended {n} selected device(s)",
       "projectDevicesRemoved": "Removed {n} selected device(s)",
+      "confirmRemoveDevices": "Remove {n} selected device(s) from this project?",
       "editProjectFirst": "Open a project to edit first",
       "enterProjectName": "Please enter a project name",
       "projectEditPending": "Project editing API is not wired up yet; only creation is supported",

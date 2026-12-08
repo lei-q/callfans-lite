@@ -40,12 +40,18 @@
         id = #{id}
     </select>
 
-    <select id="listAppType" resultType="cn.callfans.social.api.config.api.vo.app.ApplicationTypeVO">
+    <resultMap id="ApplicationTypeVOMap" type="cn.callfans.social.api.config.api.vo.app.ApplicationTypeVO">
+        <result column="biz_types" property="bizTypes"
+                typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+    </resultMap>
+
+    <select id="listAppType" resultMap="ApplicationTypeVOMap">
         select af.id,
                af.system_config,
                af.logo_path,
                af.program_name as `applicationType`,
-               af.application_management_id as `applicationManagementId`
+               af.application_management_id as `applicationManagementId`,
+               af.biz_types
         from social_app_form af
         left join social_application_management am on af.application_management_id = am.id
         <where>

@@ -8,6 +8,8 @@ import { updateAccountApi } from '#/api';
 import { useDictStore } from '#/store';
 
 // @ts-ignore js config for vue schema
+import validator from '#/utils/validator';
+
 import { getFormSchema } from './config.js';
 
 const emit = defineEmits<{
@@ -19,6 +21,20 @@ const visible = ref(false);
 const confirmLoading = ref(false);
 const submitData = ref<Record<string, any>>({});
 const formRef = ref();
+
+function getFieldRules(item: Record<string, any>) {
+  const rules: Array<Record<string, any>> = [];
+  if (item.required) {
+    rules.push({
+      required: true,
+      message: `${$t('common.pleaseInput')}${item.label}`,
+    });
+  }
+  if (item.prop === 'emailAddr' || item.prop === 'safeEmailAddr') {
+    rules.push({ ...validator('email'), trigger: 'blur' });
+  }
+  return rules;
+}
 
 const loginStatusOptions = computed(
   () => dictStore.dictInfo?.LOGIN_STATUS?.children || [],
@@ -99,7 +115,7 @@ defineExpose({ open });
         :key="item.prop"
         :label="item.label"
         :prop="item.prop"
-        :rules="item.required ? [{ required: true, message: `${$t('common.pleaseInput')}${item.label}` }] : []"
+        :rules="getFieldRules(item)"
       >
         <el-select
           v-if="item.type === 'select'"

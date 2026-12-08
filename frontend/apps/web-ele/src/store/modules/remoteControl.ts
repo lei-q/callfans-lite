@@ -497,6 +497,7 @@ export const useRemoteControlStore = defineStore('remoteControl', () => {
   }
 
   return {
+    $reset: reset,
     action,
     activeCount,
     applyProjectOverview,

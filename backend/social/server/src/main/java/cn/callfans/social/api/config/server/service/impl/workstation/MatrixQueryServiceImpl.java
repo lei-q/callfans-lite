@@ -3139,8 +3139,8 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                 Wrappers.<Account>lambdaQuery().eq(Account::getDeleted, 0)
         );
         long total = all.size();
-        // 已绑定 = social_account.device_id IS NOT NULL;未绑定 = device_id IS NULL。
-        // deviceId 是 String 类型,需兼容 null / 空串两种"未绑定"语义。
+        // 与运营后台 /asset/account/account-total 保持同一口径:
+        // device_id 非空且不为 "-" 才算已绑定; HIGH / DISABLE 都计入异常。
         long bound = 0L;
         long unbound = 0L;
         long anomaly = 0L;
@@ -3150,7 +3150,8 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             } else {
                 unbound++;
             }
-            if ("HIGH".equalsIgnoreCase(a.getRiskLevel())) {
+            if ("HIGH".equalsIgnoreCase(a.getRiskLevel())
+                    || "DISABLE".equalsIgnoreCase(a.getRiskLevel())) {
                 anomaly++;
             }
         }
@@ -3162,12 +3163,12 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
     }
 
     /**
-     * 账号"已绑定":device_id 非空(以 String 字段入库,兼容 null / 空串两种未绑定口径)。
+     * 账号"已绑定":device_id 非空且不为 "-"。
      */
     private boolean isAccountBound(Account a) {
         if (a == null) return false;
         String deviceId = a.getDeviceId();
-        return deviceId != null && !deviceId.isEmpty();
+        return deviceId != null && !deviceId.isEmpty() && !"-".equals(deviceId);
     }
 
     private MatrixStatsVO.NetworksStatsBlock buildNetworkStats() {

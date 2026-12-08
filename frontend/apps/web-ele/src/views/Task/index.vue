@@ -33,6 +33,7 @@ import {
   getAccountDetailApi,
   getApplicationManagementDuplicateApi,
   getApplicationManagementPageApi,
+  getDispatchPageApi,
   getTaskPageApi,
 } from '#/api';
 import { useAccountPromotionScrcpyStore, useDictStore } from '#/store';
@@ -98,10 +99,40 @@ if (pendingAtSetup?.taskId != null) {
 }
 
 const appOptions = ref<OptionItem[]>([]);
-const taskTypeOptions = ref<OptionItem[]>([]);
 const allTaskTypeGroupedData = ref<Record<string, OptionItem[]>>({});
+/** 当前「所属项目」筛选：'0'=日常任务，空=全部，其他=项目 id */
+const selectedProjectAffiliation = ref('0');
+
+/** 任务类目选项按业务场景编码匹配；历史数据（null/空）按日常任务处理 */
+function matchesBizTypes(item: any, bizTypes?: string[]) {
+  if (!bizTypes || bizTypes.length === 0) return true;
+  const raw = Array.isArray(item?.bizTypes) ? item.bizTypes : [];
+  const itemBizTypes = raw.length > 0 ? raw : ['DAILY_TASK'];
+  return itemBizTypes.some((type: string) => bizTypes.includes(type));
+}
+
+/** 按当前所属项目过滤后的任务类目分组（应用 + 业务场景） */
+const filteredTaskTypeGroups = computed<
+  Array<{ key: string; list: OptionItem[] }>
+>(() => {
+  const scope = resolveTaskTypeScope(selectedProjectAffiliation.value);
+  return Object.entries(allTaskTypeGroupedData.value)
+    .filter(([key]) => !scope.appId || key === scope.appId)
+    .map(([key, list]) => ({
+      key,
+      list: list.filter((item: any) =>
+        matchesBizTypes(item, scope.bizTypes),
+      ),
+    }))
+    .filter((group) => group.list.length > 0);
+});
+
+const taskTypeOptions = computed<OptionItem[]>(() =>
+  filteredTaskTypeGroups.value.flatMap((group) => group.list),
+);
+
 const cascaderOptions = computed<CascaderOption[]>(() => {
-  return Object.entries(allTaskTypeGroupedData.value).map(([key, list]) => {
+  return filteredTaskTypeGroups.value.map(({ key, list }) => {
     const app = appOptions.value.find((a) => String(a.id) === key);
     return {
       label: app?.applicationName ?? key,
@@ -245,12 +276,75 @@ function applyFormOptions() {
         handleReset: async () => {
           await gridApi.formApi.resetForm();
           const values = await gridApi.formApi.getValues();
+          selectedProjectAffiliation.value =
+            (values as any)?.projectAffiliation === null ||
+            (values as any)?.projectAffiliation === undefined
+              ? ''
+              : String((values as any).projectAffiliation);
+          await gridApi.formApi.setValues({ appTaskType: [] });
           gridApi.formApi.setLatestSubmissionValues(values as any);
           await gridApi.reload(values as any);
+        },
+        onProjectAffiliationChange: async (value: any) => {
+          selectedProjectAffiliation.value =
+            value === null || value === undefined ? '' : String(value);
+          await gridApi.formApi.setValues({ appTaskType: [] });
         },
       },
     ),
   });
+}
+
+/** 项目过滤信息映射：projectId -> { business(业务场景编码), appId(应用ID) } */
+const projectMetaMap = ref<
+  Record<string, { appId?: string; business?: string }>
+>({});
+
+/**
+ * 任务类目过滤规则：
+ * - 所属项目为 0（日常任务）：只按日常任务过滤，不限应用
+ * - 具体项目：按项目应用 + 项目业务场景过滤（缺一不传，不额外限制）
+ * - 未选：不过滤
+ */
+function resolveTaskTypeScope(projectAffiliation: any): {
+  appId?: string;
+  bizTypes?: string[];
+} {
+  const affiliation =
+    projectAffiliation === null || projectAffiliation === undefined
+      ? ''
+      : String(projectAffiliation);
+  if (!affiliation) return {};
+  if (affiliation === '0') return { bizTypes: ['DAILY_TASK'] };
+  const meta = projectMetaMap.value[affiliation];
+  if (!meta) return {};
+  return {
+    appId: meta.appId,
+    bizTypes: meta.business ? [meta.business] : undefined,
+  };
+}
+
+async function loadProjectMeta() {
+  try {
+    const response: any = await getDispatchPageApi({
+      current: 1,
+      size: 10000,
+    });
+    const records = response?.data?.records || [];
+    projectMetaMap.value = Object.fromEntries(
+      records
+        .filter((item: any) => item?.projectId)
+        .map((item: any) => [
+          String(item.projectId),
+          {
+            appId: item?.appId ? String(item.appId) : undefined,
+            business: item?.business ? String(item.business) : undefined,
+          },
+        ]),
+    );
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 async function loadAppOptions() {
@@ -269,28 +363,14 @@ async function loadAppOptions() {
 
 async function loadTaskTypeOptions() {
   try {
+    // 一次性加载全部任务类目，业务场景/应用过滤在前端按「所属项目」完成
     const response: any = await getApplicationManagementDuplicateApi({
       applicationStatus: 0,
       current: 1,
       size: 10000,
       systemConfig: 1,
     });
-    // 不传 appId 时返回全部分组数据: { [applicationManagementId]: OptionItem[] }
     allTaskTypeGroupedData.value = response?.data || response || {};
-
-    // 提取扁平列表用于 tabs 和 resolveProgramId 查找
-    const flatList: OptionItem[] = Object.values(
-      allTaskTypeGroupedData.value,
-    ).flat();
-    taskTypeOptions.value = flatList;
-
-    if (
-      props.showTaskTypeTabs &&
-      !activeTaskType.value &&
-      taskTypeOptions.value.length
-    ) {
-      activeTaskType.value = taskTypeOptions.value[0]?.applicationType || '';
-    }
   } catch {
     /* error toasted by interceptor */
   }
@@ -604,8 +684,30 @@ watch(
   },
 );
 
+// 任务类目随「所属项目」变化后，保证当前 tab 仍存在
+watch(
+  taskTypeOptions,
+  (list) => {
+    if (!props.showTaskTypeTabs) return;
+    const exists = list.some(
+      (item) => item.applicationType === activeTaskType.value,
+    );
+    if (!exists) {
+      activeTaskType.value = list[0]?.applicationType || '';
+    }
+  },
+  { immediate: true },
+);
+
+// 任务类目联动选项变化后重新应用表单配置（与现有 options 快照机制保持一致）
+watch(cascaderOptions, () => {
+  applyFormOptions();
+});
+
 onMounted(async () => {
-  await Promise.all([loadAppOptions(), loadTaskTypeOptions()]);
+  await Promise.all([loadAppOptions(), loadProjectMeta()]);
+  // 默认筛选「日常任务」(projectAffiliation=0)
+  await loadTaskTypeOptions();
   syncDictOptions();
   applyFormOptions();
   applyIncomingFromMatrix();
@@ -694,7 +796,7 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
             {{ $t('task.batchDelete') }}
           </el-button>
           <el-tooltip :content="$t('task.exportTip')" placement="top">
-            <el-button type="warning" @click="exportTasks">
+            <el-button type="primary" plain @click="exportTasks">
               {{ $t('task.export') }}
             </el-button>
           </el-tooltip>
@@ -703,7 +805,7 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
             placement="top"
           >
             <el-dropdown trigger="click" class="ml-3">
-              <el-button type="primary">
+              <el-button type="primary" plain>
                 {{ $t('task.summaryExport') }}
                 <el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>

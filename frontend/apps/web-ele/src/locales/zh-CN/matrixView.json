@@ -322,6 +322,7 @@
       "projectGroupingSaved": "已将 {n} 台设备保存到项目「{name}」",
       "projectDevicesAppended": "已追加 {n} 台选中设备",
       "projectDevicesRemoved": "已移除 {n} 台选中设备",
+      "confirmRemoveDevices": "确定将选中的 {n} 台设备从项目中移除吗？",
       "editProjectFirst": "请先打开要编辑的项目",
       "enterProjectName": "请输入项目名称",
       "projectEditPending": "编辑项目接口暂未接入，当前仅支持新建",

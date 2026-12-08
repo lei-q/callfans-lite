@@ -38,8 +38,8 @@ class SqliteDataSourceConfigTest {
         try (ConfigurableApplicationContext ctx = start(db)) {
             DataSource ds = ctx.getBean(DataSource.class);
             try (Connection c = ds.getConnection()) {
-                assertEquals("5", one(c, "PRAGMA user_version"));
-                assertEquals("136", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
+                assertEquals(String.valueOf(latestMigrationVersion()), one(c, "PRAGMA user_version"));   // 随迁移文件自动变化，不再写死
+                assertEquals("142", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
                 assertEquals("63", one(c, "select count(*) from sqlite_master where type='trigger'"));
                 assertEquals("wal", one(c, "PRAGMA journal_mode"));
                 // 兼容函数在池里的连接上可用
@@ -51,7 +51,7 @@ class SqliteDataSourceConfigTest {
         try (ConfigurableApplicationContext ctx = start(db)) {
             try (Connection c = ctx.getBean(DataSource.class).getConnection()) {
                 assertEquals("1", one(c, "select count(*) from sys_config where config_key='v'"));
-                assertEquals("136", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
+                assertEquals("142", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
             }
         }
     }
@@ -88,5 +88,15 @@ class SqliteDataSourceConfigTest {
             assertEquals("0", one(c, "PRAGMA user_version"));                                   // 版本未推进
             assertEquals("1", one(c, "select count(*) from sqlite_master where type='table'")); // 回滚后只剩手工建的那张（基线里已建的表全部撤销）
         }
+    }
+
+    /** classpath 里 db/sqlite/V<数字>__*.sql 的最大版本号 */
+    private static int latestMigrationVersion() throws Exception {
+        int max = 0;
+        for (var r : new org.springframework.core.io.support.PathMatchingResourcePatternResolver().getResources("classpath*:db/sqlite/V*__*.sql")) {
+            String n = r.getFilename();
+            if (n != null) max = Math.max(max, Integer.parseInt(n.substring(1, n.indexOf("__"))));
+        }
+        return max;
     }
 }

@@ -1,6 +1,11 @@
 {
   "authentication": {
     "appName": "Web mạng xã hội",
+    "brand": {
+      "product": "Web mạng xã hội",
+      "system": "Cổng người dùng",
+      "subtitle": "Chào mừng trở lại. Vui lòng đăng nhập bằng tài khoản của bạn."
+    },
     "pageTitle": "",
     "pageDesc": "Giao diện quản lý vận hành mạng xã hội AI có thể mở rộng"
   }

@@ -35,6 +35,7 @@ import {
   collectionSwitchApi,
   updateAccountRemarkApi,
 } from '#/api';
+import { getMenuTreeApi } from '#/api/core/auth';
 import { getAccountTagListApi } from '#/api/core/account';
 import { useDictStore } from '#/store';
 import { takeMatrixHandoff } from '#/store/modules/AccountPromotionScrcpy';
@@ -56,6 +57,7 @@ import TagCell from './components/TagCell.vue';
 import TaskLog from './components/TaskLog/index.vue';
 import UserInfo from './components/UserInfo/index.vue';
 // @ts-ignore js config for grid form/columns
+import PlatformFilter from './components/PlatformFilter.vue';
 import { getFormOptions, useColumns } from './config.js';
 
 const accountMsgBoxOptions = {
@@ -115,8 +117,8 @@ function parseAppIdFromAccountPath(path: string) {
 }
 
 function accountRowAvatarSrc(row: AccountRow) {
-  if (!row.appAccount) return;
-  return formatProcessUrl(row.appAccount);
+  const avatar = row.imageUrl || row.avatar;
+  return avatar ? formatProcessUrl(avatar) : undefined;
 }
 
 /**
@@ -127,12 +129,46 @@ function accountRowAvatarSrc(row: AccountRow) {
  * 所以只认本实例创建时的路径：路径没变就不跟随，缓存页也就不会乱查。
  */
 const instancePath = route.path;
-const currentAppId = ref(parseAppIdFromAccountPath(instancePath));
+const routeAppId = parseAppIdFromAccountPath(instancePath);
+const currentAppId = ref(routeAppId === 'all' ? '' : routeAppId);
+const platforms = ref<Record<string, any>[]>([]);
+/** 空数组代表全部平台；有值代表多选平台 */
+const selectedAppIds = ref<string[]>([]);
+
+async function loadPlatforms() {
+  try {
+    const menuTree: any[] = await getMenuTreeApi();
+    const accountMenu = menuTree.find((menu) => {
+      if (menu?.path === '/Account') return true;
+      return (menu?.children || []).some((child: any) =>
+        `${child?.path || ''}`.startsWith('/Account/'),
+      );
+    });
+    const children: any[] = accountMenu?.children || [];
+    platforms.value = children
+      .filter((menu) => `${menu?.path || ''}`.startsWith('/Account/'))
+      .filter((menu) => menu.status !== '1')
+      .sort(
+        (a, b) =>
+          Number(a.orderNum ?? 0) - Number(b.orderNum ?? 0) ||
+          Number(a.menuId ?? 0) - Number(b.menuId ?? 0),
+      )
+      .map((menu) => ({
+        id: `${menu.path}`.split('/').pop(),
+        applicationName: menu.menuName,
+        logoPath: menu.logoPath || '',
+        orderNum: menu.orderNum,
+      }));
+  } catch {
+    platforms.value = [];
+  }
+}
 watch(
   () => route.path,
   (path) => {
     if (path === instancePath) {
-      currentAppId.value = parseAppIdFromAccountPath(path);
+      const appId = parseAppIdFromAccountPath(path);
+      currentAppId.value = appId === 'all' ? '' : appId;
     }
   },
 );
@@ -168,10 +204,12 @@ const promotionRef = ref<InstanceType<typeof Promotion>>();
 const taskLogRef = ref<InstanceType<typeof TaskLog>>();
 const scrcpyRef = ref<InstanceType<typeof ScrcpyAll>>();
 const [Grid, gridApi] = useVbenVxeGrid({
-  formOptions: getFormOptions(),
+  formOptions: getFormOptions([], [], [], {
+    handleReset: handleAccountReset,
+  }),
   showSearchForm: true,
   gridOptions: {
-    id: getAccountGridStorageId(currentAppId.value),
+    id: getAccountGridStorageId('all'),
     columns: useColumns(),
     checkboxConfig: {
       reserve: true,
@@ -199,7 +237,9 @@ const [Grid, gridApi] = useVbenVxeGrid({
           const requestBody = {
             ...formValues,
             id: accountId,
-            appId: currentAppId.value,
+            ...(selectedAppIds.value.length
+              ? { appIds: selectedAppIds.value }
+              : {}),
             current: page.currentPage,
             size: page.pageSize,
           };
@@ -232,12 +272,22 @@ const [Grid, gridApi] = useVbenVxeGrid({
   } as VxeTableGridOptions,
 });
 
+async function handleAccountReset() {
+  await gridApi.formApi.resetForm();
+  const values = await gridApi.formApi.getValues();
+  gridApi.formApi.setLatestSubmissionValues?.(values as any);
+  const hadPlatformFilter = selectedAppIds.value.length > 0;
+  selectedAppIds.value = [];
+  if (!hadPlatformFilter) await reloadList();
+}
+
 function applyFormOptions() {
   gridApi.setState({
     formOptions: getFormOptions(
       loginStatusOptions.value,
       fansMagnitudeOptions.value,
       suiteOptions.value,
+      { handleReset: handleAccountReset },
     ),
   });
 }
@@ -377,9 +427,15 @@ function applyIncomingAccountFromMatrix() {
 }
 
 function importFn() {
+  if (selectedAppIds.value.length !== 1) {
+    ElMessage.warning($t('account.platform.selectOneForImport'));
+    return;
+  }
   importParams.value = {
-    appId: currentAppId.value,
-    appName: route.meta?.title,
+    appId: selectedAppIds.value[0],
+    appName:
+      platforms.value.find((item) => `${item.id}` === selectedAppIds.value[0])
+        ?.applicationName || route.meta?.title,
   };
   visibleImport.value = true;
 }
@@ -394,9 +450,16 @@ async function edit(row?: AccountRow) {
     const response: any = await getAccountManageDetailApi(row.id);
     params = response?.data || {};
   } else {
+    if (selectedAppIds.value.length !== 1) {
+      ElMessage.warning($t('account.platform.selectOneForAdd'));
+      return;
+    }
     params = {
-      appId: currentAppId.value,
-      appName: route.meta?.title,
+      appId: selectedAppIds.value[0],
+      appName:
+        platforms.value.find(
+          (item) => `${item.id}` === selectedAppIds.value[0],
+        )?.applicationName || route.meta?.title,
       loginStatus: 'NOT_LOGIN',
     };
   }
@@ -411,7 +474,7 @@ function bindFn(row: AccountRow) {
   bindDeviceRef.value?.open({
     accountIds: [row.id],
     appAccount: row.appAccount,
-    appId: currentAppId.value,
+    appId: row.appId || currentAppId.value,
   });
 }
 
@@ -660,12 +723,27 @@ async function onGroupingSuccess() {
   await loadSuiteOptions();
 }
 
+function assertSamePlatform(rows: any[]) {
+  const appIds = new Set(
+    rows
+      .map((item) => item.appId ?? item.applicationId)
+      .filter((id) => id !== null && id !== undefined && id !== '')
+      .map((id) => String(id)),
+  );
+  if (appIds.size > 1) {
+    ElMessage.warning('批量日程只能选择同一平台的账号，请先按平台筛选');
+    return false;
+  }
+  return true;
+}
+
 function viewPromotion() {
   const selectedRows = getSelectedRows();
   if (!selectedRows.length) {
     ElMessage.warning($t('account.warnings.selectAccountFirst'));
     return;
   }
+  if (!assertSamePlatform(selectedRows)) return;
   const bindRows = selectedRows.filter(
     (item) => item.deviceIdx && item.deviceIdx !== '-',
   );
@@ -794,6 +872,7 @@ async function applyIncomingFromMatrix() {
       );
     }
 
+    if (!assertSamePlatform(bindRows)) return;
     matrixReturnPath.value = pending.returnPath || '';
     await nextTick();
     promotionRef.value?.open({
@@ -907,13 +986,21 @@ watch(
   { deep: true },
 );
 
-// 社媒共用组件：按 appId 区分列显示缓存，避免 TikTok 改了影响 Facebook 等
-watch(currentAppId, (appId, prevAppId) => {
-  if (!appId || appId === prevAppId) return;
-  gridApi.setGridOptions?.({ id: getAccountGridStorageId(appId) });
-});
+watch(
+  selectedAppIds,
+  async () => {
+    // 先让平台选中态完成渲染并绘制一帧，再发起列表请求
+    await nextTick();
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    await reloadList();
+  },
+  { deep: true, flush: 'post' },
+);
 
 onMounted(async () => {
+  await loadPlatforms();
   await loadTagOptions();
   syncDictOptions();
   await nextTick();
@@ -968,7 +1055,8 @@ onDeactivated(resetAccountPromotionUi);
 
 <template>
   <Page auto-content-height class="account-page">
-    <Grid :key="getAccountGridStorageId(currentAppId)">
+    <PlatformFilter v-model="selectedAppIds" :platforms="platforms" />
+    <Grid :key="getAccountGridStorageId('all')">
       <template #toolbar-actions>
         <div class="toolbar-actions">
           <el-button type="primary" @click="edit()">{{
@@ -992,6 +1080,19 @@ onDeactivated(resetAccountPromotionUi);
           <el-button type="primary" @click="viewPromotion">{{
             $t('account.buttons.schedule')
           }}</el-button>
+        </div>
+      </template>
+
+      <template #platformName="{ row }">
+        <div class="platform-cell">
+          <span
+            v-if="row.logoPath"
+            class="platform-logo"
+            :style="{
+              backgroundImage: `url('${formatProcessUrl(row.logoPath)}')`,
+            }"
+          />
+          <span class="platform-cell-name">{{ row.appName || '-' }}</span>
         </div>
       </template>
 
@@ -1389,6 +1490,29 @@ onDeactivated(resetAccountPromotionUi);
 
 .photo {
   flex-shrink: 0;
+}
+
+.platform-cell {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
+.platform-cell-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platform-logo {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  border-radius: 4px;
 }
 
 .account-list-avatar :deep(.el-icon) {

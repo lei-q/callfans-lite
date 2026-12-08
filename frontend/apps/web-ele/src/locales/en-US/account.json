@@ -4,6 +4,13 @@
       "socialMedia": "Social",
       "socialMediaCenter": "Social hub"
     },
+    "platform": {
+      "filter": "Platforms",
+      "allPlatforms": "All platforms",
+      "multiHint": "Ctrl/Shift click to multi-select",
+      "selectOneForAdd": "Select one platform before adding an account",
+      "selectOneForImport": "Select one platform before importing accounts"
+    },
     "buttons": {
       "setGrouping": "Account Grouping",
       "taskLog": "Task Log",

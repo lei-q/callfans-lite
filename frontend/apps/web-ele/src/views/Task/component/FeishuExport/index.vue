@@ -6,7 +6,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { $t } from '@vben/locales';
 import { preferences } from '@vben/preferences';
 import { ElMessage } from 'element-plus';
-import QRCode from 'qrcode';
 
 import {
   clearFeishuAuthApi,
@@ -47,7 +46,10 @@ const stage = ref<Stage>('AUTH');
 const authLoading = ref(false);
 const authError = ref('');
 const authExpired = ref(false);
-const qrDataUrl = ref('');
+/** 飞书授权页地址，用于在新窗口打开 */
+const authUrl = ref('');
+/** 新窗口被浏览器拦截时置为 true，引导用户手动打开 */
+const authWindowBlocked = ref(false);
 const remainingSeconds = ref(0);
 const progress = ref<Partial<FeishuExportProgress>>({});
 const errorMessage = ref('');
@@ -235,13 +237,14 @@ function updateCountdown() {
   }
 }
 
-/** 创建授权会话并生成二维码 */
+/** 创建授权会话并在新窗口打开飞书授权页 */
 async function startAuth() {
   clearTimers();
   stage.value = 'AUTH';
   authError.value = '';
   authExpired.value = false;
-  qrDataUrl.value = '';
+  authUrl.value = '';
+  authWindowBlocked.value = false;
   remainingSeconds.value = 0;
   progress.value = {};
   jobId.value = '';
@@ -267,10 +270,8 @@ async function startAuth() {
     if (!data.authUrl) {
       throw new Error($t('task.feishuExportAuthFailed'));
     }
-    qrDataUrl.value = await QRCode.toDataURL(data.authUrl, {
-      margin: 1,
-      width: 260,
-    });
+    authUrl.value = data.authUrl;
+    openAuthWindow();
     updateCountdown();
     countdownTimer = setInterval(updateCountdown, 1000);
     startAuthPolling();
@@ -278,6 +279,24 @@ async function startAuth() {
     authError.value = error?.message || $t('task.feishuExportAuthFailed');
   } finally {
     authLoading.value = false;
+  }
+}
+
+/** 在新窗口打开飞书授权页；被浏览器拦截时提示用户手动打开 */
+function openAuthWindow() {
+  if (!authUrl.value) {
+    return;
+  }
+  const authWindow = window.open(authUrl.value, '_blank');
+  if (!authWindow) {
+    authWindowBlocked.value = true;
+    return;
+  }
+  authWindowBlocked.value = false;
+  try {
+    authWindow.opener = null;
+  } catch {
+    // 跨域时可能无法设置 opener，忽略即可
   }
 }
 
@@ -465,34 +484,42 @@ onBeforeUnmount(clearTimers);
     :close-on-click-modal="false"
     append-to-body
   >
-    <!-- 授权阶段：展示二维码并轮询授权状态 -->
+    <!-- 授权阶段：已在新窗口打开飞书授权页，这里等待授权结果 -->
     <div v-if="stage === 'AUTH'" class="feishu-auth">
-      <p class="feishu-tip">{{ $t('task.feishuExportAuthTip') }}</p>
-      <div v-loading="authLoading" class="feishu-qrcode-wrap">
-        <img
-          v-if="qrDataUrl"
-          :src="qrDataUrl"
-          class="feishu-qrcode"
-          :alt="$t('task.feishuExportTitle')"
+      <div v-loading="authLoading" class="feishu-auth-body">
+        <p class="feishu-tip">{{ $t('task.feishuExportAuthTip') }}</p>
+        <el-alert
+          v-if="authWindowBlocked"
+          :title="$t('task.feishuExportPopupBlocked')"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+        <el-button
+          v-if="authUrl && !authLoading"
+          :type="authWindowBlocked ? 'primary' : 'default'"
+          @click="openAuthWindow"
+        >
+          {{ $t('task.feishuExportOpenAuthPage') }}
+        </el-button>
+        <p v-if="remainingSeconds > 0 && !authExpired" class="feishu-countdown">
+          {{ $t('task.feishuExportQrExpire', { time: countdownText }) }}
+        </p>
+        <el-alert
+          v-if="authExpired"
+          :title="$t('task.feishuExportAuthExpired')"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+        <el-alert
+          v-if="authError"
+          :title="authError"
+          type="error"
+          :closable="false"
+          show-icon
         />
       </div>
-      <p v-if="remainingSeconds > 0 && !authExpired" class="feishu-countdown">
-        {{ $t('task.feishuExportQrExpire', { time: countdownText }) }}
-      </p>
-      <el-alert
-        v-if="authExpired"
-        :title="$t('task.feishuExportAuthExpired')"
-        type="warning"
-        :closable="false"
-        show-icon
-      />
-      <el-alert
-        v-if="authError"
-        :title="authError"
-        type="error"
-        :closable="false"
-        show-icon
-      />
     </div>
 
     <!-- 已授权：展示当前飞书账号，确认是否直接导出或切换账号 -->
@@ -611,24 +638,17 @@ onBeforeUnmount(clearTimers);
   text-align: center;
 }
 
-.feishu-qrcode-wrap {
+.feishu-auth-body {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
   align-items: center;
-  justify-content: center;
-  width: 260px;
-  height: 260px;
-  background: #fff;
-  border: 1px solid #e5e6eb;
-  border-radius: 8px;
-}
-
-.feishu-qrcode {
   width: 100%;
-  height: 100%;
+  min-height: 160px;
 }
 
 .feishu-countdown {
-  margin: 12px 0;
+  margin: 0;
   font-size: 13px;
   color: #86909c;
 }

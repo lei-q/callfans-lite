@@ -1536,42 +1536,32 @@ public class AccountController {
      */
     @GetMapping("/account-total")
     public AjaxResult<AccountNumVO> findAccountNum() {
-        List<ApplicationManagement> applicationManagements = applicationManagementService.list(
-                Wrappers.lambdaQuery(ApplicationManagement.class)
-                        .eq(ApplicationManagement::getApplicationStatus, 0)
+        // 与用户端 /workstation/matrix/stats 保持同一口径：
+        // 全部未删除账号；deviceId 非空且不为 "-" 视为已绑定/已使用；
+        // HIGH / DISABLE 都计入异常（风控）。
+        List<Account> accounts = accountRepository.getService().list(
+                Wrappers.lambdaQuery(Account.class)
+                        .eq(Account::getDeleted, 0)
         );
 
-        List<Long> enableAppIds = new ArrayList<>();
-        if (CollUtil.isNotEmpty(applicationManagements)) {
-            enableAppIds.addAll(applicationManagements.stream().map(ApplicationManagement::getId).toList());
-        }
-
-        List<Account> accounts;
-        if (CollUtil.isEmpty(enableAppIds)) {
-            accounts = new ArrayList<>();
-        } else {
-            accounts = accountRepository.getService().list(
-                    Wrappers.lambdaQuery(Account.class)
-                            .in(Account::getAppId, enableAppIds)
-            );
-        }
-
+        AccountNumVO accountNumVO = new AccountNumVO();
         if (ObjectUtil.isEmpty(accounts)) {
-            return AjaxResult.success(new AccountNumVO());
+            return AjaxResult.success(null, accountNumVO);
         }
-        // 获取已绑定的账号数量
-        List<Account> accountList = accounts.stream()
+
+        List<Account> boundAccounts = accounts.stream()
                 .filter(account -> ObjectUtil.isNotEmpty(account.getDeviceId())
                         && !"-".equals(account.getDeviceId()))
                 .toList();
-        AccountNumVO accountNumVO = new AccountNumVO();
+        long riskCount = accounts.stream()
+                .filter(account -> RiskLevel.HIGH.toString().equals(account.getRiskLevel())
+                        || RiskLevel.DISABLE.toString().equals(account.getRiskLevel()))
+                .count();
+
         accountNumVO.setAccountTotalNum(accounts.size());
-        List<Account> list = accountList.stream().filter(account -> !RiskLevel.DISABLE.toString().equals(account.getRiskLevel())).toList();
-        accountNumVO.setAccountUsedNum(list.size());
-        accountNumVO.setAccountWaitNum(accounts.size() - list.size());
-        // 获取风控账号
-        List<Account> riskAccounts = accounts.stream().filter(account -> RiskLevel.DISABLE.toString().equals(account.getRiskLevel())).toList();
-        accountNumVO.setAccountRiskNum(riskAccounts.size());
+        accountNumVO.setAccountUsedNum(boundAccounts.size());
+        accountNumVO.setAccountWaitNum(accounts.size() - boundAccounts.size());
+        accountNumVO.setAccountRiskNum((int) riskCount);
         return AjaxResult.success(null, accountNumVO);
     }
 

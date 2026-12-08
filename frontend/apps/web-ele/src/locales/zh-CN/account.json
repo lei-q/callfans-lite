@@ -4,6 +4,13 @@
       "socialMedia": "社媒",
       "socialMediaCenter": "社媒中心"
     },
+    "platform": {
+      "filter": "平台",
+      "allPlatforms": "全部平台",
+      "multiHint": "Ctrl/Shift 点击可多选",
+      "selectOneForAdd": "请先选择一个平台再新增账号",
+      "selectOneForImport": "请先选择一个平台再导入账号"
+    },
     "buttons": {
       "setGrouping": "账号分组",
       "taskLog": "任务记录",

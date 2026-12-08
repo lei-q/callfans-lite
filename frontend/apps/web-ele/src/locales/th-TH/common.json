@@ -68,6 +68,7 @@
     "contentLengthExceedsLimit": "ความยาวเนื้อหาเกินขีดจำกัด ความยาวสูงสุดคือ {max}",
     "formatErrorOnlyChineseLettersNumbersUnderscoreAt": "รูปแบบไม่ถูกต้อง อนุญาตเฉพาะภาษาจีน ตัวอักษร ตัวเลข ขีดล่าง และ @",
     "formatErrorCheckEmail": "รูปแบบไม่ถูกต้อง กรุณาตรวจสอบอีเมล",
+    "phoneFormat": "รูปแบบหมายเลขโทรศัพท์ไม่ถูกต้อง",
     "pleaseEnterPositiveInteger": "กรุณากรอกจำนวนเต็มบวก",
     "maxInput5GroupsKeywords": "สามารถกรอกได้สูงสุด 5 กลุ่มคำหลัก แต่ละกลุ่มไม่เกิน 100 ตัวอักษร คั่นด้วยเครื่องหมายอัฒภาคหรือขึ้นบรรทัดใหม่",
     "formatErrorPositiveIntegerOrRange": "รูปแบบไม่ถูกต้อง กรุณากรอกจำนวนเต็มบวกหรือช่วง (เช่น 1-10)",

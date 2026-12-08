@@ -4,6 +4,13 @@
       "socialMedia": "โซเชียล",
       "socialMediaCenter": "ศูนย์กลางโซเชียล"
     },
+    "platform": {
+      "filter": "แพลตฟอร์ม",
+      "allPlatforms": "ทุกแพลตฟอร์ม",
+      "multiHint": "Ctrl/Shift คลิกเพื่อเลือกหลายรายการ",
+      "selectOneForAdd": "เลือกหนึ่งแพลตฟอร์มก่อนเพิ่มบัญชี",
+      "selectOneForImport": "เลือกหนึ่งแพลตฟอร์มก่อนนำเข้าบัญชี"
+    },
     "buttons": {
       "setGrouping": "จัดกลุ่มบัญชี",
       "taskLog": "บันทึกงาน",

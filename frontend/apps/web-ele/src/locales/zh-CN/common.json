@@ -68,6 +68,7 @@
     "contentLengthExceedsLimit": "内容长度超出限制，最大长度为{max}",
     "formatErrorOnlyChineseLettersNumbersUnderscoreAt": "格式错误，只支持中文、字母、数字、下划线和@",
     "formatErrorCheckEmail": "格式错误，请检查邮箱",
+    "phoneFormat": "格式错误，请检查手机号",
     "pleaseEnterPositiveInteger": "请输入正整数",
     "maxInput5GroupsKeywords": "最多输入5组关键词，每组最多100字符，可用分号或换行分隔",
     "formatErrorPositiveIntegerOrRange": "格式错误，请输入正整数或区间（如1-10）",

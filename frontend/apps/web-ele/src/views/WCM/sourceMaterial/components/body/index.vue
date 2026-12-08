@@ -85,6 +85,14 @@ const materialSliderMin = 150;
 const contentBoxRef = ref<HTMLElement>();
 const folderTreeRef = ref();
 const mediaPreviewRef = ref<InstanceType<typeof MediaPreview>>();
+/** 图片对象缺失时记录 id，避免只显示浏览器默认的破图图标 */
+const failedImageIds = ref<Set<string>>(new Set());
+
+function markImageFailed(id: number | string) {
+  const next = new Set(failedImageIds.value);
+  next.add(String(id));
+  failedImageIds.value = next;
+}
 
 function openMaterialPreview(materialId: number | string) {
   const index = materialList.value.findIndex((item) => item.id === materialId);
@@ -994,12 +1002,18 @@ onBeforeUnmount(() => {
                   :video-url="item.fileUrl"
                 />
                 <img
-                  v-else
+                  v-else-if="!failedImageIds.has(String(item.id))"
                   class="material_img"
                   draggable="false"
-                  :data-src="toProxyUrl(formatProcessUrl(item.fileUrl))"
+                  :src="toProxyUrl(formatProcessUrl(item.fileUrl))"
+                  loading="lazy"
                   alt=""
+                  @error="markImageFailed(item.id)"
                 />
+                <div v-else class="material_img_error">
+                  <span>{{ item.fileType || '图片' }}</span>
+                  <span>加载失败</span>
+                </div>
               </div>
               <el-tooltip
                 placement="top"
@@ -1407,6 +1421,19 @@ onBeforeUnmount(() => {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+
+.material_img_error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-lighter);
 }
 .gutter_row :deep(.el-tooltip__trigger) {
   display: block;

@@ -494,6 +494,7 @@ async function loadTaskTypeOptions() {
   try {
     const response: any = await postApplicationManagementTypeApi({
       applicationStatus: 0,
+      bizTypes: ['DAILY_TASK'],
       id: currentAppId.value,
     });
     const list = response?.data || response || [];

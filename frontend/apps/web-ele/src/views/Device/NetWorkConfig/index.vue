@@ -14,6 +14,7 @@ import { computed, nextTick, onMounted, provide, ref, watch } from 'vue';
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 
+import { ArrowDown } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
@@ -286,6 +287,10 @@ async function disableEvent(row: NetworkRow) {
   } catch {
     /* error toasted by interceptor */
   }
+}
+
+function hasBoundDevices(row: NetworkRow) {
+  return Array.isArray(row.phones) && row.phones.length > 0;
 }
 
 async function delFn(row: NetworkRow) {
@@ -664,7 +669,7 @@ onMounted(async () => {
           <el-button type="primary" plain @click="importLogFn">
             {{ $t('common.importLog') }}
           </el-button>
-          <el-button type="warning" plain @click="exportFn">
+          <el-button type="primary" plain @click="exportFn">
             {{ $t('netWorkConfig.export') }}
           </el-button>
           <el-button type="danger" @click="delBatchFn">
@@ -685,6 +690,12 @@ onMounted(async () => {
           <span v-if="row.isNearExpire" class="tip-color"
             >({{ $t('netWorkConfig.pendingRenewal') }})</span
           >
+        </span>
+      </template>
+
+      <template #expirationTime="{ row }">
+        <span :class="{ 'expiration-near': row.isNearExpire }">
+          {{ row.expirationTime || '-' }}
         </span>
       </template>
 
@@ -736,7 +747,7 @@ onMounted(async () => {
       <template #action="{ row }">
         <div class="action-box table-action-cell">
           <el-button
-            v-if="row.networkStatus !== 'INVALID'"
+            v-if="row.networkStatus !== 'INVALID' && !hasBoundDevices(row)"
             class="action-success"
             link
             @click="bindEvent(row)"
@@ -744,7 +755,7 @@ onMounted(async () => {
             {{ $t('netWorkConfig.bind') }}
           </el-button>
           <el-button
-            v-if="row.phones && row.phones.length > 0"
+            v-if="hasBoundDevices(row)"
             class="action-warning"
             link
             @click="unbindEvent(row)"
@@ -759,31 +770,37 @@ onMounted(async () => {
           >
             {{ $t('netWorkConfig.renew') }}
           </el-button>
-          <el-button
-            v-if="row.operationStatus === false"
-            class="action-success"
-            link
-            @click="enableEvent(row)"
-          >
-            {{ $t('common.enable') }}
-          </el-button>
-          <el-button
-            v-if="row.operationStatus === true"
-            class="action-warning"
-            link
-            @click="disableEvent(row)"
-          >
-            {{ $t('common.disable') }}
-          </el-button>
           <el-button type="primary" link @click="editEvent(row)">
             {{ $t('common.edit') }}
           </el-button>
-          <el-button type="danger" link @click="delFn(row)">
-            {{ $t('common.delete') }}
-          </el-button>
-          <el-button type="primary" link @click="editEvent(row, 'view')">
-            {{ $t('common.view') }}
-          </el-button>
+          <el-dropdown trigger="click">
+            <el-button link type="primary">
+              {{ $t('common.more') }}
+              <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-if="row.operationStatus === false"
+                  @click="enableEvent(row)"
+                >
+                  {{ $t('common.enable') }}
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="row.operationStatus === true"
+                  @click="disableEvent(row)"
+                >
+                  {{ $t('common.disable') }}
+                </el-dropdown-item>
+                <el-dropdown-item @click="editEvent(row, 'view')">
+                  {{ $t('common.view') }}
+                </el-dropdown-item>
+                <el-dropdown-item divided @click="delFn(row)">
+                  <span class="action-danger">{{ $t('common.delete') }}</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </template>
     </Grid>
@@ -839,6 +856,15 @@ onMounted(async () => {
 
 .tip-color {
   color: #faad14;
+}
+
+.expiration-near {
+  color: var(--el-color-danger);
+  font-weight: 500;
+}
+
+.action-danger {
+  color: var(--el-color-danger);
 }
 
 .ARREARAGE {

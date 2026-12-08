@@ -1,6 +1,11 @@
 {
   "authentication": {
     "appName": "社媒前台",
+    "brand": {
+      "product": "社媒前台",
+      "system": "用户端",
+      "subtitle": "欢迎回来，请输入账号信息登录"
+    },
     "pageTitle": "",
     "pageDesc": "AI 规模化社媒运营管理前台"
   }

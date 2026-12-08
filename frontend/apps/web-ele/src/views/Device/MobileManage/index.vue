@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
+import { ArrowDown } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
@@ -202,6 +203,7 @@ onMounted(async () => {
             <el-dropdown @command="onBatchOperationCommand">
               <el-button type="primary">
                 {{ $t('mobileManage.changeStatus') }}
+                <el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>

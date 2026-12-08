@@ -200,11 +200,23 @@ const accountRowMap = computed(() => {
   });
   return map;
 });
-const resolvedAppId = computed(
-  () => parseAppIdFromAccountPath(route.path) as number | string,
-);
+const resolvedAppId = computed(() => {
+  const fromRoute = parseAppIdFromAccountPath(route.path);
+  if (fromRoute) return fromRoute as number | string;
+  // Q19 合并到 /Account 后没有平台路由参数，从当前操作账号/选中行取应用
+  return (accountInfo.value?.appId ??
+    accountInfo.value?.applicationId ??
+    '') as number | string;
+});
 
-const resolvedAppName = computed(() => String(route.meta.title || ''));
+const resolvedAppName = computed(() => {
+  const fromAccount =
+    accountInfo.value?.appName ||
+    accountInfo.value?.applicationName ||
+    accountInfo.value?.app_name;
+  if (fromAccount) return String(fromAccount);
+  return String(route.meta.title || '');
+});
 
 const effectiveScrcpyDevices = computed(() => {
   const seen = new Set<string>();

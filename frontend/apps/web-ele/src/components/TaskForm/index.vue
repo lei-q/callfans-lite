@@ -606,6 +606,7 @@ async function applicationTypeChange(val: unknown) {
       if (!(cache[appId] && cache[appId].length)) {
         const res: any = await postApplicationManagementTypeApi({
           applicationStatus: 0,
+          bizTypes: ['DAILY_TASK'],
           id: appId,
           systemConfig: 1,
         });

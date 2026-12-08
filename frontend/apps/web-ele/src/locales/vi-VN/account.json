@@ -4,6 +4,13 @@
       "socialMedia": "Mạng xã hội",
       "socialMediaCenter": "Trung tâm mạng xã hội"
     },
+    "platform": {
+      "filter": "Nền tảng",
+      "allPlatforms": "Tất cả nền tảng",
+      "multiHint": "Ctrl/Shift + nhấp để chọn nhiều",
+      "selectOneForAdd": "Chọn một nền tảng trước khi thêm tài khoản",
+      "selectOneForImport": "Chọn một nền tảng trước khi nhập tài khoản"
+    },
     "buttons": {
       "setGrouping": "Nhóm tài khoản",
       "taskLog": "Nhật ký tác vụ",

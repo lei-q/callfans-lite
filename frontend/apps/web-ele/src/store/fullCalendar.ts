@@ -60,7 +60,12 @@ export const useFullCalendarStore = defineStore('fullCalendar', () => {
     }
   }
 
+  function $reset() {
+    timeZone.value = loadFromStorage();
+  }
+
   return {
+    $reset,
     setTimeZone,
     timeZone,
   };

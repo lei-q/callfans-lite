@@ -54,6 +54,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (userInfo?.realName) {
         ElNotification({
           message: `${$t('authentication.loginSuccessDesc')}: ${userInfo.realName}`,
+          position: 'bottom-right',
           title: $t('authentication.loginSuccess'),
           type: 'success',
         });
@@ -73,13 +74,18 @@ export const useAuthStore = defineStore('auth', () => {
       // ignore
     }
     clearAllCloudTokenCookies();
+    // 先清登录态，再导航；否则路由守卫看到旧 token 会把登录页重定向回首页。
+    // 此时动态路由仍保留，避免 RouterView/TabsView 读到已删除的菜单组件。
+    accessStore.setAccessToken(null);
+    accessStore.setAccessCodes([]);
+    if (redirect) {
+      const router = await getAppRouter();
+      await router.replace({ path: APP_LOGIN_PATH });
+    }
     clearDynamicRoutes();
     resetProjectionMatrixSession();
     resetAllStores();
     useAccessStore().setLoginExpired(false);
-    if (!redirect) return;
-    const router = await getAppRouter();
-    await router.replace({ path: APP_LOGIN_PATH });
   }
 
   async function fetchUserInfo() {

@@ -227,6 +227,7 @@ export function buildDeviceSchema(deps: QuickNewSchemaDeps): VbenFormSchema[] {
       component: 'Input',
       fieldName: 'phoneNumber',
       label: $t('matrixView.quickNew.phoneNumber'),
+      rules: 'phone',
       componentProps: { clearable: true },
     },
     {

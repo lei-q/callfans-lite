@@ -77,8 +77,9 @@ export const useColumns = () => [
   {
     field: 'ip',
     title: $t('netWorkConfig.ip'),
-    minWidth: 120,
+    minWidth: 140,
     align: 'center',
+    showOverflow: 'tooltip',
   },
   {
     field: 'area',
@@ -118,6 +119,8 @@ export const useColumns = () => [
     title: $t('netWorkConfig.expirationTime'),
     minWidth: 170,
     align: 'center',
+    showOverflow: 'tooltip',
+    slots: { default: 'expirationTime' },
   },
   {
     field: 'networkLink',
@@ -176,8 +179,8 @@ export const useColumns = () => [
     field: 'action',
     title: $t('common.operation'),
     fixed: 'right',
-    width: 410,
-    minWidth: 410,
+    width: 260,
+    minWidth: 260,
     slots: { default: 'action' },
     align: 'center',
   },

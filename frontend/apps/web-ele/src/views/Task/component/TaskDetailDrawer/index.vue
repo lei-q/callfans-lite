@@ -102,6 +102,45 @@ const stats = computed(() => {
   };
 });
 
+function formatTaskPayload(value: unknown) {
+  if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value, null, 2).slice(0, 4000);
+  } catch {
+    return String(value);
+  }
+}
+
+/** 任务级参数/结果可能来自不同历史字段，统一兼容展示。 */
+const taskParamsText = computed(() => {
+  const task = props.task as any;
+  const log = logs.value[0] as any;
+  return formatTaskPayload(
+    task?.taskParams ??
+      task?.params ??
+      task?.taskContent ??
+      task?.content ??
+      log?.taskParams ??
+      log?.params ??
+      log?.taskContent,
+  );
+});
+
+const taskResultText = computed(() => {
+  const task = props.task as any;
+  const log = logs.value[0] as any;
+  return formatTaskPayload(
+    task?.taskResult ??
+      task?.resultData ??
+      task?.result ??
+      task?.output ??
+      log?.taskResult ??
+      log?.resultData ??
+      log?.result,
+  );
+});
+
 const filteredLogs = computed(() => {
   const keyword = deviceKeyword.value.trim().toLowerCase();
   return logs.value.filter((item) => {
@@ -979,6 +1018,14 @@ onBeforeUnmount(stopAutoRefresh);
                 </span>
               </div>
               <div class="tdd-info-row">
+                <span class="tdd-info-key">{{ $t('task.projectName') }}</span>
+                <span class="tdd-info-value">{{ task.projectName || '-' }}</span>
+              </div>
+              <div class="tdd-info-row">
+                <span class="tdd-info-key">{{ $t('task.rpaJobId') }}</span>
+                <span class="tdd-info-value">{{ task.rpaJobId || '-' }}</span>
+              </div>
+              <div class="tdd-info-row">
                 <span class="tdd-info-key">{{ $t('task.appName') }}</span>
                 <span class="tdd-info-value">{{ task.appName || '-' }}</span>
               </div>
@@ -1014,6 +1061,26 @@ onBeforeUnmount(stopAutoRefresh);
               <div class="tdd-info-row">
                 <span class="tdd-info-key">{{ $t('task.createTime') }}</span>
                 <span class="tdd-info-value">{{ task.createTime || '-' }}</span>
+              </div>
+              <div class="tdd-info-row">
+                <span class="tdd-info-key">{{ $t('task.failReason') }}</span>
+                <span class="tdd-info-value">
+                  {{ task.failReason || '-' }}
+                </span>
+              </div>
+              <div class="tdd-info-row tdd-info-row--block">
+                <span class="tdd-info-key">{{ $t('task.taskParams') }}</span>
+                <pre v-if="taskParamsText" class="tdd-info-pre">{{
+                  taskParamsText
+                }}</pre>
+                <span v-else class="tdd-info-value">-</span>
+              </div>
+              <div class="tdd-info-row tdd-info-row--block">
+                <span class="tdd-info-key">{{ $t('task.taskResult') }}</span>
+                <pre v-if="taskResultText" class="tdd-info-pre">{{
+                  taskResultText
+                }}</pre>
+                <span v-else class="tdd-info-value">-</span>
               </div>
             </div>
           </div>
@@ -1586,6 +1653,25 @@ onBeforeUnmount(stopAutoRefresh);
 .tdd-info-value {
   color: var(--el-text-color-primary);
   word-break: break-all;
+}
+
+.tdd-info-row--block {
+  align-items: start;
+}
+
+.tdd-info-pre {
+  padding: 8px;
+  margin: 0;
+  overflow: auto;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-regular);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
 }
 
 .tdd-empty {
