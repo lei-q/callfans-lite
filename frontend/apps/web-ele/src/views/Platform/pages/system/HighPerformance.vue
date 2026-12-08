@@ -320,7 +320,7 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
               <el-radio-button value="redis">{{ $t('highPerformance.cache.external') }}</el-radio-button>
             </el-radio-group>
           </el-form-item>
-          <template>
+          <template v-if="forms.cache.mode === 'redis'">
             <div class="hp-row">
               <el-form-item :error="err('cache', 'host')" :label="$t('highPerformance.cache.host')" :required="forms.cache.mode === 'redis'">
                 <el-input v-model="forms.cache.host" placeholder="redis.example.com" />
@@ -368,7 +368,7 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
               <el-radio-button value="xxl">XXL-JOB</el-radio-button>
             </el-radio-group>
           </el-form-item>
-          <template>
+          <template v-if="forms.job.mode === 'xxl'">
             <el-form-item :error="err('job', 'adminAddresses')" :label="$t('highPerformance.job.adminAddresses')" :required="forms.job.mode === 'xxl'">
               <el-input v-model="forms.job.adminAddresses" placeholder="http://xxl-job.example.com:8080/xxl-job-admin" />
             </el-form-item>
