@@ -6,7 +6,7 @@
 ## 1. 总体结构
 
 ```
-顶栏图标 → 右侧抽屉 AiBotChat.vue ──HTTP──▶ /lite/ai/chat/*   (LiteAiChatController，回环 + 已登录)
+悬浮球（可拖动，AiBotFloat.vue）→ 悬浮聊天窗 AiBotChat.vue ──HTTP──▶ /lite/ai/chat/*   (LiteAiChatController，回环 + 已登录)
 设置 → 高性能设置 → AI 模型卡片 AiModelCard.vue ─▶ /lite/ai/models/* (LiteAiSettingsController)
 
 LiteAiChatController → AiAgentService（对话 + 工具调用循环）
@@ -93,7 +93,7 @@ AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/COR
 - **真实模型效果**：只用脚本化的假模型验证了流程；真实模型是否稳定地选对工具、按用户语言回复、追问缺失参数，没有测过（提示词可能需要按实际模型调整）。
 - **真机/云机执行**：确认后调用的是平台既有接口，本次没有真的下发到设备；`create_task` 只传了 title/programId/appId/deviceIds，
   表单参数按动态表单的字段定义校验，但**仅支持 input / textarea / inputNumber / select**，且 `variableNumber` 的 `_min/_max/_initial` 等扩展键、表单联动（show 条件）未处理；校验逻辑按种子数据里的字段结构写成，没对着真实后端提交过。
-- **界面点击回归**：沙箱里没有登录态，没在真实应用里点过；只做了单元测试。顶栏图标放在 `layouts/basic.vue`；模型配置放在「高性能设置」页（路由 `/applicationSystem/highPerformance`），打开聊天里「先配置模型」会跳到这里，路径没在真实应用里确认过。
+- **界面点击回归**：沙箱里没有登录态，没在真实应用里点过；只做了单元测试。悬浮球挂在 `layouts/basic.vue` 的 extra 插槽；模型配置放在「高性能设置」页（路由 `/applicationSystem/highPerformance`），打开聊天里「先配置模型」会跳到这里，路径没在真实应用里确认过。
 - 平台接口的请求/响应字段（如设备 `deviceIp/deviceAliases`、动态表单 `applicationManagementId`、账号 `appAccount`、分页 `records`）按源码里的 DTO/VO 推断，
   **没有对着真实后端联调**；设备分页的 `deviceIds` 过滤、账号列表的 `accountIds/appId/deviceIp` 过滤、「第二个账号」的排序（取平台账号列表的原顺序）需要真实数据确认。
 - **流式输出**：没做（目前整条回复一次返回，界面显示「思考中…」）。

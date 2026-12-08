@@ -41,7 +41,8 @@
       "thinking": "Thinking…",
       "failed": "Request failed, please try again later",
       "tooManySteps": "Too many steps, stopped. Please be more specific.",
-      "timeout": "Timed out, please retry."
+      "timeout": "Timed out, please retry.",
+      "close": "Close"
     },
     "confirm": {
       "title": "Action awaiting confirmation",

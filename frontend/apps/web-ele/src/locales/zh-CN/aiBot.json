@@ -41,7 +41,8 @@
       "thinking": "思考中…",
       "failed": "请求失败，请稍后再试",
       "tooManySteps": "步骤太多，已停止。请把需求说得更具体一些。",
-      "timeout": "处理超时，请重试。"
+      "timeout": "处理超时，请重试。",
+      "close": "关闭"
     },
     "confirm": {
       "title": "待确认的操作",

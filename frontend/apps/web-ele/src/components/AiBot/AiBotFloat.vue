@@ -1,0 +1,215 @@
+<script lang="ts" setup>
+/**
+ * 悬浮的 AI 机器人：右下角可拖动的悬浮球，点击展开悬浮聊天窗口（不遮挡页面，可边操作边对话）。
+ * 位置记在 localStorage；拖动超过 4px 视为拖动，不触发点击。
+ */
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+
+import { $t } from '@vben/locales';
+
+import { ChatDotRound, Close } from '@element-plus/icons-vue';
+
+import AiBotChat from './AiBotChat.vue';
+
+const POS_KEY = 'callfans.aibot.pos';
+const SIZE = 48;
+
+const open = ref(false);
+const router = useRouter();
+const pos = ref({ x: 0, y: 0 });
+let drag: null | {
+  moved: boolean;
+  ox: number;
+  oy: number;
+  sx: number;
+  sy: number;
+} = null;
+
+function clamp(x: number, y: number) {
+  return {
+    x: Math.min(Math.max(0, x), window.innerWidth - SIZE),
+    y: Math.min(Math.max(0, y), window.innerHeight - SIZE),
+  };
+}
+
+function onDown(e: PointerEvent) {
+  drag = {
+    moved: false,
+    ox: pos.value.x,
+    oy: pos.value.y,
+    sx: e.clientX,
+    sy: e.clientY,
+  };
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+
+function onMove(e: PointerEvent) {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx;
+  const dy = e.clientY - drag.sy;
+  if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+  if (drag.moved) pos.value = clamp(drag.ox + dx, drag.oy + dy);
+}
+
+function onUp() {
+  if (!drag) return;
+  if (drag.moved) {
+    try {
+      localStorage.setItem(POS_KEY, JSON.stringify(pos.value));
+    } catch {
+      /* ignore */
+    }
+  } else {
+    open.value = !open.value;
+  }
+  drag = null;
+}
+
+function onResize() {
+  pos.value = clamp(pos.value.x, pos.value.y);
+}
+
+onMounted(() => {
+  let p = {
+    x: window.innerWidth - SIZE - 24,
+    y: window.innerHeight - SIZE - 80,
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
+    if (saved && typeof saved.x === 'number' && typeof saved.y === 'number')
+      p = saved;
+  } catch {
+    /* ignore */
+  }
+  pos.value = clamp(p.x, p.y);
+  window.addEventListener('resize', onResize);
+});
+onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+
+function openSettings() {
+  open.value = false;
+  // 模型配置在「设置 → 高性能设置」页面里（AI 模型卡片）
+  void router
+    .push({ path: '/applicationSystem/highPerformance' })
+    .catch(() => {});
+}
+
+/** 面板贴着悬浮球：球在屏幕下半部分就向上展开，右半部分就向左展开 */
+function panelStyle() {
+  const w = Math.min(400, window.innerWidth - 16);
+  const h = Math.min(560, window.innerHeight - 16);
+  const left = Math.min(
+    Math.max(8, pos.value.x + SIZE - w),
+    window.innerWidth - w - 8,
+  );
+  const below = pos.value.y < window.innerHeight / 2;
+  const top = below
+    ? Math.min(pos.value.y + SIZE + 8, window.innerHeight - h - 8)
+    : Math.max(8, pos.value.y - h - 8);
+  return {
+    height: `${h}px`,
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${w}px`,
+  };
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="ai-float-panel"
+      :style="panelStyle()"
+      data-testid="ai-float-panel"
+    >
+      <div class="ai-float-head">
+        <span>{{ $t('aiBot.title') }}</span>
+        <button
+          type="button"
+          class="ai-float-close"
+          :aria-label="$t('aiBot.chat.close')"
+          @click="open = false"
+        >
+          <el-icon><Close /></el-icon>
+        </button>
+      </div>
+      <div class="ai-float-body">
+        <AiBotChat @open-settings="openSettings" />
+      </div>
+    </div>
+    <button
+      type="button"
+      class="ai-float-ball"
+      :style="{ left: `${pos.x}px`, top: `${pos.y}px` }"
+      :aria-label="$t('aiBot.title')"
+      :title="$t('aiBot.title')"
+      data-testid="ai-float-ball"
+      @pointerdown="onDown"
+      @pointermove="onMove"
+      @pointerup="onUp"
+    >
+      <el-icon :size="22"><ChatDotRound /></el-icon>
+    </button>
+  </Teleport>
+</template>
+
+<style scoped>
+.ai-float-ball {
+  position: fixed;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  color: #fff;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: var(--el-color-primary);
+  border: 0;
+  border-radius: 9999px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+}
+
+.ai-float-ball:active {
+  cursor: grabbing;
+}
+
+.ai-float-panel {
+  position: fixed;
+  z-index: 2099;
+  display: flex;
+  flex-direction: column;
+  background: var(--el-bg-color-overlay, #fff);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+}
+
+.ai-float-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.ai-float-close {
+  padding: 2px;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.ai-float-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px 12px;
+}
+</style>
