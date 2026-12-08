@@ -39,7 +39,7 @@ export function getColumns() {
       type: 'uploadImg',
       label: $t('pluginLibrary.iconLabel'),
       prop: 'iconUrl',
-      maxSize: 30,
+      maxSize: 5120, // KB；与 Platform 应用管理 logo 一致（上游 standard 是 30，Lite 放宽）
       rules: [{ required: true, message: $t('pluginLibrary.pleaseUploadIcon') }],
     },
     {
@@ -56,7 +56,7 @@ export function getColumns() {
       type: 'uploadImg',
       label: $t('pluginLibrary.groupIconLabel'),
       prop: 'groupIconUrl',
-      maxSize: 30,
+      maxSize: 5120, // KB；与 Platform 应用管理 logo 一致（上游 standard 是 30，Lite 放宽）
       show: false,
       rules: [
         { required: true, message: $t('pluginLibrary.pleaseUploadGroupIcon') },
