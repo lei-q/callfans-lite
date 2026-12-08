@@ -39,7 +39,7 @@
       "welcome": "I'm the platform assistant. I can answer questions about the platform and run platform actions for you, for example:",
       "example1": "Bind the second TikTok account to device 172.25.1.21",
       "example2": "Run the TikTok account warm-up task on device 172.25.1.21",
-      "example3": "How do I set a proxy for a device?",
+      "example3": "What is the Social Center for?",
       "placeholder": "Type in any language. Enter to send, Shift+Enter for a new line",
       "send": "Send",
       "thinking": "Thinking…",
@@ -82,7 +82,9 @@
       "create_task": "Create & run task",
       "get_program_form": "Get task parameters",
       "quick_bind": "Bind account to device",
-      "quick_task": "Create & run task"
+      "quick_task": "Create & run task",
+      "list_tasks": "List tasks",
+      "list_plans": "List plans"
     }
   }
 }

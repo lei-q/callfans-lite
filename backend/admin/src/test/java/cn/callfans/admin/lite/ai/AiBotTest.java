@@ -463,4 +463,21 @@ class AiBotTest {
         assertTrue(s.search("how to set proxy", 3).get(0).text().contains("proxy"));
         assertTrue(s.search("zzzz", 3).isEmpty());
     }
+
+    // ---------- 用户手册检索 ----------
+
+    @Test
+    void manualSearchAnswersPlatformQuestions() throws Exception {
+        Path manual = Path.of("../../frontend/user-manual/index.html");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(manual), "仓库里没有用户手册");
+        var s = new DocSearch(List.of(), Files.readString(manual));
+        assertTrue(s.outline().size() >= 20, "手册章节目录");
+        assertTrue(s.outline().contains("账号管理"));
+        var hits = s.search("社媒中心是干嘛的", 4);
+        assertFalse(hits.isEmpty());
+        assertTrue(hits.get(0).text().contains("社媒中心"), "第一条应当直接讲社媒中心：" + hits.get(0).source());
+        var acct = s.search("怎么把账号绑定到设备", 3);
+        assertTrue(acct.stream().anyMatch(h -> h.source().contains("账号管理") || h.text().contains("绑定")));
+        assertTrue(s.search("how to create a plan", 3).size() > 0);
+    }
 }

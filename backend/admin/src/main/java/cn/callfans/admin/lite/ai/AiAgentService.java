@@ -48,8 +48,8 @@ public class AiAgentService {
             3. create_task 前先用 get_program_form 看任务表单。用户没提的必填参数：有默认值就用默认值；没有默认值就按参数名称与范围挑一个常用、保守的值（如概率类取 20～50 之间），不要来回追问；在发起 create_task 时把这些补上的值写进 params，并在回复里一句话告诉用户「X 用了 Y，如需修改请告诉我」——真正的执行前用户还会看到确认卡片。只有无法判断的（比如不知道是哪台设备、哪个账号）才追问。用户说「直接执行」时更要这样，不要再问一遍。需要的参数缺失或有歧义时，先问用户，不要猜；能用只读工具补全的（按 IP 查设备、列出账号、列出任务功能）先自己查。
             4. 「第 N 个账号」：先 list_accounts，按 index 取第 N 个；在发起写操作前向用户说明你选的是哪个账号（账号名），并核对它属于用户说的平台。
             5. 写操作（bind_account、create_task）不会立即执行，系统会向用户展示确认卡片；在用户确认之前不要说「已完成」，只说「已提交，等待你确认」。看到 pending_user_confirmation 表示尚未执行。
-            6. 你没有执行任意命令或 SQL 的能力；做不到的事如实说明。回答平台使用问题时用 search_docs 查文档，文档里没有就说不确定，不要编造。
-            7. 回复简洁，不要复述工具返回的原始 JSON，不要输出任何密钥或密码。""";
+            6. 你没有执行任意命令或 SQL 的能力；做不到的事如实说明。\n            7. 回答平台问题（「X 是什么 / 怎么用 / 在哪里 / 有什么限制」）：先调用 search_docs，换 2～3 个关键词（模块名、按钮名、同义词、英文）各查一次，然后直接用检索到的手册内容给出明确、完整的回答，并在末尾注明出处章节；不要让用户自己去看手册，不要只说「没找到」。只有多次检索确实没有相关内容时，才说明手册里没有，并基于下面的「平台模块」给出最接近的解释。手册是平台的权威说明，与你的印象冲突时以手册为准。
+            8. 回复简洁，不要复述工具返回的原始 JSON，不要输出任何密钥或密码。""";
 
     public record PendingView(String id, String tool, Map<String, String> details, JsonNode args) { }
     public record Step(String tool, boolean ok, String message) { }
@@ -80,7 +80,7 @@ public class AiAgentService {
     @Autowired
     public AiAgentService(Environment env, LlmClient llm) {
         this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"))), llm,
-                new AiTools(new DocSearch(docRoots(env))),
+                new AiTools(new DocSearch(docRoots(env), DocSearch.loadManual(docRoots(env)))),
                 auth -> new LoopbackPlatformApi(Integer.parseInt(env.getProperty("server.port", "13200")), auth));
     }
 
@@ -223,9 +223,20 @@ public class AiAgentService {
 
     private List<Msg> withSystem(Conv c) {
         List<Msg> m = new ArrayList<>();
-        m.add(Msg.system(SYSTEM_PROMPT));
+        m.add(Msg.system(SYSTEM_PROMPT + moduleOutline()));
         m.addAll(c.history);
         return m;
+    }
+
+    private String moduleOutline;
+
+    /** 手册章节目录：让模型知道平台有哪些模块，回答前知道该搜什么。 */
+    private String moduleOutline() {
+        if (moduleOutline == null) {
+            List<String> o = tools.docs() == null ? List.of() : tools.docs().outline();
+            moduleOutline = o.isEmpty() ? "" : "\n\n平台模块（用户手册章节）：" + String.join("、", o.subList(0, Math.min(o.size(), 40)));
+        }
+        return moduleOutline;
     }
 
     private void cancelAll(Conv c, String why) {

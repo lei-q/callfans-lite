@@ -46,6 +46,8 @@ public class AiTools {
         register(listAccounts());
         register(listPrograms());
         register(getProgramForm());
+        register(listTasks());
+        register(listPlans());
         register(searchDocs());
         register(bindAccount());
         register(createTask());
@@ -55,6 +57,7 @@ public class AiTools {
 
     private void register(Tool t) { tools.put(t.name, t); }
     public Tool get(String name) { return tools.get(name); }
+    public DocSearch docs() { return docs; }
 
     /** OpenAI 格式的 tools 数组。 */
     public ArrayNode specs() {
@@ -149,8 +152,42 @@ public class AiTools {
         });
     }
 
+    private static final String[] BRIEF_FIELDS = {"id", "title", "taskTitle", "planName", "name", "programName", "appName", "taskStatus", "status",
+            "deviceIp", "deviceAliases", "createTime", "startTime", "endTime", "planStatus", "remark"};
+
+    /** 把平台返回的记录压成白名单字段的简表（防止把大对象/敏感字段交给模型）。 */
+    private static ArrayNode brief(List<JsonNode> recs, int max) {
+        ArrayNode out = JSON.createArrayNode();
+        for (JsonNode r : recs) {
+            if (out.size() >= max) break;
+            ObjectNode o = out.addObject();
+            for (String f : BRIEF_FIELDS) if (r.hasNonNull(f) && r.get(f).isValueNode()) o.put(f, clean(r.get(f).asText(), 80));
+        }
+        return out;
+    }
+
+    private Tool listTasks() {
+        return new Tool("list_tasks", "查看最近的任务及其状态（用于回答「任务跑得怎么样 / 有没有失败」）。", false,
+                schema(prop("keyword", "string", "任务名关键字（可选）")),
+                a -> {
+                    String k = opt(a, "keyword");
+                    if (k.length() > 40) throw new ToolException("keyword 太长");
+                    return JSON.createObjectNode().put("keyword", k);
+                }, null, (a, api) -> {
+            ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 10);
+            if (!a.path("keyword").asText().isEmpty()) body.put("title", a.path("keyword").asText());
+            return brief(records(api.call("POST", "/social/task/page", body)), 10);
+        });
+    }
+
+    private Tool listPlans() {
+        return new Tool("list_plans", "查看计划（定时/养号计划）列表及状态。", false,
+                schema(), a -> JSON.createObjectNode(), null, (a, api) ->
+                brief(records(api.call("GET", "/social/system-plan/page?current=1&size=10", null)), 10));
+    }
+
     private Tool searchDocs() {
-        return new Tool("search_docs", "在平台使用手册/文档里检索，用于回答「平台怎么用」类问题。", false,
+        return new Tool("search_docs", "在平台用户手册里检索，回答「某功能是什么/怎么用/有什么限制」类问题。可多次调用、换关键词（模块名、按钮名、同义词、中英文）；返回手册段落与出处章节。", false,
                 schema(prop("query", "string", "要查的问题或关键词")),
                 a -> {
                     String q = opt(a, "query");
@@ -158,7 +195,7 @@ public class AiTools {
                     return JSON.createObjectNode().put("query", q);
                 }, null, (a, api) -> {
             ArrayNode out = JSON.createArrayNode();
-            for (DocSearch.Hit h : docs.search(a.path("query").asText(), 4)) out.addObject().put("source", h.source()).put("text", clean(h.text(), 700));
+            for (DocSearch.Hit h : docs.search(a.path("query").asText(), 6)) out.addObject().put("source", h.source()).put("text", clean(h.text(), 700));
             return out;
         });
     }

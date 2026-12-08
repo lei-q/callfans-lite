@@ -39,7 +39,7 @@
       "welcome": "我是平台助手，可以回答平台使用问题，也能替你执行平台功能。比如：",
       "example1": "172.25.1.21 这台设备绑定 tiktok 的第二个账号",
       "example2": "172.25.1.21 这台设备去执行 tiktok 的养号任务",
-      "example3": "怎么给设备配置代理？",
+      "example3": "社媒中心是干嘛的？",
       "placeholder": "用任意语言输入，Enter 发送，Shift+Enter 换行",
       "send": "发送",
       "thinking": "思考中…",
@@ -82,7 +82,9 @@
       "create_task": "创建并执行任务",
       "get_program_form": "查询任务参数",
       "quick_bind": "绑定账号到设备",
-      "quick_task": "创建并执行任务"
+      "quick_task": "创建并执行任务",
+      "list_tasks": "查询任务",
+      "list_plans": "查询计划"
     }
   }
 }
