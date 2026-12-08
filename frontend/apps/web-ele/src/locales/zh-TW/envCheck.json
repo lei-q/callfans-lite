@@ -1,0 +1,16 @@
+{
+  "envCheck": {
+    "title": "Runtime Environment",
+    "desc": "The installer does not bundle adb, Appium and similar tools (large, frequently updated). They are checked here after install; install them with one click or follow the guide.",
+    "ok": "Ready",
+    "missing": "Missing",
+    "install": "Download & install",
+    "openSite": "Open website",
+    "recheck": "Re-check",
+    "installed": "Installed",
+    "missingTitle": "Runtime environment incomplete",
+    "missingDesc": "Missing: {names}. Without them, connecting devices and running script tasks will fail.",
+    "goInstall": "Install",
+    "snooze": "Don't remind me"
+  }
+}

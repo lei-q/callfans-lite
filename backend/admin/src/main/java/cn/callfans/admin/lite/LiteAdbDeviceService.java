@@ -191,12 +191,21 @@ public class LiteAdbDeviceService {
 
     // ------------------------------------------------------------------ adb 运行时下载
 
-    @Value("${callfans.adb.auto-download:true}")
+    @Value("${callfans.adb.auto-download:false}")
     private boolean autoDownload;
     private volatile boolean downloading;
     private long lastDownloadAttempt;
 
-    /** 找不到 adb 时在后台线程下载（失败后每 10 分钟重试一次）。 */
+    /** 用户在「运行环境」里点了下载：同步下载并启用 adb（耗时较长，调用方放后台线程）。 */
+    public synchronized String downloadAdbNow() throws java.io.IOException, InterruptedException {
+        Path p = AdbRuntimeInstaller.install(Paths.get(home, "runtime", "adb"));
+        adbPath = p.toString();
+        log.info("adb 已安装：" + p);
+        writeShim(adbPath);
+        return adbPath;
+    }
+
+    /** 默认不再自动下载（需用户在「运行环境」里确认）；仅当配置 callfans.adb.auto-download=true 时才在后台下载（失败后每 10 分钟重试一次）。 */
     private void maybeDownloadAdb() {
         if (!autoDownload || downloading || System.currentTimeMillis() - lastDownloadAttempt < 600_000) return;
         downloading = true;

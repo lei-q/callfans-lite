@@ -118,6 +118,8 @@ jobs:
           unzip -l "$jar" > /tmp/jar.txt
           grep -q 'BOOT-INF/classes/static/index.html' /tmp/jar.txt || { echo "jar 里没有前端 index.html"; exit 1; }
           if grep -E 'tools-oss|credentials\.json' /tmp/jar.txt; then echo "jar 里不应包含 tools-oss / credentials.json"; exit 1; fi
+          # adb / Appium / scrcpy-server 等运行环境不随包发布（装好后由应用检测并引导下载，见 docs/ENV-CHECK.md）
+          if grep -E '(^|/)(adb|adb\.exe|appium)$|platform-tools|node_modules/appium' /tmp/jar.txt; then echo "jar 里不应包含 adb / Appium"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:

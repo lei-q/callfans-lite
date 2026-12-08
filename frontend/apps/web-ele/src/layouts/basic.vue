@@ -10,6 +10,7 @@ import { useAuthStore } from '#/store';
 import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
 import AiBotFloat from '#/components/AiBot/AiBotFloat.vue';
 import AppUpdateWatcher from '#/components/AppUpdate/AppUpdateWatcher.vue';
+import EnvWatcher from '#/components/EnvCheck/EnvWatcher.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
 import StatusBar from '#/components/layout/StatusBar.vue';
 // 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复
@@ -71,6 +72,7 @@ watch(
     <template #extra>
       <AiBotFloat />
       <AppUpdateWatcher />
+      <EnvWatcher />
       <ChangePasswordDialog v-model="pwdOpen" />
       <AuthenticationLoginExpiredModal
         v-model:open="accessStore.loginExpired"

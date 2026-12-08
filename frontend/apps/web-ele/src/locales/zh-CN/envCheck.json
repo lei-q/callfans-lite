@@ -1,0 +1,16 @@
+{
+  "envCheck": {
+    "title": "运行环境",
+    "desc": "安装包不内置 adb、Appium 等运行环境（体积大、版本常更新），装好后在这里检测；缺少时可一键下载安装，或按指引安装。",
+    "ok": "已就绪",
+    "missing": "未安装",
+    "install": "下载安装",
+    "openSite": "打开官网",
+    "recheck": "重新检测",
+    "installed": "安装完成",
+    "missingTitle": "运行环境还没装全",
+    "missingDesc": "缺少：{names}。没有它们，连接设备、执行脚本任务会失败。",
+    "goInstall": "去安装",
+    "snooze": "不再提醒"
+  }
+}

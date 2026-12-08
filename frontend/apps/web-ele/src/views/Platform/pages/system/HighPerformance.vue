@@ -22,6 +22,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import AiModelCard from './AiModelCard.vue';
 import AppUpdateCard from './AppUpdateCard.vue';
 import CloudPlatformCard from './CloudPlatformCard.vue';
+import EnvCheckCard from './EnvCheckCard.vue';
 import MigrationWizard from './MigrationWizard.vue';
 
 import {
@@ -304,6 +305,8 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
     </div>
 
     <AppUpdateCard />
+
+    <EnvCheckCard />
 
     <CloudPlatformCard />
 
