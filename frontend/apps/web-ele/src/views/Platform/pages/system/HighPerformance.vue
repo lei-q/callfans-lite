@@ -19,6 +19,7 @@ import { $t } from '@vben/locales';
 import { Loading } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
+import AiModelCard from './AiModelCard.vue';
 import CloudPlatformCard from './CloudPlatformCard.vue';
 import MigrationWizard from './MigrationWizard.vue';
 
@@ -302,6 +303,8 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
     </div>
 
     <CloudPlatformCard />
+
+    <AiModelCard />
 
     <div class="hp-grid">
       <!-- 缓存 -->

@@ -32,7 +32,7 @@ describe('HighPerformance 外部模式的地址输入', () => {
 
   it('选「外部 Redis」才出现主机地址；选「XXL-JOB」才出现调度中心地址', async () => {
     const w = mount(HighPerformance, {
-      global: { plugins: [ElementPlus], stubs: { CloudPlatformCard: true, MigrationWizard: true } },
+      global: { plugins: [ElementPlus], stubs: { AiModelCard: true, CloudPlatformCard: true, MigrationWizard: true } },
     });
     await flushPromises();
     expect(w.find('input[placeholder="redis.example.com"]').exists()).toBe(false);

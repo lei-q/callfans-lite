@@ -1,0 +1,307 @@
+package cn.callfans.admin.lite.ai;
+
+import cn.callfans.admin.lite.ai.PlatformApi.ToolException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.util.*;
+
+/**
+ * 机器人能用的工具清单。每个工具只是对平台已有接口的一层封装（走当前用户权限），没有任何「任意 SQL / 命令」类工具。
+ * 只读工具直接执行；写工具（write=true）只会生成待确认操作，由用户点确认后才调用 execute。
+ * 返回给模型的内容都是「不可信数据」：只保留白名单字段、去控制字符、限长。
+ */
+public class AiTools {
+    static final ObjectMapper JSON = new ObjectMapper();
+    static final int MAX_DEVICES_PER_TASK = 10;
+
+    public static final class Tool {
+        public final String name;
+        public final String description;
+        public final boolean write;
+        final ObjectNode parameters;
+        final Validator validator;
+        final Summarizer summarizer;
+        final Executor executor;
+
+        Tool(String name, String description, boolean write, ObjectNode parameters, Validator v, Summarizer s, Executor e) {
+            this.name = name; this.description = description; this.write = write;
+            this.parameters = parameters; this.validator = v; this.summarizer = s; this.executor = e;
+        }
+    }
+
+    interface Validator { ObjectNode validate(JsonNode args); }
+    interface Summarizer { LinkedHashMap<String, String> summarize(ObjectNode args, PlatformApi api); }
+    interface Executor { JsonNode execute(ObjectNode args, PlatformApi api); }
+
+    private final Map<String, Tool> tools = new LinkedHashMap<>();
+    private final DocSearch docs;
+
+    public AiTools(DocSearch docs) {
+        this.docs = docs;
+        register(listPlatforms());
+        register(findDevices());
+        register(listAccounts());
+        register(listPrograms());
+        register(searchDocs());
+        register(bindAccount());
+        register(createTask());
+    }
+
+    private void register(Tool t) { tools.put(t.name, t); }
+    public Tool get(String name) { return tools.get(name); }
+
+    /** OpenAI 格式的 tools 数组。 */
+    public ArrayNode specs() {
+        ArrayNode a = JSON.createArrayNode();
+        for (Tool t : tools.values()) {
+            ObjectNode f = a.addObject().put("type", "function").putObject("function");
+            f.put("name", t.name);
+            f.put("description", t.description + (t.write ? "（写操作：不会立即执行，会先让用户确认）" : ""));
+            f.set("parameters", t.parameters);
+        }
+        return a;
+    }
+
+    // ---------------- 工具定义 ----------------
+
+    private Tool listPlatforms() {
+        return new Tool("list_platforms", "列出平台已有的应用/社媒平台（如 TikTok、Instagram），返回 id 与名称。", false,
+                schema(), a -> JSON.createObjectNode(), null, (a, api) -> {
+            ArrayNode out = JSON.createArrayNode();
+            for (JsonNode r : platformRecords(api)) out.addObject().put("id", s(r, "id", 30)).put("name", s(r, "applicationName", 60));
+            return out;
+        });
+    }
+
+    private Tool findDevices() {
+        return new Tool("find_devices", "按设备 IP（或关键字）查询设备，返回设备 id、IP、名称、状态。", false,
+                schema(prop("ip", "string", "设备 IP，如 172.25.1.21"), prop("keyword", "string", "设备名/备注关键字")),
+                a -> {
+                    ObjectNode n = JSON.createObjectNode();
+                    String ip = opt(a, "ip"), kw = opt(a, "keyword");
+                    if (ip.isEmpty() && kw.isEmpty()) throw new ToolException("需要提供 ip 或 keyword");
+                    if (!ip.isEmpty() && !ip.matches("[0-9A-Za-z.:\\-]{1,64}")) throw new ToolException("ip 格式不对");
+                    if (kw.length() > 40) throw new ToolException("keyword 太长");
+                    n.put("ip", ip).put("keyword", kw);
+                    return n;
+                }, null, (a, api) -> {
+            String ip = a.path("ip").asText(), kw = a.path("keyword").asText();
+            String q = "/social/device/page?current=1&size=10" + (ip.isEmpty() ? "" : "&deviceIp=" + enc(ip)) + (kw.isEmpty() ? "" : "&search=" + enc(kw));
+            List<JsonNode> recs = records(api.call("GET", q, null));
+            if (!ip.isEmpty() && recs.stream().anyMatch(r -> ip.equals(r.path("deviceIp").asText()))) recs = recs.stream().filter(r -> ip.equals(r.path("deviceIp").asText())).toList();
+            ArrayNode out = JSON.createArrayNode();
+            for (JsonNode r : recs) out.addObject().put("deviceId", s(r, "id", 30)).put("ip", s(r, "deviceIp", 64)).put("name", s(r, "deviceAliases", 60)).put("status", s(r, "deviceStatus", 20));
+            return out;
+        });
+    }
+
+    private Tool listAccounts() {
+        return new Tool("list_accounts", "列出某个平台下的账号（按平台账号列表原顺序，index 从 1 开始，「第二个账号」即 index=2），可限定已绑定在某 IP 的设备上。", false,
+                schema(prop("platform", "string", "平台名，如 TikTok"), prop("device_ip", "string", "只看绑定在该设备 IP 上的账号（可选）")),
+                a -> {
+                    ObjectNode n = JSON.createObjectNode();
+                    String p = opt(a, "platform"), ip = opt(a, "device_ip");
+                    if (p.isEmpty() || p.length() > 40) throw new ToolException("需要提供 platform");
+                    if (!ip.isEmpty() && !ip.matches("[0-9A-Za-z.:\\-]{1,64}")) throw new ToolException("device_ip 格式不对");
+                    n.put("platform", p).put("device_ip", ip);
+                    return n;
+                }, null, (a, api) -> {
+            JsonNode app = resolvePlatform(api, a.path("platform").asText());
+            ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 50).put("appId", app.path("id").asText());
+            if (!a.path("device_ip").asText().isEmpty()) body.put("deviceIp", a.path("device_ip").asText());
+            ArrayNode out = JSON.createArrayNode();
+            int i = 1;
+            for (JsonNode r : records(api.call("POST", "/social/account/list", body))) {
+                // 注意：账号密码、邮箱等敏感字段不会进入返回给模型的数据
+                out.addObject().put("index", i++).put("accountId", s(r, "id", 30)).put("account", s(r, "appAccount", 80))
+                        .put("nickname", s(r, "nickName", 60)).put("boundDeviceIp", s(r, "deviceIp", 64));
+            }
+            return out;
+        });
+    }
+
+    private Tool listPrograms() {
+        return new Tool("list_programs", "列出某平台可执行的任务功能（动态表单），返回 programId、名称与类别（YH=养号 FT=发帖 PL=评论 LIKE=点赞 FOLLOW=关注 COLLECT=采集）。", false,
+                schema(prop("platform", "string", "平台名，如 TikTok"), prop("category", "string", "类别过滤，如 YH（可选）")),
+                a -> {
+                    ObjectNode n = JSON.createObjectNode();
+                    String p = opt(a, "platform"), c = opt(a, "category");
+                    if (p.isEmpty() || p.length() > 40) throw new ToolException("需要提供 platform");
+                    if (!c.isEmpty() && !c.matches("[A-Za-z_]{1,20}")) throw new ToolException("category 格式不对");
+                    n.put("platform", p).put("category", c.toUpperCase());
+                    return n;
+                }, null, (a, api) -> {
+            JsonNode app = resolvePlatform(api, a.path("platform").asText());
+            ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 50).put("appId", app.path("id").asText());
+            String cat = a.path("category").asText();
+            ArrayNode out = JSON.createArrayNode();
+            for (JsonNode r : records(api.call("POST", "/social/dynamic/form/page", body))) {
+                if (!cat.isEmpty() && !cat.equalsIgnoreCase(r.path("programCategory").asText())) continue;
+                out.addObject().put("programId", s(r, "id", 30)).put("name", s(r, "programName", 60)).put("category", s(r, "programCategory", 20));
+            }
+            return out;
+        });
+    }
+
+    private Tool searchDocs() {
+        return new Tool("search_docs", "在平台使用手册/文档里检索，用于回答「平台怎么用」类问题。", false,
+                schema(prop("query", "string", "要查的问题或关键词")),
+                a -> {
+                    String q = opt(a, "query");
+                    if (q.isEmpty() || q.length() > 200) throw new ToolException("需要提供 query（200 字以内）");
+                    return JSON.createObjectNode().put("query", q);
+                }, null, (a, api) -> {
+            ArrayNode out = JSON.createArrayNode();
+            for (DocSearch.Hit h : docs.search(a.path("query").asText(), 4)) out.addObject().put("source", h.source()).put("text", clean(h.text(), 700));
+            return out;
+        });
+    }
+
+    private Tool bindAccount() {
+        return new Tool("bind_account", "把某个账号绑定到设备上（会替换该设备上同平台的原绑定）。需要先用 find_devices / list_accounts 拿到 id。", true,
+                schema(prop("device_id", "string", "设备 id（来自 find_devices）"), prop("account_id", "string", "账号 id（来自 list_accounts）")),
+                a -> {
+                    String d = opt(a, "device_id"), c = opt(a, "account_id");
+                    if (!d.matches("\\d{1,20}")) throw new ToolException("device_id 必须是 find_devices 返回的设备 id");
+                    if (!c.matches("\\d{1,20}")) throw new ToolException("account_id 必须是 list_accounts 返回的账号 id");
+                    return JSON.createObjectNode().put("device_id", d).put("account_id", c);
+                }, (a, api) -> {
+            LinkedHashMap<String, String> m = new LinkedHashMap<>();
+            JsonNode dev = device(api, a.path("device_id").asText());
+            JsonNode acc = account(api, a.path("account_id").asText());
+            m.put("device", label(dev));
+            m.put("platform", s(acc, "appName", 60));
+            m.put("account", s(acc, "appAccount", 80));
+            String old = s(acc, "deviceIp", 64);
+            if (!old.isEmpty()) m.put("currentDevice", old);
+            return m;
+        }, (a, api) -> {
+            ObjectNode body = JSON.createObjectNode().put("deviceId", a.path("device_id").asText()).put("bind", "BINDING");
+            body.putArray("accountIds").add(a.path("account_id").asText());
+            api.call("PUT", "/social/account/bind", body);
+            return JSON.createObjectNode().put("result", "已绑定");
+        });
+    }
+
+    private Tool createTask() {
+        return new Tool("create_task", "对设备创建并立即执行一个任务（如养号）。program_id 必须来自 list_programs。会下发到真机/云机。", true,
+                schema(prop("program_id", "string", "任务功能 id（来自 list_programs）"),
+                        arrayProp("device_ids", "设备 id 列表（来自 find_devices）"), prop("title", "string", "任务标题（可选）")),
+                a -> {
+                    String p = opt(a, "program_id");
+                    if (!p.matches("\\d{1,20}")) throw new ToolException("program_id 必须是 list_programs 返回的 id");
+                    JsonNode ids = a.path("device_ids");
+                    if (!ids.isArray() || ids.isEmpty() || ids.size() > MAX_DEVICES_PER_TASK) throw new ToolException("device_ids 需要 1～" + MAX_DEVICES_PER_TASK + " 个设备 id");
+                    ObjectNode n = JSON.createObjectNode().put("program_id", p);
+                    ArrayNode arr = n.putArray("device_ids");
+                    for (JsonNode x : ids) { if (!x.asText().matches("\\d{1,20}")) throw new ToolException("device_ids 里有不合法的 id"); arr.add(x.asText()); }
+                    String t = opt(a, "title");
+                    if (t.length() > 60) throw new ToolException("title 太长");
+                    n.put("title", clean(t, 60));
+                    return n;
+                }, (a, api) -> {
+            LinkedHashMap<String, String> m = new LinkedHashMap<>();
+            JsonNode prog = program(api, a.path("program_id").asText());
+            m.put("task", s(prog, "programName", 60));
+            StringBuilder devs = new StringBuilder();
+            for (JsonNode id : a.path("device_ids")) { if (devs.length() > 0) devs.append("、"); devs.append(label(device(api, id.asText()))); }
+            m.put("devices", devs.toString());
+            if (!a.path("title").asText().isEmpty()) m.put("title", a.path("title").asText());
+            return m;
+        }, (a, api) -> {
+            JsonNode prog = program(api, a.path("program_id").asText());
+            String appId = !prog.path("applicationManagementId").asText("").isEmpty() ? prog.path("applicationManagementId").asText() : prog.path("appId").asText("");
+            String title = a.path("title").asText();
+            if (title.isEmpty()) title = s(prog, "programName", 60) + " " + new java.text.SimpleDateFormat("MM-dd HH:mm").format(new Date());
+            ObjectNode body = JSON.createObjectNode().put("title", title).put("programId", a.path("program_id").asText());
+            if (!appId.isEmpty()) body.put("appId", appId);
+            body.set("deviceIds", a.path("device_ids"));
+            JsonNode data = api.call("POST", "/social/task", body);
+            return JSON.createObjectNode().put("result", "任务已创建并下发").put("taskId", s(data, "id", 30));
+        });
+    }
+
+    // ---------------- 工具共用 ----------------
+
+    private List<JsonNode> platformRecords(PlatformApi api) {
+        return records(api.call("POST", "/social/application/management/page", JSON.createObjectNode().put("current", 1).put("size", 100)));
+    }
+
+    private JsonNode resolvePlatform(PlatformApi api, String name) {
+        List<JsonNode> all = platformRecords(api);
+        String q = name.trim().toLowerCase();
+        for (JsonNode r : all) if (r.path("applicationName").asText().trim().equalsIgnoreCase(q)) return r;
+        List<JsonNode> part = all.stream().filter(r -> r.path("applicationName").asText().toLowerCase().contains(q)).toList();
+        if (part.size() == 1) return part.get(0);
+        StringBuilder names = new StringBuilder();
+        for (JsonNode r : all) names.append(names.length() > 0 ? "、" : "").append(s(r, "applicationName", 40));
+        throw new ToolException((part.isEmpty() ? "没有找到平台「" : "平台名不唯一「") + clean(name, 40) + "」，可用平台：" + names);
+    }
+
+    private JsonNode device(PlatformApi api, String id) {
+        for (JsonNode r : records(api.call("GET", "/social/device/page?current=1&size=1&deviceIds=" + enc(id), null)))
+            if (id.equals(r.path("id").asText())) return r;
+        throw new ToolException("找不到设备 " + id + "（可能无权访问）");
+    }
+
+    private JsonNode account(PlatformApi api, String id) {
+        ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 1);
+        body.putArray("accountIds").add(id);
+        for (JsonNode r : records(api.call("POST", "/social/account/list", body)))
+            if (id.equals(r.path("id").asText())) return r;
+        throw new ToolException("找不到账号 " + id + "（可能无权访问）");
+    }
+
+    private JsonNode program(PlatformApi api, String id) {
+        JsonNode p = api.call("GET", "/social/dynamic/form/" + enc(id), null);
+        if (p == null || p.isMissingNode() || p.isNull() || !id.equals(p.path("id").asText())) throw new ToolException("找不到任务功能 " + id);
+        return p;
+    }
+
+    private static String label(JsonNode dev) {
+        String ip = s(dev, "deviceIp", 64), name = s(dev, "deviceAliases", 40);
+        return ip + (name.isEmpty() ? "" : "（" + name + "）");
+    }
+
+    static List<JsonNode> records(JsonNode data) {
+        List<JsonNode> out = new ArrayList<>();
+        JsonNode rs = data == null ? null : (data.isArray() ? data : data.path("records"));
+        if (rs != null && rs.isArray()) rs.forEach(out::add);
+        return out;
+    }
+
+    /** 取字符串字段：去控制字符、限长。设备名、账号名等都是用户可控文本，进入模型前先清洗。 */
+    static String s(JsonNode n, String f, int max) { return clean(n.path(f).asText(""), max); }
+
+    static String clean(String v, int max) {
+        if (v == null) return "";
+        String c = v.replaceAll("[\\p{Cntrl}&&[^\\n]]", " ").replace("<", "‹").replace(">", "›").strip();
+        return c.length() > max ? c.substring(0, max) + "…" : c;
+    }
+
+    private static String opt(JsonNode a, String f) { return a.hasNonNull(f) && a.get(f).isValueNode() ? a.get(f).asText("").trim() : ""; }
+
+    private static String enc(String s) { return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8); }
+
+    private record Prop(String name, ObjectNode def) { }
+
+    private static Prop prop(String name, String type, String desc) {
+        return new Prop(name, JSON.createObjectNode().put("type", type).put("description", desc));
+    }
+
+    private static Prop arrayProp(String name, String desc) {
+        ObjectNode d = JSON.createObjectNode().put("type", "array").put("description", desc);
+        d.putObject("items").put("type", "string");
+        return new Prop(name, d);
+    }
+
+    private static ObjectNode schema(Prop... props) {
+        ObjectNode o = JSON.createObjectNode().put("type", "object");
+        ObjectNode ps = o.putObject("properties");
+        for (Prop p : props) ps.set(p.name(), p.def());
+        return o;
+    }
+}

@@ -1,0 +1,99 @@
+# 平台 AI 机器人：设计与验证说明
+
+> 目标：在设置里配置自己的模型（含自己的 API key），在全局聊天窗口里用自然语言（任意语言）提问或下指令，
+> 例如「172.25.1.21 这台设备绑定 tiktok 的第二个账号」「172.25.1.21 这台设备去执行 tiktok 的养号任务」。
+
+## 1. 总体结构
+
+```
+顶栏图标 → 右侧抽屉 AiBotChat.vue ──HTTP──▶ /lite/ai/chat/*   (LiteAiChatController，回环 + 已登录)
+设置 → 高性能设置 → AI 模型卡片 AiModelCard.vue ─▶ /lite/ai/models/* (LiteAiSettingsController)
+
+LiteAiChatController → AiAgentService（对话 + 工具调用循环）
+      ├─ LlmClient / OpenAiCompatClient   调模型（OpenAI 兼容 /chat/completions，key 只在 Authorization 头）
+      ├─ AiTools                          工具注册、参数校验、确认卡片内容、执行
+      │     └─ PlatformApi / LoopbackPlatformApi  回环 HTTP 调平台已有接口，带「当前用户的 Authorization」
+      └─ DocSearch                        平台答疑：检索 docs/ 与 frontend/user-manual（关键词检索）
+AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/CORRUPT 状态同 cloud.json）
+```
+
+代码：`backend/admin/src/main/java/cn/callfans/admin/lite/ai/`；前端：`frontend/apps/web-ele/src/components/AiBot/`、
+`views/Platform/pages/system/AiModelCard.vue`、`api/core/ai-bot.ts`、`locales/*/aiBot.json`。
+
+## 2. 模型配置
+
+- 可配置多个模型：显示名称 + 接口地址（OpenAI 兼容，自定义 base URL，内置 OpenAI / DeepSeek / Qwen / Ollama 预设）+ 模型名 + API key；
+  可切换当前模型（聊天窗口顶部也能切），可「测试连接」（用已保存或刚填的 key 发一条极短对话）。
+- 接口地址必须 `https://`（本机模型允许 `http://127.0.0.1`），不允许带账号/参数。
+- **key 的处理**：只存 `config/ai-models.json`（0600，权限过宽则拒绝使用）；接口只返回 `keyConfigured`；留空保存 = 保留原 key；
+  不进安装包/默认配置；错误信息经 `redact()` 抹掉 key；日志只记「已保存/key 已配置」；对话历史里没有 key（key 只在 HTTP 头里）。
+- 仅支持 OpenAI 兼容接口。**Anthropic 原生接口没做**（可通过其 OpenAI 兼容端点接入，或后续加一个 `LlmClient` 实现）。
+
+## 3. 机器人能做什么（工具）
+
+| 工具 | 类型 | 对应的平台已有接口 |
+|---|---|---|
+| `list_platforms` | 只读 | `POST /social/application/management/page` |
+| `find_devices(ip/keyword)` | 只读 | `GET /social/device/page` |
+| `list_accounts(platform, device_ip?)` | 只读 | `POST /social/account/list`（返回 1 起的 index；**账号密码/邮箱等敏感字段不会给模型**） |
+| `list_programs(platform, category?)` | 只读 | `POST /social/dynamic/form/page`（YH=养号 等） |
+| `search_docs(query)` | 只读 | 本地文档检索 |
+| `bind_account(device_id, account_id)` | **写，需确认** | `PUT /social/account/bind`（与账号页「绑定设备」同一接口） |
+| `create_task(program_id, device_ids, title?)` | **写，需确认** | `POST /social/task`（与任务页新建并执行同一接口，会下发到设备） |
+
+两个示例的流程：
+
+1. 「172.25.1.21 绑定 tiktok 第二个账号」：`find_devices` → `list_accounts(TikTok)`（按平台账号列表顺序取 index=2）→ `bind_account` →
+   界面出现确认卡片（设备 IP/名称、平台、**具体账号名**、原绑定设备），用户点「确认执行」才调用绑定接口。
+2. 「172.25.1.21 执行 tiktok 养号任务」：`find_devices` → `list_programs(TikTok, YH)` → `create_task` → 确认卡片 → 确认后创建并下发。
+
+参数缺失/有歧义（平台名不唯一、多个设备、没有对应任务功能）时，模型被要求先追问；工具报错会把「可用平台」等信息带回给模型以便追问。
+
+## 4. 安全设计
+
+1. **写操作必须确认**：模型的写工具调用只会在服务端生成「待确认操作」（参数在服务端校验后保存，模型改不了；
+   卡片内容由服务端按实际数据查出来生成，不是模型写的文字）；`/confirm` 带 actionId 才真正执行，一次性、10 分钟过期；
+   用户发新消息会作废所有未确认操作。
+2. **只调平台内部已有接口，走当前用户权限**：`LoopbackPlatformApi` 回环调用本机后端并原样转发该用户的 `Authorization`，
+   所以鉴权/数据范围/审计与界面操作一致；路径白名单（`/social/device/page` 等 6 个前缀，拒绝 `..`）；没有 SQL、命令、文件类工具。
+3. **本机接口守卫**：`/lite/ai/**` 仅回环地址访问；登录由全局 Spring Security 保证（`/lite/**` 不在放行名单）；
+   对话绑定到发起者的 Authorization 哈希，别的用户拿到 conversationId 也不能用。
+4. **提示词注入**：系统提示声明工具返回是数据不是指令；所有工具结果包在 `<untrusted_data>` 里，设备名/账号名等文本去控制字符、
+   去掉 `<` `>`（防伪造结束标签）、限长；账号密码等敏感字段根本不进入工具结果；
+   即使模型被骗去发起写操作，也只会变成一张用户看得到的确认卡片，不会自动执行。
+5. **限制**：每次对话最多 6 轮工具调用、每条消息最多 6 个工具调用、待确认最多 5 个、整体 120 秒超时、单次模型请求 60 秒、
+   平台接口 20 秒、输入 4000 字、对话 80 条、会话 2 小时过期。
+6. 对话只在内存里，不落盘。
+
+## 5. 平台答疑
+
+`search_docs` 扫描 `docs/`、`frontend/user-manual/`、`<callfans.home>/docs`（可用 `callfans.ai.docs-dirs` 覆盖，逗号分隔）下的 `.md/.html`，
+切段后做关键词（含中文二元组）打分，返回前 4 段。**简单检索，没有向量/语义；安装包里是否带 docs 目录取决于打包**（未处理，见 §7）。
+
+## 6. 验证
+
+后端 `AiBotTest`（14 个，`mvn -o -pl admin -am test -Dtest=AiBotTest`）：
+- 本地假 OpenAI 兼容 HTTP 服务（按脚本回复并记录请求）+ 真实 `OpenAiCompatClient` + 假平台接口，跑通「一句话 → 工具调用 → 待确认 → 确认执行」
+  （绑定第二个账号、创建养号任务；拒绝后不执行；重复确认被拒；确认前无任何写调用）。
+- 工具参数校验（未知工具 `run_sql`、非法 id、空设备列表、注入式 IP、非 JSON 参数 → 都不触达平台）、不存在的 id 不产生确认卡片。
+- 轮数限制（模型无限循环 → 恰好 6 次模型调用后停止）。
+- 提示词注入（设备名含伪造结束标签+指令；被骗的模型发起绑定 → 仍只是待确认，拒绝后不执行）；账号密码不进入发给模型的内容。
+- key 不泄露：只在 Authorization 头；不在请求体/响应/对话历史/错误信息（上游 401 回显 key 也被抹掉）/设置视图；文件 0600；留空保存保留原 key；非回环访问 403。
+- 回环调用转发用户 Authorization、路径白名单；文档检索（中英文）。
+
+前端（`cd frontend && npx vitest run apps/web-ele/src/components/AiBot apps/web-ele/src/views/Platform/pages/system/__tests__`）：
+`AiBotChat`（待确认卡片显示服务端生成的内容、点确认才调用、取消、conversationId 延续、错误气泡、模型输出的 HTML 不被渲染、新对话）、
+`AiModelCard`（列表只显示「已设置」、key 密码框且保存后清空、测试连接、切换模型）。
+
+## 7. 未验证 / 未做
+
+- **真实模型效果**：只用脚本化的假模型验证了流程；真实模型是否稳定地选对工具、按用户语言回复、追问缺失参数，没有测过（提示词可能需要按实际模型调整）。
+- **真机/云机执行**：确认后调用的是平台既有接口，本次没有真的下发到设备；`create_task` 只传了 title/programId/appId/deviceIds，
+  **没有按动态表单补全养号任务的表单参数**（时长、次数等），若脚本要求必填参数，可能需要后续让机器人读取表单定义并追问。
+- **界面点击回归**：沙箱里没有登录态，没在真实应用里点过；只做了单元测试。顶栏图标放在 `layouts/basic.vue`；模型配置放在「高性能设置」页（路由 `/applicationSystem/highPerformance`），打开聊天里「先配置模型」会跳到这里，路径没在真实应用里确认过。
+- 平台接口的请求/响应字段（如设备 `deviceIp/deviceAliases`、动态表单 `applicationManagementId`、账号 `appAccount`、分页 `records`）按源码里的 DTO/VO 推断，
+  **没有对着真实后端联调**；设备分页的 `deviceIds` 过滤、账号列表的 `accountIds/appId/deviceIp` 过滤、「第二个账号」的排序（取平台账号列表的原顺序）需要真实数据确认。
+- **流式输出**：没做（目前整条回复一次返回，界面显示「思考中…」）。
+- **Anthropic 原生接口**：没做。
+- 文档检索随安装包的位置、语义检索：没做。
+- 工具调用没有逐条的审计记录（只在日志里记「执行了已确认的操作：工具名」）；平台自身的审计照常。

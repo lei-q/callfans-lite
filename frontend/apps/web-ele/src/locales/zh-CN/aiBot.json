@@ -1,0 +1,73 @@
+{
+  "aiBot": {
+    "title": "平台 AI 机器人",
+    "settings": {
+      "title": "AI 模型（机器人）",
+      "desc": "配置机器人使用的大模型（OpenAI 兼容接口，可自定义地址）。API key 只保存在本机文件（仅当前用户可读），保存后不再显示，也不会写进安装包或日志。机器人要执行平台功能，需要选支持工具调用（function calling）的模型。",
+      "add": "添加模型",
+      "empty": "还没有模型，点右上角「添加模型」",
+      "name": "显示名称",
+      "model": "模型名",
+      "baseUrl": "接口地址",
+      "key": "API key",
+      "keySet": "已设置",
+      "keyNone": "未设置",
+      "keyKeep": "留空表示不修改已保存的 key",
+      "keyHint": "key 只提交给本机后端，不会回显。",
+      "preset": "常用",
+      "current": "当前使用",
+      "inUse": "使用中",
+      "use": "切换",
+      "edit": "编辑",
+      "delete": "删除",
+      "test": "测试连接",
+      "save": "保存",
+      "cancel": "取消",
+      "saved": "已保存",
+      "required": "请填写名称、接口地址和模型名",
+      "deleteConfirm": "确定删除模型「{name}」吗？",
+      "insecure": "配置文件权限过宽，已拒绝使用：请执行 chmod 600 ~/CallFans/config/ai-models.json，或在这里重新保存。",
+      "corrupt": "配置文件无法解析，已忽略。重新填写并保存即可覆盖。"
+    },
+    "chat": {
+      "configure": "先配置模型",
+      "newChat": "新对话",
+      "welcome": "我是平台助手，可以回答平台使用问题，也能替你执行平台功能。比如：",
+      "example1": "172.25.1.21 这台设备绑定 tiktok 的第二个账号",
+      "example2": "172.25.1.21 这台设备去执行 tiktok 的养号任务",
+      "example3": "怎么给设备配置代理？",
+      "placeholder": "用任意语言输入，Enter 发送，Shift+Enter 换行",
+      "send": "发送",
+      "thinking": "思考中…",
+      "failed": "请求失败，请稍后再试",
+      "tooManySteps": "步骤太多，已停止。请把需求说得更具体一些。",
+      "timeout": "处理超时，请重试。"
+    },
+    "confirm": {
+      "title": "待确认的操作",
+      "params": "查看参数",
+      "ok": "确认执行",
+      "cancel": "取消",
+      "approved": "已确认",
+      "declined": "已取消"
+    },
+    "detail": {
+      "device": "设备",
+      "platform": "平台",
+      "account": "账号",
+      "currentDevice": "原绑定设备",
+      "task": "任务",
+      "devices": "设备",
+      "title": "标题"
+    },
+    "tool": {
+      "list_platforms": "查询平台",
+      "find_devices": "查询设备",
+      "list_accounts": "查询账号",
+      "list_programs": "查询任务功能",
+      "search_docs": "查阅文档",
+      "bind_account": "绑定账号到设备",
+      "create_task": "创建并执行任务"
+    }
+  }
+}

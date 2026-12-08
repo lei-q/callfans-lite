@@ -8,6 +8,7 @@ import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
 import { useAuthStore } from '#/store';
 import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
+import AiBotButton from '#/components/AiBot/AiBotButton.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
 import StatusBar from '#/components/layout/StatusBar.vue';
 // 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复
@@ -50,6 +51,7 @@ watch(
     <template #logo-text><span class="logo-text-empty"></span></template>
     <template #header-right-45>
       <StatusBar />
+      <AiBotButton />
       <CloudPhoneLink />
     </template>
     <!-- 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复 -->

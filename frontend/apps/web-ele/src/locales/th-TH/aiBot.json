@@ -1,0 +1,73 @@
+{
+  "aiBot": {
+    "title": "Platform AI Assistant",
+    "settings": {
+      "title": "AI Models (Assistant)",
+      "desc": "Configure the LLM used by the assistant (OpenAI-compatible API, custom base URL). The API key is stored only in a local file readable by the current user, is never shown again after saving, and never goes into the installer or logs. To run platform actions the model must support tool calling (function calling).",
+      "add": "Add model",
+      "empty": "No models yet. Click \"Add model\".",
+      "name": "Display name",
+      "model": "Model",
+      "baseUrl": "Base URL",
+      "key": "API key",
+      "keySet": "Set",
+      "keyNone": "Not set",
+      "keyKeep": "Leave empty to keep the saved key",
+      "keyHint": "The key is only sent to the local backend and is never echoed back.",
+      "preset": "Presets",
+      "current": "Current",
+      "inUse": "In use",
+      "use": "Use",
+      "edit": "Edit",
+      "delete": "Delete",
+      "test": "Test connection",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Saved",
+      "required": "Name, base URL and model are required",
+      "deleteConfirm": "Delete model \"{name}\"?",
+      "insecure": "The config file permissions are too open and it was ignored: run chmod 600 ~/CallFans/config/ai-models.json, or save again here.",
+      "corrupt": "The config file cannot be parsed and was ignored. Fill in and save again to overwrite it."
+    },
+    "chat": {
+      "configure": "Configure a model",
+      "newChat": "New chat",
+      "welcome": "I'm the platform assistant. I can answer questions about the platform and run platform actions for you, for example:",
+      "example1": "Bind the second TikTok account to device 172.25.1.21",
+      "example2": "Run the TikTok account warm-up task on device 172.25.1.21",
+      "example3": "How do I set a proxy for a device?",
+      "placeholder": "Type in any language. Enter to send, Shift+Enter for a new line",
+      "send": "Send",
+      "thinking": "Thinking…",
+      "failed": "Request failed, please try again later",
+      "tooManySteps": "Too many steps, stopped. Please be more specific.",
+      "timeout": "Timed out, please retry."
+    },
+    "confirm": {
+      "title": "Action awaiting confirmation",
+      "params": "Parameters",
+      "ok": "Confirm",
+      "cancel": "Cancel",
+      "approved": "Confirmed",
+      "declined": "Cancelled"
+    },
+    "detail": {
+      "device": "Device",
+      "platform": "Platform",
+      "account": "Account",
+      "currentDevice": "Currently bound to",
+      "task": "Task",
+      "devices": "Devices",
+      "title": "Title"
+    },
+    "tool": {
+      "list_platforms": "List platforms",
+      "find_devices": "Find devices",
+      "list_accounts": "List accounts",
+      "list_programs": "List task types",
+      "search_docs": "Search docs",
+      "bind_account": "Bind account to device",
+      "create_task": "Create & run task"
+    }
+  }
+}
