@@ -16,7 +16,7 @@
 ## 2. 事实（本机检查结果）
 
 数据库（`~/CallFans/db/app.sqlite`）：
-- 文件 21 MB；145 张表、162 个索引、63 个触发器。
+- 文件 21 MB；**142 张业务表**（含 sys_* 和 Lite 新增表；早先写的 145 把系统内部表也算进去了，已更正）、162 个索引、63 个触发器。
 - 最大的表：任务日志 10,940 行、任务 8,341 行、账号同步 8,124 行、任务排期 5,778 行、计划关联 4,464 行。**没有超过 1.1 万行的表，全库估计几十万行以内**，一次导入以分钟计。
 - 表来源：135 张由现网三个 MySQL 库（`callfans-standard`、`gy_gateway`、`callfans_rx`）转换而来，合并进一个 SQLite；另有 Lite 新增的表：我从迁移脚本里找到 8 张（`lite_job`、`cloud_identity`、`notify_app_config`、`notify_channel`、`notify_channel_audit`、`notify_log`、`notify_rule`、`platform_top_device`）。145 减 135 是 10，**另外 2 张的来源我没有逐一核对**，实施 P0 时要补清。
 - 主键：自增列是 `INTEGER PRIMARY KEY AUTOINCREMENT`，业务雪花 ID 是整数，存取一致。
@@ -167,3 +167,26 @@ P0、P1 是前置，P2 之后才能真正切。**没有测试用的 MySQL 和 Mi
 - `sys_*` 与 Lite 新增表的 MySQL 类型：只能从 SQLite 基线反向生成，没有现网脚本可对照（rx 已对照一致）。
 - XXL-JOB 任务 ID 回写涉及的表。
 - MinIO 在你们环境里的版本和桶策略。
+
+
+## 10. 测试环境与 P0 结果（2026-12-08，已完成）
+
+### 测试环境（本机一次性，不碰任何现有数据）
+- **MySQL 8.4.6**：官方 `mysql-8.4.6-macos15-arm64` 压缩包；监听 `127.0.0.1:13306`，数据目录 `/tmp/dbtest/data`，字符集 `utf8mb4_unicode_ci`。压缩包 SHA256 `56ac9150…ca10`（**没有对照官方公布的校验值**：官方下载页的校验值要在网页上取，我只记录了实际哈希）。
+- **MinIO**：官方已**不再提供二进制下载**（下载地址返回 410，GitHub 发布也只有源码）。我用官方 Go 工具链（`go1.27.4`，校验值与 go.dev 公布的一致）从源码 `RELEASE.2025-10-15T17-29-55Z` 编译，监听 `127.0.0.1:19000`。Go 官方模块代理在本机连不上，改用 `goproxy.cn`，由 Go 校验和数据库验证模块。**这是一个社区之外的自编译版本，只用于测试，不要拿它做生产。**
+- 起停：`scripts/dev/migration-test-env.sh start|stop|status`。MinIO 凭据每次随机生成，写在 `/tmp/dbtest/minio.cred`（0600），不进仓库。
+- 注意：本机没有 Docker；这套环境在 `/tmp` 下，重启电脑后需要 `start` 一次。
+
+### P0：目标库建表（已验证）
+- 新增 `scripts/sqlite2mysql_ddl.py`：以 SQLite 现状为准反向生成 MySQL DDL，并报告与目标库已有表的列差异。
+- 建库顺序（已在真实 MySQL 8.4 上执行通过）：`01_schema.sql`（standard 84 张）→ `06_ai_log.sql`、`07_app_form.sql`、`08_arm_max_concurrency.sql` → `09_rx_schema.sql`（rx 10 张）→ **`10_lite_schema.sql`（新增：48 张新表 + 对 13 张已有表补列）**。`03_i18n_columns.sql` 引用 gy_gateway 的菜单表，不再需要；`04`、`05` 的列已包含在 `01` 里，会报「列重复」，跳过。
+- **结果：MySQL 142 张表、所有列与 SQLite 一一对应；MySQL 里没有会让 Lite 写入失败的多余 NOT NULL 列。**
+- 发现并处理：
+  1. 15 张已有表的 SQLite 比上游 MySQL 脚本**多列**（Lite 增量迁移和新版上游改过表），已用 `ALTER` 补齐。
+  2. `platform_top_device` 的主键是 `TEXT`（Lite 自建），MySQL 不允许，规则化改为 `varchar(255)`。
+  3. **V1 基线缺陷（未处理）：** `social_s_xhs_data_overview_traffic_analysis` 里混进了脚本表（`rpa_process`）的 14 个列（`rpa_id`、`flow`、`code` 等），该表为空、不影响运行，但会被带进 MySQL。建议后续在 SQLite 迁移里单独清掉。
+  4. `10_lite_schema.sql` 里的 `ALTER` **不是幂等的**，只能在按上面顺序新建的空库上执行一次。
+- 两处与现网不一致的小列：`social_account_tag.account_id`、`social_application_program_org.scheduling_engine` 只在 MySQL 有、SQLite 没有（MySQL 多出来的列，类型允许空，不影响写入，迁移时留空）。
+
+### 下一步（P1）
+消除 SQLite 专用写法（`datetime('now')` 约 16 处、`strftime` 8 处、`INSERT OR REPLACE`、`last_insert_rowid()`、`PRAGMA`），并让应用能用 MySQL 单库启动、跑通现有测试。
