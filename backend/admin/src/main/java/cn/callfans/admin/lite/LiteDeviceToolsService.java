@@ -111,21 +111,20 @@ public class LiteDeviceToolsService {
 
     /**
      * 旋转一档。只写 user_rotation 对桌面、部分游戏等「固定方向」的应用无效（设置值变了但画面不动），
-     * 所以改完再看一次实际画面尺寸：方向没变就打开系统级「固定按用户旋转出图」再设一次。
-     * 仍然没转就明确报错，不返回假的成功提示。
+     * 所以每次都先打开系统级「固定按用户旋转出图」（wm fixed-to-user-rotation，Android 12+）再锁定方向；
+     * 老系统没有这个命令时它只是报错，忽略即可。恢复系统自动旋转由 rotate_reset 负责。
+     * 改完再看一次实际画面尺寸：横竖没变就明确报错，不返回假的成功提示
+     * （0°↔180°、90°↔270° 尺寸相同，光看尺寸区分不了，按设置值汇报）。
      */
     private String rotate(long deviceId) {
         String cur = shell(deviceId, 8, "settings get system user_rotation").trim();
         int n = cur.matches("[0-3]") ? (Integer.parseInt(cur) + 1) % 4 : 1;
-        String put = "settings put system accelerometer_rotation 0; settings put system user_rotation " + n
-                + "; wm user-rotation lock " + n + " >/dev/null 2>&1";
         int[] base = baseSize(shell(deviceId, 8, "wm size"));
-        shell(deviceId, 10, put);
+        shell(deviceId, 12, "wm fixed-to-user-rotation enabled >/dev/null 2>&1; "
+                + "settings put system accelerometer_rotation 0; settings put system user_rotation " + n
+                + "; wm user-rotation lock " + n + " >/dev/null 2>&1");
         if (!matches(base, screenSize(deviceId), n)) {
-            shell(deviceId, 12, "wm fixed-to-user-rotation enabled >/dev/null 2>&1; " + put);
-            if (!matches(base, screenSize(deviceId), n)) {
-                throw new LiteDeviceScreenService.DeviceUnavailable("设备没有旋转：当前页面锁定了方向，请先回到桌面或支持横屏的应用再试");
-            }
+            throw new LiteDeviceScreenService.DeviceUnavailable("设备没有旋转：当前页面锁定了方向，请先回到桌面或支持横屏的应用再试");
         }
         return "已旋转到 " + n * 90 + "°";
     }
