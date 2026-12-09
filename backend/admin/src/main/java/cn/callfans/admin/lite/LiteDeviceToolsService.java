@@ -55,7 +55,7 @@ public class LiteDeviceToolsService {
     // ------------------------------------------------------------------ 即时操作
 
     private static final Pattern SIZE = Pattern.compile("^(\\d{3,4})x(\\d{3,4})$");
-    private static final Pattern PKG = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
+    static final Pattern PKG = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
     private static final Pattern URL = Pattern.compile("^https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]{1,500}$");
     /** dumpsys activity recents 里的一条任务：realActivity={包名/Activity} */
     private static final Pattern RECENT_PKG = Pattern.compile("realActivity=\\{([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
