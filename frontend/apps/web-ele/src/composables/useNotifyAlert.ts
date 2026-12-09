@@ -15,6 +15,8 @@ import { computed, ref, shallowRef } from 'vue';
 import { preferences } from '@vben/preferences';
 import { useAccessStore } from '@vben/stores';
 
+import { wsOrigin } from './ws-origin';
+
 import type {
   NotifyAlertAckResultFrame,
   NotifyAlertApp,
@@ -86,7 +88,7 @@ function buildWsUrl(): string {
   if (import.meta.env.DEV) {
     return `wss://test.callfansai.cn/ws/notify-alert/${encodeURIComponent(lang)}`;
   }
-  return `wss://${window.location.host}/ws/notify-alert/${encodeURIComponent(lang)}`;
+  return `${wsOrigin()}/ws/notify-alert/${encodeURIComponent(lang)}`;
 }
 
 function clearTimer(timer: ReturnType<typeof setTimeout> | null) {

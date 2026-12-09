@@ -39,6 +39,7 @@ import { ref } from 'vue';
 import { preferences } from '@vben/preferences';
 
 import { calcBackoffDelay } from './wsBackoff';
+import { wsOrigin } from './ws-origin';
 
 import type { JobTaskItem } from '#/views/DispatchCenter/device-pool/types';
 
@@ -50,7 +51,7 @@ function buildWsUrl(projectId: string): string {
   if (import.meta.env.DEV) {
     return `ws://test.callfansai.cn/ws/dispatch/jobTask/${preferences.app.locale}/${projectId}`;
   }
-  return `wss://${window.location.host}/ws/dispatch/jobTask/${preferences.app.locale}/${projectId}`;
+  return `${wsOrigin()}/ws/dispatch/jobTask/${preferences.app.locale}/${projectId}`;
 }
 
 export function useJobTaskWebSocket() {

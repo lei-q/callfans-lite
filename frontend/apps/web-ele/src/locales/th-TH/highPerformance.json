@@ -7,7 +7,7 @@
     "standard": "มาตรฐาน",
     "mode": "โหมด",
     "pendingRestart": "มีการเปลี่ยนแปลงที่รอรีสตาร์ท คลิก \"นำไปใช้และรีสตาร์ท\" ด้านล่างเพื่อให้มีผล",
-    "insecure": "สิทธิ์ของไฟล์ตั้งค่ากว้างเกินไป จึงถูกละเลย (ทำงานในโหมดมาตรฐาน) โปรดจำกัด ~/CallFans/config/runtime.json ให้เฉพาะเจ้าของ (chmod 600) หรือบันทึกใหม่",
+    "insecure": "สิทธิ์ของไฟล์ตั้งค่ากว้างเกินไป จึงถูกละเลย (ทำงานในโหมดมาตรฐาน) โปรดจำกัด ~/.callfans/config/runtime.json ให้เฉพาะเจ้าของ (chmod 600) หรือบันทึกใหม่",
     "corrupt": "ไฟล์ตั้งค่าอ่านไม่ได้หรือไม่ถูกต้อง จึงถูกละเลย (ทำงานในโหมดมาตรฐาน) บันทึกใหม่เพื่อซ่อมแซม",
     "noShell": "ไม่ได้ทำงานในแอปเดสก์ท็อป: หลังบันทึกและนำไปใช้ ต้องรีสตาร์ท CallFans Lite ด้วยตนเองจึงจะมีผล",
     "pendingImpl": "ยังไม่เปิดใช้ (ต้องใช้ตัวช่วยย้ายข้อมูล)",
@@ -117,7 +117,7 @@
       "precheckDesc": "Checks that the database and storage are reachable and the target is usable. Read-only.",
       "precheckBtn": "Run pre-check",
       "backup": "Backup",
-      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/CallFans/backup/.",
+      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/.callfans/backup/.",
       "backupBtn": "Back up now",
       "trial": "Trial run",
       "trialDesc": "Creates tables, imports, verifies and syncs files without pausing writes, so you can review results and timing. Repeatable.",
@@ -149,7 +149,7 @@
         "skipped": "Skipped"
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
-      "report": "Report saved: ~/CallFans/migration/{f}"
+      "report": "Report saved: ~/.callfans/migration/{f}"
     }
   }
 }

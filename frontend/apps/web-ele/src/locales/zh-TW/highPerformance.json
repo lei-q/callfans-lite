@@ -7,7 +7,7 @@
     "standard": "標準",
     "mode": "模式",
     "pendingRestart": "有待重啟生效的變更：點擊下方「套用並重啟」後生效",
-    "insecure": "設定檔權限過寬，已被忽略（應用以標準模式執行）。請將 ~/CallFans/config/runtime.json 權限改為僅本人可讀寫（chmod 600），或重新儲存。",
+    "insecure": "設定檔權限過寬，已被忽略（應用以標準模式執行）。請將 ~/.callfans/config/runtime.json 權限改為僅本人可讀寫（chmod 600），或重新儲存。",
     "corrupt": "設定檔無法解析或內容不合法，已被忽略（應用以標準模式執行）。重新儲存即可修復。",
     "noShell": "目前不是桌面應用環境：儲存並「套用」後需要手動重啟 CallFans Lite 才會生效。",
     "pendingImpl": "待實施（需遷移精靈）",
@@ -117,7 +117,7 @@
       "precheckDesc": "Checks that the database and storage are reachable and the target is usable. Read-only.",
       "precheckBtn": "Run pre-check",
       "backup": "Backup",
-      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/CallFans/backup/.",
+      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/.callfans/backup/.",
       "backupBtn": "Back up now",
       "trial": "Trial run",
       "trialDesc": "Creates tables, imports, verifies and syncs files without pausing writes, so you can review results and timing. Repeatable.",
@@ -149,7 +149,7 @@
         "skipped": "Skipped"
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
-      "report": "Report saved: ~/CallFans/migration/{f}"
+      "report": "Report saved: ~/.callfans/migration/{f}"
     }
   }
 }

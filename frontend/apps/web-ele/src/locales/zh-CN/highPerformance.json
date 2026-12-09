@@ -7,7 +7,7 @@
     "standard": "标准",
     "mode": "模式",
     "pendingRestart": "有待重启生效的更改：点击下方「应用并重启」后生效",
-    "insecure": "配置文件权限过宽，已被忽略（应用按标准模式运行）。请将 ~/CallFans/config/runtime.json 的权限改为仅本人可读写（chmod 600），或重新保存。",
+    "insecure": "配置文件权限过宽，已被忽略（应用按标准模式运行）。请将 ~/.callfans/config/runtime.json 的权限改为仅本人可读写（chmod 600），或重新保存。",
     "corrupt": "配置文件无法解析或内容不合法，已被忽略（应用按标准模式运行）。重新保存即可修复。",
     "noShell": "当前不是桌面应用环境：保存并「应用」后需要手动重启 CallFans Lite 才会生效。",
     "pendingImpl": "待实施（需迁移向导）",
@@ -117,7 +117,7 @@
       "precheckDesc": "检查数据库和存储能否连通、目标库是否可用，只读，不改任何东西。",
       "precheckBtn": "开始预检",
       "backup": "备份",
-      "backupDesc": "生成当前 SQLite 数据库的一致性快照，保存在 ~/CallFans/backup/。",
+      "backupDesc": "生成当前 SQLite 数据库的一致性快照，保存在 ~/.callfans/backup/。",
       "backupBtn": "立即备份",
       "trial": "试迁移",
       "trialDesc": "在不停写的情况下建表、导入、校验，并同步文件，看一遍结果和耗时。可以反复运行。",
@@ -149,7 +149,7 @@
         "skipped": "跳过"
       },
       "log": "日志（{n} 行，只含表名和数量，不含数据内容）",
-      "report": "报告已保存：~/CallFans/migration/{f}"
+      "report": "报告已保存：~/.callfans/migration/{f}"
     }
   }
 }

@@ -25,6 +25,8 @@ import { ref } from 'vue';
 
 import { useAccessStore } from '@vben/stores';
 
+import { wsOrigin } from './ws-origin';
+
 /** 重连最大延迟（毫秒） */
 const MAX_RECONNECT_DELAY = 30000;
 
@@ -44,7 +46,7 @@ function buildWsUrl(): string {
   const token = useAccessStore().accessToken;
   const base = import.meta.env.DEV
     ? 'wss://test.callfansai.cn/ws/workstation/proxy-speed'
-    : `wss://${window.location.host}/ws/workstation/proxy-speed`;
+    : `${wsOrigin()}/ws/workstation/proxy-speed`;
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 

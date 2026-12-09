@@ -10,6 +10,8 @@ import { ref } from 'vue';
 import { preferences } from '@vben/preferences';
 import { useAccessStore } from '@vben/stores';
 
+import { wsOrigin } from './ws-origin';
+
 const MAX_RECONNECT_DELAY = 30_000;
 const BASE_RECONNECT_DELAY = 1000;
 const KEEPALIVE_MS = 30_000;
@@ -30,7 +32,7 @@ function buildNotifyWsUrl(): string {
   if (import.meta.env.DEV) {
     return `wss://test.callfansai.cn/ws/notify/${encodeURIComponent(lang)}`;
   }
-  return `wss://${window.location.host}/ws/notify/${encodeURIComponent(lang)}`;
+  return `${wsOrigin()}/ws/notify/${encodeURIComponent(lang)}`;
 }
 
 function clearTimer(timer: ReturnType<typeof setTimeout> | null) {

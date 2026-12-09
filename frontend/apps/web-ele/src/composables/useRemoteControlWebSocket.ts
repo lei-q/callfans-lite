@@ -25,6 +25,7 @@
 import { ref } from 'vue';
 
 import { calcBackoffDelay } from './wsBackoff';
+import { wsOrigin } from './ws-origin';
 
 
 /** 服务端推送到客户端的消息类型 */
@@ -144,7 +145,7 @@ function buildWsUrl(locale: string, projectId: string): string {
   if (import.meta.env.DEV) {
     return `ws://192.168.9.43:13200/ws/remote-control/${safeLocale}/${projectId}`;
   }
-  return `wss://${window.location.host}/ws/remote-control/${safeLocale}/${projectId}`;
+  return `${wsOrigin()}/ws/remote-control/${safeLocale}/${projectId}`;
 }
 
 /** 是否为错误帧（未携带 type） */

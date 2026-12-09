@@ -7,7 +7,7 @@
     "standard": "Standard",
     "mode": "Mode",
     "pendingRestart": "Changes are waiting for a restart. Click \"Apply and restart\" below to take effect.",
-    "insecure": "The config file permissions are too open and it is ignored (running in standard mode). Restrict ~/CallFans/config/runtime.json to owner only (chmod 600), or save again.",
+    "insecure": "The config file permissions are too open and it is ignored (running in standard mode). Restrict ~/.callfans/config/runtime.json to owner only (chmod 600), or save again.",
     "corrupt": "The config file is unreadable or invalid and is ignored (running in standard mode). Save again to repair it.",
     "noShell": "Not running inside the desktop app: after you save and apply, restart CallFans Lite manually for changes to take effect.",
     "pendingImpl": "Coming later (needs migration wizard)",
@@ -117,7 +117,7 @@
       "precheckDesc": "Checks that the database and storage are reachable and the target is usable. Read-only.",
       "precheckBtn": "Run pre-check",
       "backup": "Backup",
-      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/CallFans/backup/.",
+      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/.callfans/backup/.",
       "backupBtn": "Back up now",
       "trial": "Trial run",
       "trialDesc": "Creates tables, imports, verifies and syncs files without pausing writes, so you can review results and timing. Repeatable.",
@@ -149,7 +149,7 @@
         "skipped": "Skipped"
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
-      "report": "Report saved: ~/CallFans/migration/{f}"
+      "report": "Report saved: ~/.callfans/migration/{f}"
     }
   }
 }

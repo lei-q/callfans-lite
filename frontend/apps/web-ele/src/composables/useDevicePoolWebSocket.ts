@@ -25,7 +25,7 @@
  * - 客户端在数组为空时保留对应分类的旧数据，不做清空。
  *
  * - 本地开发: ws://test.callfansai.cn/ws/dispatch/devicePool
- * - 非开发环境: wss://{host}/ws/dispatch/devicePool
+ * - 非开发环境: {ws|wss}://{host}/ws/dispatch/devicePool，协议跟随页面（Lite 桌面端是同源 http）
  *
  * 支持自动重连（指数退避 + 随机抖动）。
  * 单连接持久化：项目/事件切换时仅发送新参数，不重连。
@@ -36,6 +36,8 @@
 import { ref } from 'vue';
 
 import { preferences } from '@vben/preferences';
+
+import { wsOrigin } from './ws-origin';
 
 // ======================== 常量 ========================
 
@@ -76,13 +78,13 @@ export interface DevicePoolWsResponse {
  * 构建 WebSocket URL
  *
  * - dev 环境: ws://test.callfansai.cn/ws/dispatch/devicePool
- * - 其他环境: wss://{window.location.host}/ws/dispatch/devicePool
+ * - 其他环境: {ws|wss}://{window.location.host}/ws/dispatch/devicePool
  */
 function buildWsUrl(): string {
   if (import.meta.env.DEV) {
     return 'ws://test.callfansai.cn/ws/dispatch/devicePool';
   }
-  return `wss://${window.location.host}/ws/dispatch/devicePool`;
+  return `${wsOrigin()}/ws/dispatch/devicePool`;
 }
 
 /**

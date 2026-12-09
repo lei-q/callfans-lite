@@ -7,7 +7,7 @@
     "standard": "Tiêu chuẩn",
     "mode": "Chế độ",
     "pendingRestart": "Có thay đổi đang chờ khởi động lại. Nhấp \"Áp dụng và khởi động lại\" bên dưới để có hiệu lực.",
-    "insecure": "Quyền của tệp cấu hình quá rộng nên bị bỏ qua (đang chạy chế độ tiêu chuẩn). Hãy giới hạn ~/CallFans/config/runtime.json chỉ cho chủ sở hữu (chmod 600) hoặc lưu lại.",
+    "insecure": "Quyền của tệp cấu hình quá rộng nên bị bỏ qua (đang chạy chế độ tiêu chuẩn). Hãy giới hạn ~/.callfans/config/runtime.json chỉ cho chủ sở hữu (chmod 600) hoặc lưu lại.",
     "corrupt": "Tệp cấu hình không đọc được hoặc không hợp lệ nên bị bỏ qua (đang chạy chế độ tiêu chuẩn). Lưu lại để sửa.",
     "noShell": "Không chạy trong ứng dụng desktop: sau khi lưu và áp dụng, hãy tự khởi động lại CallFans Lite để có hiệu lực.",
     "pendingImpl": "Chưa triển khai (cần trình hướng dẫn di chuyển)",
@@ -117,7 +117,7 @@
       "precheckDesc": "Checks that the database and storage are reachable and the target is usable. Read-only.",
       "precheckBtn": "Run pre-check",
       "backup": "Backup",
-      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/CallFans/backup/.",
+      "backupDesc": "Takes a consistent snapshot of the SQLite database into ~/.callfans/backup/.",
       "backupBtn": "Back up now",
       "trial": "Trial run",
       "trialDesc": "Creates tables, imports, verifies and syncs files without pausing writes, so you can review results and timing. Repeatable.",
@@ -149,7 +149,7 @@
         "skipped": "Skipped"
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
-      "report": "Report saved: ~/CallFans/migration/{f}"
+      "report": "Report saved: ~/.callfans/migration/{f}"
     }
   }
 }

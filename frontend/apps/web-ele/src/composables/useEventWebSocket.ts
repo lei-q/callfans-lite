@@ -36,6 +36,7 @@ import { ref } from 'vue';
 import { preferences } from '@vben/preferences';
 
 import { calcBackoffDelay } from './wsBackoff';
+import { wsOrigin } from './ws-origin';
 
 
 /**
@@ -45,7 +46,7 @@ function buildWsUrl(projectId: string): string {
   if (import.meta.env.DEV) {
     return `ws://test.callfansai.cn/ws/dispatch/event/${preferences.app.locale}/${projectId}`;
   }
-  return `wss://${window.location.host}/ws/dispatch/event/${preferences.app.locale}/${projectId}`;
+  return `${wsOrigin()}/ws/dispatch/event/${preferences.app.locale}/${projectId}`;
 }
 
 /**

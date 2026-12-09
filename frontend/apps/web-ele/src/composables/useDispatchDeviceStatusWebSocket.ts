@@ -31,6 +31,8 @@
  */
 import { ref } from 'vue';
 
+import { wsOrigin } from './ws-origin';
+
 /** 重连最大延迟（毫秒） */
 const MAX_RECONNECT_DELAY = 30_000;
 
@@ -47,7 +49,7 @@ function buildWsUrl(): string {
   if (import.meta.env.DEV) {
     return 'ws://test.callfansai.cn/ws/dispatch/deviceStatusNum';
   }
-  return `wss://${window.location.host}/ws/dispatch/deviceStatusNum`;
+  return `${wsOrigin()}/ws/dispatch/deviceStatusNum`;
 }
 
 /** WebSocket 服务端返回数据格式 */

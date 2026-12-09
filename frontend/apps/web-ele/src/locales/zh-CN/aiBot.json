@@ -26,7 +26,7 @@
       "saved": "已保存",
       "required": "请填写名称、接口地址和模型名",
       "deleteConfirm": "确定删除模型「{name}」吗？",
-      "insecure": "配置文件权限过宽，已拒绝使用：请执行 chmod 600 ~/CallFans/config/ai-models.json，或在这里重新保存。",
+      "insecure": "配置文件权限过宽，已拒绝使用：请执行 chmod 600 ~/.callfans/config/ai-models.json，或在这里重新保存。",
       "corrupt": "配置文件无法解析，已忽略。重新填写并保存即可覆盖。",
       "sttModel": "语音识别模型名（可选）",
       "sttHint": "填了才能用语音输入，例如 whisper-1；接口需支持 /audio/transcriptions（OpenAI 官方支持，DeepSeek 不支持）。",

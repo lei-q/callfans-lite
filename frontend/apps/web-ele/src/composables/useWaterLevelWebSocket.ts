@@ -33,6 +33,7 @@
 import { ref } from 'vue';
 
 import { calcBackoffDelay } from './wsBackoff';
+import { wsOrigin } from './ws-origin';
 
 import type { WaterLevelDataPoint } from '#/views/DispatchCenter/device-pool/types';
 
@@ -41,7 +42,7 @@ function buildWsUrl(projectId: string): string {
   if (import.meta.env.DEV) {
     return `ws://test.callfansai.cn/ws/dispatch/waterLevel/${projectId}`;
   }
-  return `wss://${window.location.host}/ws/dispatch/waterLevel/${projectId}`;
+  return `${wsOrigin()}/ws/dispatch/waterLevel/${projectId}`;
 }
 
 export function useWaterLevelWebSocket() {

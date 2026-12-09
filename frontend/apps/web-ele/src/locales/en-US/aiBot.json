@@ -26,7 +26,7 @@
       "saved": "Saved",
       "required": "Name, base URL and model are required",
       "deleteConfirm": "Delete model \"{name}\"?",
-      "insecure": "The config file permissions are too open and it was ignored: run chmod 600 ~/CallFans/config/ai-models.json, or save again here.",
+      "insecure": "The config file permissions are too open and it was ignored: run chmod 600 ~/.callfans/config/ai-models.json, or save again here.",
       "corrupt": "The config file cannot be parsed and was ignored. Fill in and save again to overwrite it.",
       "sttModel": "Speech-to-text model (optional)",
       "sttHint": "Required for voice input, e.g. whisper-1. The API must support /audio/transcriptions (OpenAI does, DeepSeek does not).",
