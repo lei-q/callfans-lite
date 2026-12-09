@@ -6,13 +6,15 @@ import { useWatermark } from '@vben/hooks';
 import { BasicLayout, LockScreen, UserDropdown } from '@vben/layouts';
 import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
-import { useAuthStore } from '#/store';
-import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
+
 import AiBotFloat from '#/components/AiBot/AiBotFloat.vue';
 import AppUpdateWatcher from '#/components/AppUpdate/AppUpdateWatcher.vue';
+import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
+import RealDeviceWatcher from '#/components/DeviceEntry/RealDeviceWatcher.vue';
 import EnvWatcher from '#/components/EnvCheck/EnvWatcher.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
 import StatusBar from '#/components/layout/StatusBar.vue';
+import { useAuthStore } from '#/store';
 // 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复
 // import NotificationCenter from '#/components/layout/NotificationCenter.vue';
 import LoginForm from '#/views/_core/authentication/login.vue';
@@ -22,7 +24,14 @@ const authStore = useAuthStore();
 const accessStore = useAccessStore();
 const { destroyWatermark, updateWatermark } = useWatermark();
 const pwdOpen = ref(false);
-const userMenus = [{ handler: () => { pwdOpen.value = true; }, text: '修改密码' }];
+const userMenus = [
+  {
+    handler: () => {
+      pwdOpen.value = true;
+    },
+    text: '修改密码',
+  },
+];
 
 const avatar = computed(() => {
   return userStore.userInfo?.avatar ?? preferences.app.defaultAvatar;
@@ -73,6 +82,7 @@ watch(
       <AiBotFloat />
       <AppUpdateWatcher />
       <EnvWatcher />
+      <RealDeviceWatcher />
       <ChangePasswordDialog v-model="pwdOpen" />
       <AuthenticationLoginExpiredModal
         v-model:open="accessStore.loginExpired"

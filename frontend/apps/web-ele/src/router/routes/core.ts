@@ -95,20 +95,34 @@ const coreRoutes: RouteRecordRaw[] = [
     component: () => import('#/views/VmaosGroupDemo/index.vue'),
     meta: { title: 'VMAOS WebRTC 群控验证', hideInMenu: true },
   },
-  // 云手机已并入 platform（菜单「云手机 → 服务器管理」）。旧地址保留跳转，避免书签失效。
-  { path: '/cloud-phone/arm', redirect: '/platform/cloudPhone/arm' },
-  { path: '/cloud-phone/arm/node', redirect: (to) => ({ path: '/platform/cloudPhone/node', query: to.query }) },
-  // 节点信息：从「服务器管理」列表里进入，不出现在菜单里；归属 platform，侧栏仍高亮「服务器管理」
+  // 云手机已并入 platform（现为「设备录入 → 真机 / 云机 / 盒子」）。旧地址保留跳转，避免书签失效。
+  { path: '/cloud-phone/arm', redirect: '/platform/deviceEntry/box' },
+  { path: '/platform/cloudPhone/arm', redirect: '/platform/deviceEntry/box' },
+  {
+    path: '/cloud-phone/arm/node',
+    redirect: (to) => ({ path: '/platform/deviceEntry/node', query: to.query }),
+  },
   {
     path: '/platform/cloudPhone/node',
+    redirect: (to) => ({ path: '/platform/deviceEntry/node', query: to.query }),
+  },
+  // 节点信息：从「盒子 / 云机」列表里进入，不出现在菜单里；归属 platform，侧栏仍高亮「盒子」
+  {
+    path: '/platform/deviceEntry/node',
     component: BasicLayout,
     meta: { appId: 15, hideInMenu: true, title: '节点信息' },
     children: [
       {
         path: '',
-        name: 'CloudPhoneArmNode',
+        name: 'DeviceEntryNode',
         component: () => import('#/views/CloudPhone/ArmNode/index.vue'),
-        meta: { activePath: '/platform/cloudPhone/arm', appId: 15, hideInMenu: true, keepAlive: false, title: '节点信息' },
+        meta: {
+          activePath: '/platform/deviceEntry/box',
+          appId: 15,
+          hideInMenu: true,
+          keepAlive: false,
+          title: '节点信息',
+        },
       },
     ],
   },

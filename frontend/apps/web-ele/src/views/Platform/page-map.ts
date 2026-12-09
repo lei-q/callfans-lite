@@ -16,8 +16,10 @@ const loaders: Record<number, () => Promise<any>> = {
   3031: () => import('./pages/system/ContainerResource.vue'),
   3060: () => import('./pages/system/Feishu.vue'),
   3072: () => import('./pages/system/HighPerformance.vue'),
-  // 云手机 · 服务器管理（原顶栏「云手机」入口，已并入 platform；页面自带 Page 容器）
-  3071: () => import('#/views/CloudPhone/ArmServer/index.vue'),
+  // 设备录入：真机（USB） / 云机（开放平台同步） / 盒子（原服务器管理；页面自带 Page 容器）
+  3071: () => import('#/views/DeviceEntry/Real/index.vue'),
+  3073: () => import('#/views/DeviceEntry/Cloud/index.vue'),
+  3074: () => import('#/views/DeviceEntry/Box/index.vue'),
 };
 
 const pending: Record<number, string> = {
@@ -26,7 +28,7 @@ const pending: Record<number, string> = {
 };
 
 /** 页面自己已经带 Page 容器，不再外包一层 */
-const selfPaged = new Set([3071]);
+const selfPaged = new Set([3071, 3073, 3074]);
 
 /** 返回包好 Page 容器的页面组件；没有对应页面时给出说明页 */
 export function platformPage(menuId: number) {
@@ -41,7 +43,15 @@ export function platformPage(menuId: number) {
       const route = useRoute();
       return () =>
         h(Page, { autoContentHeight: false }, () =>
-          h(Inner, loader ? {} : { name: String(route.meta?.title || ''), reason: pending[menuId] || '这个页面还没有对接。' }),
+          h(
+            Inner,
+            loader
+              ? {}
+              : {
+                  name: String(route.meta?.title || ''),
+                  reason: pending[menuId] || '这个页面还没有对接。',
+                },
+          ),
         );
     },
   });

@@ -49,6 +49,8 @@ public class LiteAdbDeviceService {
     private long nodeId = -1;
     private final Map<String, Long> lastDetailRefresh = new HashMap<>();
     private final Set<String> warnedUnauthorized = new HashSet<>();
+    /** 检测到但还没确认录入平台的设备；用户点「录入」后才写进 mobile_device。 */
+    private final DeviceIntake intake = new DeviceIntake();
 
     public LiteAdbDeviceService(JdbcTemplate jdbc,
                                 @Value("${callfans.adb.path:}") String configuredAdb,
@@ -252,6 +254,7 @@ public class LiteAdbDeviceService {
     synchronized void sync(String adb, List<AdbDevice> found) {
         long sid = ensureLocalServer();
         Set<String> online = new HashSet<>();
+        Set<String> seen = new HashSet<>();
         // 已导入的 ARM 服务器设备（asset_source=LOCAL_ARM）会被 adb connect 成 ip:port 出现在列表里，它们由投屏服务按需连接，不属于「本机真机」
         Set<String> managedTargets = new HashSet<>();
         jdbc.query("SELECT device_ip, device_port FROM mobile_device WHERE asset_source='LOCAL_ARM' AND deleted=0 AND device_ip IS NOT NULL",
@@ -266,7 +269,24 @@ public class LiteAdbDeviceService {
             warnedUnauthorized.remove(d.serial());
             if (!"device".equals(d.state())) continue;
             online.add(d.serial());
-            upsertOnline(adb, sid, d);
+            seen.add(d.serial());
+            // 已在平台里的设备照旧刷新在线状态；新设备先放进待确认列表，由用户决定是否录入
+            if (recorded(d.serial(), sid)) {
+                intake.recorded(d.serial());
+                upsertOnline(adb, sid, d, null);
+            } else if (!intake.isIgnored(d.serial()) && !intake.contains(d.serial())) {
+                Map<String, String> info = details(adb, d);
+                boolean lan = d.serial().contains(":");
+                if (intake.detected(new DeviceIntake.Candidate(d.serial(), info.get("name"), info.get("brand"),
+                        info.get("manufacturer"), info.get("model"), info.get("android"), info.get("size"),
+                        info.get("battery"), lan, System.currentTimeMillis()))) {
+                    log.info("检测到新真机，等待用户确认录入：" + d.serial() + "（" + info.get("name") + "）");
+                }
+            }
+        }
+        // 已经拔掉的设备：离开待确认列表，拒绝记录也一并清掉（下次插入重新询问）
+        for (String serial : new ArrayList<>(intake.serials())) {
+            if (!seen.contains(serial)) intake.absent(serial);
         }
         // 不在列表里的本机设备置离线（下面的循环之后再同步分组）
         List<Map<String, Object>> mine = jdbc.queryForList(
@@ -281,12 +301,52 @@ public class LiteAdbDeviceService {
         syncSuite(sid);
     }
 
-    private void upsertOnline(String adb, long sid, AdbDevice d) {
+    private boolean recorded(String serial, long sid) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", Integer.class, serial, sid);
+        return n != null && n > 0;
+    }
+
+    /** 待确认（检测到但还没录入）的真机。 */
+    public synchronized List<DeviceIntake.Candidate> pendingDevices() { return intake.pending(); }
+
+    public boolean adbAvailable() { return locateAdb() != null; }
+
+    /** 用户确认录入：把待确认设备写进平台；返回实际录入的数量。 */
+    public synchronized int acceptDevices(Collection<String> serials) {
+        String adb = locateAdb();
+        if (adb == null) throw new IllegalStateException("没有找到 adb，请先在「运行环境」里安装 adb 后再录入设备");
+        long sid = ensureLocalServer();
+        int n = 0;
+        for (String serial : serials) {
+            if (serial == null || !SERIAL.matcher(serial).matches()) continue;
+            DeviceIntake.Candidate c = intake.accept(serial);
+            if (c == null) continue;
+            upsertOnline(adb, sid, new AdbDevice(serial, "device", Map.of()), c.info());
+            n++;
+        }
+        if (n > 0) {
+            jdbc.update("UPDATE mobile_device SET node_id=?, node_ip='127.0.0.1' WHERE arm_id=? AND deleted=0", nodeId, sid);
+            syncSuite(sid);
+        }
+        return n;
+    }
+
+    /** 用户拒绝录入：拔掉之前不再提示。 */
+    public synchronized void ignoreDevices(Collection<String> serials) {
+        for (String serial : serials) if (serial != null && SERIAL.matcher(serial).matches()) intake.ignore(serial);
+    }
+
+    /** 从平台移除后，重新插着也不立刻再弹窗（拔掉重插会重新询问）。 */
+    public synchronized void ignoreDevice(String serial) {
+        if (serial != null && SERIAL.matcher(serial).matches()) intake.ignore(serial);
+    }
+
+    private void upsertOnline(String adb, long sid, AdbDevice d, Map<String, String> known) {
         List<Map<String, Object>> ex = jdbc.queryForList("SELECT id, device_status FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", d.serial(), sid);
         long now = System.currentTimeMillis();
         boolean lan = d.serial().contains(":");
         if (ex.isEmpty()) {
-            Map<String, String> info = details(adb, d);
+            Map<String, String> info = known == null ? details(adb, d) : known;
             jdbc.update("INSERT INTO mobile_device (device_code, device_name, device_ip, device_idx, serial_number, brand, manufacturer, model, model_name, device_mode, device_category, device_aliases, "
                             + "system_version, resolution_ratio, battery, device_status, create_time, creator_id, deleted, is_real_phone, asset_source, arm_id, node_id, node_ip) "
                             + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ONLINE', now(), '1', 0, '1', ?, ?, ?, '127.0.0.1')",
@@ -294,14 +354,14 @@ public class LiteAdbDeviceService {
                     category(info), info.get("name"),
                     info.get("android"), info.get("size"), info.get("battery"), lan ? "LOCAL_LAN" : "LOCAL_USB", sid, nodeId);
             lastDetailRefresh.put(d.serial(), now);
-            log.info("发现新设备：" + d.serial() + "（" + info.get("name") + "）");
+            log.info("已录入真机：" + d.serial() + "（" + info.get("name") + "）");
         } else {
             Object id = ex.get(0).get("id");
             boolean wasOffline = !"ONLINE".equals(ex.get(0).get("device_status"));
             jdbc.update("UPDATE mobile_device SET device_status='ONLINE', update_time=now() WHERE id=?", id);
             if (wasOffline) log.info("设备重新上线：" + d.serial());
             if (wasOffline || now - lastDetailRefresh.getOrDefault(d.serial(), 0L) > 60_000) {   // 电量等一分钟刷新一次
-                Map<String, String> info = details(adb, d);
+                Map<String, String> info = known == null ? details(adb, d) : known;
                 jdbc.update("UPDATE mobile_device SET battery=?, resolution_ratio=COALESCE(?, resolution_ratio), system_version=COALESCE(?, system_version) WHERE id=?",
                         info.get("battery"), info.get("size"), info.get("android"), id);
                 lastDetailRefresh.put(d.serial(), now);
