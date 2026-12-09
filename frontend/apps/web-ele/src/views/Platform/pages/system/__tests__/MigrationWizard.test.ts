@@ -1,24 +1,43 @@
-import { mount, flushPromises } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
+
 import ElementPlus from 'element-plus';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MigrationWizard from '../MigrationWizard.vue';
 
-const api = vi.hoisted(() => ({ getMigrationStateApi: vi.fn(), startMigrationApi: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getMigrationStateApi: vi.fn(),
+  startMigrationApi: vi.fn(),
+}));
 vi.mock('#/api/core/lite-switch', () => api);
 vi.mock('@vben/locales', () => ({ $t: (k: string) => k }));
 
-const base = { effectiveDb: 'sqlite', effectiveStorage: 'local', gateOn: false, hasBackup: false, job: null };
+const base = {
+  effectiveDb: 'sqlite',
+  effectiveStorage: 'local',
+  gateOn: false,
+  hasBackup: false,
+  job: null,
+};
 const job = (over: Record<string, unknown>) => ({
-  id: 'x', kind: 'trial', log: [], message: '', millis: 1200, restartRequired: false, startedAt: 0,
-  status: 'ok', steps: [{ detail: '', millis: 20, name: '建表', status: 'ok' }], summary: { rowsMigrated: 44565 }, ...over,
+  id: 'x',
+  kind: 'trial',
+  log: [],
+  message: '',
+  millis: 1200,
+  restartRequired: false,
+  startedAt: 0,
+  status: 'ok',
+  steps: [{ detail: '', millis: 20, name: '建表', status: 'ok' }],
+  summary: { rowsMigrated: 44_565 },
+  ...over,
 });
 
 function mountIt(props = { dbHost: '127.0.0.1' }) {
   return mount(MigrationWizard, { global: { plugins: [ElementPlus] }, props });
 }
 
-describe('MigrationWizard', () => {
+describe('migrationWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getMigrationStateApi.mockResolvedValue(base);
@@ -40,7 +59,9 @@ describe('MigrationWizard', () => {
     api.getMigrationStateApi.mockResolvedValue({ ...base, job: job({}) });
     const w = mountIt();
     await flushPromises();
-    expect(w.findAll('.mw-step button')[3]!.attributes('disabled')).toBeUndefined();
+    expect(
+      w.findAll('.mw-step button')[3]!.attributes('disabled'),
+    ).toBeUndefined();
     expect(w.text()).toContain('建表');
     expect(w.text()).toContain('44565');
   });
@@ -48,12 +69,18 @@ describe('MigrationWizard', () => {
   it('everything is disabled without saved MySQL connection info', async () => {
     const w = mountIt({ dbHost: '' });
     await flushPromises();
-    w.findAll('.mw-step button').forEach((b) => expect(b.attributes('disabled')).toBeDefined());
+    w.findAll('.mw-step button').forEach((b) =>
+      expect(b.attributes('disabled')).toBeDefined(),
+    );
     expect(w.text()).toContain('highPerformance.migration.needSave');
   });
 
   it('high-performance mode only offers rollback, which needs a backup', async () => {
-    api.getMigrationStateApi.mockResolvedValue({ ...base, effectiveDb: 'mysql', hasBackup: true });
+    api.getMigrationStateApi.mockResolvedValue({
+      ...base,
+      effectiveDb: 'mysql',
+      hasBackup: true,
+    });
     const w = mountIt();
     await flushPromises();
     expect(w.findAll('.mw-step')).toHaveLength(0);
@@ -63,7 +90,11 @@ describe('MigrationWizard', () => {
   });
 
   it('offers a restart button after a successful cutover', async () => {
-    api.getMigrationStateApi.mockResolvedValue({ ...base, gateOn: true, job: job({ kind: 'cutover', restartRequired: true }) });
+    api.getMigrationStateApi.mockResolvedValue({
+      ...base,
+      gateOn: true,
+      job: job({ kind: 'cutover', restartRequired: true }),
+    });
     const w = mountIt();
     await flushPromises();
     const btn = w.find('.mw-restart button');

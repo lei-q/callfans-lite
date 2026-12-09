@@ -29,6 +29,7 @@ public class LiteAiSettingsController {
 
     private final AiModelStore store;
     private final LlmClient llm;
+    private final ModelCatalog catalog = new ModelCatalog();
 
     @Autowired
     public LiteAiSettingsController(Environment env, LlmClient llm) {
@@ -59,6 +60,8 @@ public class LiteAiSettingsController {
             m.model = checkedModelName(text(body, "model"));
             String key = text(body, "apiKey");
             if (!key.isEmpty() && !key.matches("\\*+")) m.apiKey = checkedKey(key);
+            if (body.has("remark")) m.remark = text(body, "remark").isEmpty() ? null : checkedText(text(body, "remark"), 100, "备注");
+            if (body.has("website")) m.website = text(body, "website").isEmpty() ? null : checkedWebsite(text(body, "website"));
             if (body.has("sttModel")) m.sttModel = text(body, "sttModel").isEmpty() ? null : checkedModelName(text(body, "sttModel"));
             if (isNew) c.models.add(m);
             if (c.models.size() > 20) throw AiGuard.bad("最多保存 20 个模型");
@@ -122,6 +125,18 @@ public class LiteAiSettingsController {
         });
     }
 
+    /** 获取模型列表（按类型分类）：用填写的（或已保存的）地址与 key 查询服务商的模型目录。 */
+    @PostMapping("/catalog")
+    public ResponseEntity<?> catalog(@RequestBody JsonNode body, HttpServletRequest req) {
+        return AiGuard.run(req, log, "获取模型列表", () -> {
+            AiModelStore.Model saved = store.load().config().find(text(body, "id"));
+            String base = checkedBaseUrl(text(body, "baseUrl").isEmpty() && saved != null ? saved.baseUrl : text(body, "baseUrl"));
+            String key = text(body, "apiKey");
+            key = key.isEmpty() || key.matches("\\*+") ? (saved == null ? null : saved.apiKey) : checkedKey(key);
+            return java.util.Map.of("models", catalog.fetch(base, key));
+        });
+    }
+
     // ------------------------------------------------------------------
 
     private AiModelStore.Config writable() {
@@ -144,7 +159,7 @@ public class LiteAiSettingsController {
         for (AiModelStore.Model m : l.config().models) {
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("id", m.id); o.put("name", m.name); o.put("provider", m.provider);
-            o.put("baseUrl", m.baseUrl); o.put("model", m.model); o.put("sttModel", m.sttModel);
+            o.put("baseUrl", m.baseUrl); o.put("model", m.model); o.put("sttModel", m.sttModel); o.put("remark", m.remark); o.put("website", m.website);
             o.put("keyConfigured", m.hasKey());   // key 本身永不返回
             ms.add(o);
         }
@@ -158,6 +173,20 @@ public class LiteAiSettingsController {
         if (v.isEmpty()) return fallback == null ? "openai" : fallback;
         if (!v.equals("openai") && !v.equals("anthropic")) throw AiGuard.bad("不支持的接口类型");
         return v;
+    }
+
+    static String checkedText(String v, int max, String what) {
+        if (v.length() > max || v.chars().anyMatch(Character::isISOControl)) throw AiGuard.bad(what + "不能超过 " + max + " 字，且不能含控制字符");
+        return v;
+    }
+
+    /** 官网链接只用于界面里的「获取 API Key」跳转：必须是 https。 */
+    static String checkedWebsite(String v) {
+        try {
+            URI u = URI.create(v);
+            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null || u.getUserInfo() != null || v.length() > 300) throw new IllegalArgumentException();
+            return v;
+        } catch (IllegalArgumentException e) { throw AiGuard.bad("官网链接必须是 https:// 开头的地址"); }
     }
 
     static String checkedKey(String v) {

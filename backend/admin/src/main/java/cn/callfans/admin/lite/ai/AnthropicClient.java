@@ -67,7 +67,7 @@ public class AnthropicClient implements LlmClient {
                 o.set("input_schema", f.path("parameters"));
             }
         }
-        String url = m.baseUrl.replaceAll("/+$", "") + "/v1/messages";
+        String url = m.baseUrl.replaceAll("/+$", "").replaceAll("/v1$", "") + "/v1/messages";
         try {
             HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
                     .header("Content-Type", "application/json").header("anthropic-version", "2023-06-01");

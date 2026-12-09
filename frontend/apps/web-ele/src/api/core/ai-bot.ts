@@ -17,7 +17,9 @@ export interface AiModel {
   model: string;
   name: string;
   provider: string;
+  remark?: null | string;
   sttModel?: null | string;
+  website?: null | string;
 }
 
 export interface AiModelList {
@@ -35,7 +37,9 @@ export interface AiModelInput {
   model: string;
   name: string;
   provider?: string;
+  remark?: string;
   sttModel?: string;
+  website?: string;
   useForVoice?: boolean;
 }
 
@@ -137,4 +141,28 @@ export async function transcribeAiAudio(
     ),
   );
   return r?.text ?? '';
+}
+
+export interface AiCatalogModel {
+  contextWindow: number;
+  family: string;
+  id: string;
+  mode: string;
+  ownedBy: string;
+  protocol: 'anthropic' | 'openai' | null;
+}
+
+/** 查询服务商的模型目录（后端代查，key 不经过前端以外的地方） */
+export async function fetchAiCatalog(body: {
+  apiKey?: string;
+  baseUrl?: string;
+  id?: string;
+}): Promise<AiCatalogModel[]> {
+  const r = unwrap(
+    await modelClient.post('/catalog', body, {
+      ...KEEP_EMPTY,
+      timeout: 30_000,
+    }),
+  );
+  return r?.models ?? [];
 }

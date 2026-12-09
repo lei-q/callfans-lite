@@ -480,4 +480,40 @@ class AiBotTest {
         assertTrue(acct.stream().anyMatch(h -> h.source().contains("账号管理") || h.text().contains("绑定")));
         assertTrue(s.search("how to create a plan", 3).size() > 0);
     }
+
+    // ---------- 模型目录（按类型分类选择） ----------
+
+    @Test
+    void catalogParsesPublicModelsEndpointAndFallsBackToStandard(@TempDir Path home) throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var auth = new java.util.ArrayList<String>();
+        server.createContext("/models", ex -> {   // 公开目录：带 protocol / mode
+            byte[] b = ("{\"data\":[{\"id\":\"claude-x\",\"protocol\":\"anthropic\",\"mode\":\"chat\",\"family\":\"claude-x\",\"owned_by\":\"anthropic\",\"context_window\":200000},"
+                    + "{\"id\":\"qwen-asr\",\"protocol\":\"openai\",\"mode\":\"audio_transcription\"},{\"id\":\"bad id;rm\",\"protocol\":\"openai\",\"mode\":\"chat\"}]}").getBytes();
+            ex.sendResponseHeaders(200, b.length); ex.getResponseBody().write(b); ex.close();
+        });
+        server.start();
+        try {
+            var ctl = new LiteAiSettingsController(new AiModelStore(home), new OpenAiCompatClient(java.time.Duration.ofSeconds(5)));
+            var req = new org.springframework.mock.web.MockHttpServletRequest();
+            req.setRemoteAddr("127.0.0.1");
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            var res = AiBotTestSupport.J.writeValueAsString(ctl.catalog(AiBotTestSupport.J.readTree("{\"baseUrl\":\"" + base + "\"}"), req).getBody());
+            assertTrue(res.contains("\"id\":\"claude-x\"") && res.contains("\"protocol\":\"anthropic\""));
+            assertTrue(res.contains("audio_transcription"));
+            assertFalse(res.contains("bad id"), "不合法的模型 id 被丢弃");
+            var remote = new org.springframework.mock.web.MockHttpServletRequest();
+            remote.setRemoteAddr("10.1.1.1");
+            assertEquals(403, ctl.catalog(AiBotTestSupport.J.readTree("{\"baseUrl\":\"" + base + "\"}"), remote).getStatusCode().value());
+            // 拿不到目录 → 报可读错误
+            assertEquals(400, ctl.catalog(AiBotTestSupport.J.readTree("{\"baseUrl\":\"http://127.0.0.1:1/v1\"}"), req).getStatusCode().value());
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void websiteMustBeHttpsAndAnthropicBaseWithV1Works() {
+        assertEquals("https://x.com/get", LiteAiSettingsController.checkedWebsite("https://x.com/get"));
+        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedWebsite("javascript:alert(1)"));
+        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedWebsite("http://x.com"));
+    }
 }

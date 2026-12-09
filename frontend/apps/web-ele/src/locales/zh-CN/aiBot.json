@@ -31,7 +31,22 @@
       "sttModel": "语音识别模型名（可选）",
       "sttHint": "填了才能用语音输入，例如 whisper-1；接口需支持 /audio/transcriptions（OpenAI 官方支持，DeepSeek 不支持）。",
       "useForVoice": "用这个模型做语音输入",
-      "voiceInUse": "语音"
+      "voiceInUse": "语音",
+      "providerName": "供应商名称",
+      "remark": "备注",
+      "remarkPh": "例如：公司专用账号",
+      "getKey": "获取 API Key",
+      "protocol": "接口类型",
+      "urlHintOpenai": "填写兼容 OpenAI 的接口地址（通常以 /v1 结尾），不要以斜杠结尾",
+      "urlHintAnthropic": "填写兼容 Claude API 的服务端点地址（不带 /v1，系统会自动补 /v1/messages），不要以斜杠结尾",
+      "fetchModels": "获取模型列表",
+      "modelPh": "选择或直接输入模型名",
+      "groupOpenai": "对话模型 · OpenAI 协议",
+      "groupAnthropic": "对话模型 · Anthropic 协议",
+      "groupAsr": "语音识别模型",
+      "catalogLoaded": "获取到 {n} 个模型",
+      "catalogSummary": "对话模型 {chat} 个，语音识别 {asr} 个；另有 {other} 个图片/视频/语音合成等模型机器人用不上，已隐藏。",
+      "recommended": "推荐"
     },
     "chat": {
       "configure": "先配置模型",

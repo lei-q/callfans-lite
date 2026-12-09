@@ -31,7 +31,22 @@
       "sttModel": "Speech-to-text model (optional)",
       "sttHint": "Required for voice input, e.g. whisper-1. The API must support /audio/transcriptions (OpenAI does, DeepSeek does not).",
       "useForVoice": "Use this model for voice input",
-      "voiceInUse": "Voice"
+      "voiceInUse": "Voice",
+      "providerName": "Provider name",
+      "remark": "Remark",
+      "remarkPh": "e.g. company account",
+      "getKey": "Get API key",
+      "protocol": "API type",
+      "urlHintOpenai": "An OpenAI-compatible endpoint (usually ends with /v1), no trailing slash",
+      "urlHintAnthropic": "A Claude-API-compatible endpoint (without /v1; /v1/messages is appended automatically), no trailing slash",
+      "fetchModels": "Fetch models",
+      "modelPh": "Pick or type a model name",
+      "groupOpenai": "Chat models · OpenAI protocol",
+      "groupAnthropic": "Chat models · Anthropic protocol",
+      "groupAsr": "Speech-to-text models",
+      "catalogLoaded": "Fetched {n} models",
+      "catalogSummary": "{chat} chat models, {asr} speech-to-text; {other} image/video/TTS models are hidden because the assistant cannot use them.",
+      "recommended": "Recommended"
     },
     "chat": {
       "configure": "Configure a model",

@@ -33,11 +33,15 @@ public class AiModelStore {
         public String apiKey;
         /** 语音识别模型名（可选，如 whisper-1；接口需支持 /audio/transcriptions） */
         public String sttModel;
+        /** 备注 */
+        public String remark;
+        /** 官网链接（仅用于界面跳转） */
+        public String website;
 
         public boolean hasKey() { return apiKey != null && !apiKey.isBlank(); }
         public Model copy() {
             Model m = new Model();
-            m.id = id; m.name = name; m.provider = provider; m.baseUrl = baseUrl; m.model = model; m.apiKey = apiKey; m.sttModel = sttModel;
+            m.id = id; m.name = name; m.provider = provider; m.baseUrl = baseUrl; m.model = model; m.apiKey = apiKey; m.sttModel = sttModel; m.remark = remark; m.website = website;
             return m;
         }
     }
