@@ -75,17 +75,24 @@ public class AiAgentService {
     private final LlmClient llm;
     private final AiTools tools;
     private final Function<String, PlatformApi> apiFactory;
+    private final boolean strictProvider;
     private final Map<String, Conv> convs = new LinkedHashMap<>();
 
     @Autowired
     public AiAgentService(Environment env, LlmClient llm) {
         this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))), llm,
                 new AiTools(new DocSearch(docRoots(env), DocSearch.loadManual(docRoots(env)))),
-                auth -> new LoopbackPlatformApi(Integer.parseInt(env.getProperty("server.port", "13200")), auth));
+                auth -> new LoopbackPlatformApi(Integer.parseInt(env.getProperty("server.port", "13200")), auth),
+                !"false".equals(env.getProperty("callfans.ai.strict-provider", "true")));
     }
 
     AiAgentService(AiModelStore store, LlmClient llm, AiTools tools, Function<String, PlatformApi> apiFactory) {
-        this.store = store; this.llm = llm; this.tools = tools; this.apiFactory = apiFactory;
+        this.store = store; this.llm = llm; this.tools = tools; this.apiFactory = apiFactory; this.strictProvider = false;
+    }
+
+    /** @param strictProvider 只允许 CallFans AI 的模型（生产环境）；测试构造器不限制 */
+    AiAgentService(AiModelStore store, LlmClient llm, AiTools tools, Function<String, PlatformApi> apiFactory, boolean strictProvider) {
+        this.store = store; this.llm = llm; this.tools = tools; this.apiFactory = apiFactory; this.strictProvider = strictProvider;
     }
 
     private static List<Path> docRoots(Environment env) {
@@ -262,7 +269,8 @@ public class AiAgentService {
     private AiModelStore.Model activeModel() {
         AiModelStore.Config cfg = store.load().config();
         AiModelStore.Model m = cfg.active();
-        if (m == null) throw AiGuard.bad("还没有配置模型：请先到「设置 → AI 模型」添加并选择一个模型");
+        if (m == null) throw AiGuard.bad("还没有配置模型：请先点机器人窗口里的齿轮，填写 CallFans AI 的 API Key 并选择一个模型");
+        if (strictProvider && !CallFansAi.isBaseUrl(m.baseUrl)) throw AiGuard.bad("机器人只支持 CallFans AI 的模型服务，请点齿轮重新配置");
         return m.copy();
     }
 

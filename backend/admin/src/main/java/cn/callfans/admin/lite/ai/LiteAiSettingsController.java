@@ -52,11 +52,9 @@ public class LiteAiSettingsController {
             if (!id.isEmpty() && m == null) throw AiGuard.bad("要修改的模型不存在");
             boolean isNew = m == null;
             if (isNew) { m = new AiModelStore.Model(); m.id = UUID.randomUUID().toString().substring(0, 8); }
-            String name = text(body, "name");
-            if (name.isEmpty() || name.length() > 40) throw AiGuard.bad("请填写模型显示名称（40 字以内）");
-            m.name = name;
+            m.name = CallFansAi.PROVIDER_NAME;
+            m.baseUrl = CallFansAi.checkBaseUrl(text(body, "baseUrl").isEmpty() ? CallFansAi.API_BASE : text(body, "baseUrl"));
             m.provider = checkedProvider(text(body, "provider"), m.provider);
-            m.baseUrl = checkedBaseUrl(text(body, "baseUrl"));
             m.model = checkedModelName(text(body, "model"));
             String key = text(body, "apiKey");
             if (!key.isEmpty() && !key.matches("\\*+")) m.apiKey = checkedKey(key);
@@ -91,8 +89,10 @@ public class LiteAiSettingsController {
     public ResponseEntity<?> activate(@RequestBody JsonNode body, HttpServletRequest req) {
         return AiGuard.run(req, log, "切换模型", () -> {
             AiModelStore.Config c = writable();
-            if (c.find(text(body, "id")) == null) throw AiGuard.bad("模型不存在");
-            c.activeId = text(body, "id");
+            AiModelStore.Model m = c.find(text(body, "id"));
+            if (m == null) throw AiGuard.bad("模型不存在");
+            if (!CallFansAi.isBaseUrl(m.baseUrl)) throw AiGuard.bad("机器人只支持 CallFans AI 的模型服务，请在列表里删除这条旧配置");
+            c.activeId = m.id;
             persist(c);
             return view();
         });
@@ -105,7 +105,7 @@ public class LiteAiSettingsController {
             AiModelStore.Model saved = store.load().config().find(text(body, "id"));
             AiModelStore.Model m = new AiModelStore.Model();
             m.provider = checkedProvider(text(body, "provider"), saved == null ? "openai" : saved.provider);
-            m.baseUrl = checkedBaseUrl(text(body, "baseUrl").isEmpty() && saved != null ? saved.baseUrl : text(body, "baseUrl"));
+            m.baseUrl = CallFansAi.checkBaseUrl(text(body, "baseUrl").isEmpty() && saved != null ? saved.baseUrl : text(body, "baseUrl"));
             m.model = checkedModelName(text(body, "model").isEmpty() && saved != null ? saved.model : text(body, "model"));
             String key = text(body, "apiKey");
             m.apiKey = key.isEmpty() || key.matches("\\*+") ? (saved == null ? null : saved.apiKey) : checkedKey(key);
@@ -125,16 +125,10 @@ public class LiteAiSettingsController {
         });
     }
 
-    /** 获取模型列表（按类型分类）：用填写的（或已保存的）地址与 key 查询服务商的模型目录。 */
+    /** CallFans AI 的模型目录（按类型分类，公开接口，不需要 key）。 */
     @PostMapping("/catalog")
-    public ResponseEntity<?> catalog(@RequestBody JsonNode body, HttpServletRequest req) {
-        return AiGuard.run(req, log, "获取模型列表", () -> {
-            AiModelStore.Model saved = store.load().config().find(text(body, "id"));
-            String base = checkedBaseUrl(text(body, "baseUrl").isEmpty() && saved != null ? saved.baseUrl : text(body, "baseUrl"));
-            String key = text(body, "apiKey");
-            key = key.isEmpty() || key.matches("\\*+") ? (saved == null ? null : saved.apiKey) : checkedKey(key);
-            return java.util.Map.of("models", catalog.fetch(base, key));
-        });
+    public ResponseEntity<?> catalog(HttpServletRequest req) {
+        return AiGuard.run(req, log, "获取模型列表", () -> java.util.Map.of("models", catalog.fetch()));
     }
 
     // ------------------------------------------------------------------
@@ -174,6 +168,7 @@ public class LiteAiSettingsController {
         if (!v.equals("openai") && !v.equals("anthropic")) throw AiGuard.bad("不支持的接口类型");
         return v;
     }
+
 
     static String checkedText(String v, int max, String what) {
         if (v.length() > max || v.chars().anyMatch(Character::isISOControl)) throw AiGuard.bad(what + "不能超过 " + max + " 字，且不能含控制字符");

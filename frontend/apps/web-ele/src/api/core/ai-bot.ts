@@ -152,6 +152,35 @@ export interface AiCatalogModel {
   protocol: 'anthropic' | 'openai' | null;
 }
 
+/** 获取 CallFans AI 的模型目录（后端代查，公开接口，不需要 key） */
+export async function fetchAiCatalog(): Promise<AiCatalogModel[]> {
+  const r = unwrap(await modelClient.post('/catalog', {}, { timeout: 30_000 }));
+  return r?.models ?? [];
+}
+
+export async function transcribeAiAudio(
+  audioBase64: string,
+  mime: string,
+): Promise<string> {
+  const r = unwrap(
+    await chatClient.post(
+      '/transcribe',
+      { audio: audioBase64, mime },
+      { ...KEEP_EMPTY, timeout: 90_000 },
+    ),
+  );
+  return r?.text ?? '';
+}
+
+export interface AiCatalogModel {
+  contextWindow: number;
+  family: string;
+  id: string;
+  mode: string;
+  ownedBy: string;
+  protocol: 'anthropic' | 'openai' | null;
+}
+
 /** 查询服务商的模型目录（后端代查，key 不经过前端以外的地方） */
 export async function fetchAiCatalog(body: {
   apiKey?: string;

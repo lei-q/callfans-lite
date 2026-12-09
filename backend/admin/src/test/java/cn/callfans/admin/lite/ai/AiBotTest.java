@@ -375,45 +375,52 @@ class AiBotTest {
     @Test
     void settingsNeverEchoKeyAndFileIs0600(@TempDir Path home) throws Exception {
         try (FakeLlm llm = new FakeLlm()) {
-            AiModelStore store = new AiModelStore(home);
+            AiModelStore store = AiBotTestSupport.storeWithModel(home, llm.baseUrl(), KEY);
             var ctl = new LiteAiSettingsController(store, new OpenAiCompatClient(java.time.Duration.ofSeconds(5)));
-            var body = AiBotTestSupport.J.readTree("{\"name\":\"本地\",\"baseUrl\":\"" + llm.baseUrl() + "\",\"model\":\"qwen2.5:7b\",\"apiKey\":\"" + KEY + "\"}");
-            // 直接调用内部逻辑（不经过 HTTP 层）
             var req = new org.springframework.mock.web.MockHttpServletRequest();
             req.setRemoteAddr("127.0.0.1");
-            var resp = ctl.save(body, req);
-            String shown = AiBotTestSupport.J.writeValueAsString(resp.getBody());
-            assertFalse(shown.contains(KEY));
+            String shown = AiBotTestSupport.J.writeValueAsString(ctl.list(req).getBody());
+            assertFalse(shown.contains(KEY), "key 不能出现在视图里");
             assertTrue(shown.contains("\"keyConfigured\":true"));
             if (java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"))
                 assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(store.file())));
             assertTrue(Files.readString(store.file()).contains(KEY), "key 只存在这个 0600 文件里");
-            // 不带 key 再保存 = 保留原 key
+            // 编辑已有模型：不带 key 再保存 = 保留原 key
             var id = store.load().config().models.get(0).id;
-            ctl.save(AiBotTestSupport.J.readTree("{\"id\":\"" + id + "\",\"name\":\"本地2\",\"baseUrl\":\"" + llm.baseUrl() + "\",\"model\":\"qwen2.5:7b\"}"), req);
-            assertEquals(KEY, store.load().config().models.get(0).apiKey);
+            String saved = AiBotTestSupport.J.writeValueAsString(ctl.save(AiBotTestSupport.J.readTree("{\"id\":\"" + id + "\",\"model\":\"gpt-4o-mini\",\"remark\":\"公司账号\"}"), req).getBody());
+            assertFalse(saved.contains(KEY));
+            var m = store.load().config().models.get(0);
+            assertEquals(KEY, m.apiKey);
+            assertEquals("CallFans AI", m.name);
+            assertEquals("公司账号", m.remark);
+            assertEquals(CallFansAi.API_BASE, m.baseUrl, "保存时地址固定为 CallFans AI");
             // 非本机访问被拒绝
             var remote = new org.springframework.mock.web.MockHttpServletRequest();
             remote.setRemoteAddr("192.168.1.20");
             assertEquals(403, ctl.list(remote).getStatusCode().value());
-            // 测试连接：用已保存的 key，且不回显
-            llm.say("pong");
-            var tr = AiBotTestSupport.J.writeValueAsString(ctl.test(AiBotTestSupport.J.readTree("{\"id\":\"" + id + "\"}"), req).getBody());
-            assertTrue(tr.contains("\"ok\":true"));
-            assertFalse(tr.contains(KEY));
-            assertEquals("Bearer " + KEY, llm.authHeaders.get(0));
         }
     }
 
     @Test
-    void baseUrlValidation() {
-        assertEquals("https://api.openai.com/v1", LiteAiSettingsController.checkedBaseUrl("https://api.openai.com/v1/"));
-        assertEquals("http://127.0.0.1:11434/v1", LiteAiSettingsController.checkedBaseUrl("http://127.0.0.1:11434/v1"));
-        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedBaseUrl("http://example.com/v1"));
-        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedBaseUrl("https://u:p@x.com/v1"));
-        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedBaseUrl("https://x.com/v1?key=1"));
-        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedKey("a b"));
+    void onlyCallFansAiIsAccepted() {
+        assertEquals(CallFansAi.API_BASE, CallFansAi.checkBaseUrl("https://api.callfansai.com/v1/"));
+        assertEquals(CallFansAi.BASE, CallFansAi.checkBaseUrl("https://api.callfansai.com"));
+        assertThrows(BusinessException.class, () -> CallFansAi.checkBaseUrl("https://api.openai.com/v1"));
+        assertThrows(BusinessException.class, () -> CallFansAi.checkBaseUrl("http://api.callfansai.com/v1"));
+        assertThrows(BusinessException.class, () -> CallFansAi.checkBaseUrl("https://api.callfansai.com/evil"));
+        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedWebsite("javascript:alert(1)"));
         assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedModelName("gpt 4; x"));
+        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedKey("a b"));
+    }
+
+    @Test
+    void strictAgentRefusesOtherProviders(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            AiModelStore store = AiBotTestSupport.storeWithModel(home, llm.baseUrl(), KEY);
+            var strict = new AiAgentService(store, new OpenAiCompatClient(java.time.Duration.ofSeconds(5)), new AiTools(new DocSearch(List.of())), a -> new FakePlatform(), true);
+            BusinessException e = assertThrows(BusinessException.class, () -> strict.send(AUTH, null, "hi"));
+            assertTrue(e.getMessage().contains("CallFans AI"));
+        }
     }
 
     // ---------- 对话归属 / 无模型 ----------
@@ -484,36 +491,20 @@ class AiBotTest {
     // ---------- 模型目录（按类型分类选择） ----------
 
     @Test
-    void catalogParsesPublicModelsEndpointAndFallsBackToStandard(@TempDir Path home) throws Exception {
-        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
-        var auth = new java.util.ArrayList<String>();
-        server.createContext("/models", ex -> {   // 公开目录：带 protocol / mode
-            byte[] b = ("{\"data\":[{\"id\":\"claude-x\",\"protocol\":\"anthropic\",\"mode\":\"chat\",\"family\":\"claude-x\",\"owned_by\":\"anthropic\",\"context_window\":200000},"
-                    + "{\"id\":\"qwen-asr\",\"protocol\":\"openai\",\"mode\":\"audio_transcription\"},{\"id\":\"bad id;rm\",\"protocol\":\"openai\",\"mode\":\"chat\"}]}").getBytes();
-            ex.sendResponseHeaders(200, b.length); ex.getResponseBody().write(b); ex.close();
-        });
-        server.start();
-        try {
-            var ctl = new LiteAiSettingsController(new AiModelStore(home), new OpenAiCompatClient(java.time.Duration.ofSeconds(5)));
-            var req = new org.springframework.mock.web.MockHttpServletRequest();
-            req.setRemoteAddr("127.0.0.1");
-            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
-            var res = AiBotTestSupport.J.writeValueAsString(ctl.catalog(AiBotTestSupport.J.readTree("{\"baseUrl\":\"" + base + "\"}"), req).getBody());
-            assertTrue(res.contains("\"id\":\"claude-x\"") && res.contains("\"protocol\":\"anthropic\""));
-            assertTrue(res.contains("audio_transcription"));
-            assertFalse(res.contains("bad id"), "不合法的模型 id 被丢弃");
-            var remote = new org.springframework.mock.web.MockHttpServletRequest();
-            remote.setRemoteAddr("10.1.1.1");
-            assertEquals(403, ctl.catalog(AiBotTestSupport.J.readTree("{\"baseUrl\":\"" + base + "\"}"), remote).getStatusCode().value());
-            // 拿不到目录 → 报可读错误
-            assertEquals(400, ctl.catalog(AiBotTestSupport.J.readTree("{\"baseUrl\":\"http://127.0.0.1:1/v1\"}"), req).getStatusCode().value());
-        } finally { server.stop(0); }
+    void catalogParsesClassifiedModels() throws Exception {
+        var list = ModelCatalog.parse(AiBotTestSupport.J.readTree(
+                "{\"data\":[{\"id\":\"claude-x\",\"protocol\":\"anthropic\",\"mode\":\"chat\",\"family\":\"claude-x\",\"owned_by\":\"anthropic\",\"context_window\":200000},"
+                + "{\"id\":\"qwen-asr\",\"protocol\":\"openai\",\"mode\":\"audio_transcription\"},{\"id\":\"bad id;rm\",\"protocol\":\"openai\",\"mode\":\"chat\"}]}"));
+        assertEquals(2, list.size(), "不合法的模型 id 被丢弃");
+        assertEquals("anthropic", list.get(0).get("protocol"));
+        assertEquals(200000L, list.get(0).get("contextWindow"));
+        assertEquals("audio_transcription", list.get(1).get("mode"));
+        var ctl = new LiteAiSettingsController(new AiModelStore(home0()), new OpenAiCompatClient(java.time.Duration.ofSeconds(5)));
+        var remote = new org.springframework.mock.web.MockHttpServletRequest();
+        remote.setRemoteAddr("10.1.1.1");
+        assertEquals(403, ctl.catalog(remote).getStatusCode().value());
     }
 
-    @Test
-    void websiteMustBeHttpsAndAnthropicBaseWithV1Works() {
-        assertEquals("https://x.com/get", LiteAiSettingsController.checkedWebsite("https://x.com/get"));
-        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedWebsite("javascript:alert(1)"));
-        assertThrows(BusinessException.class, () -> LiteAiSettingsController.checkedWebsite("http://x.com"));
-    }
+    private static Path home0() { try { return Files.createTempDirectory("ai-home"); } catch (java.io.IOException e) { throw new RuntimeException(e); } }
+
 }

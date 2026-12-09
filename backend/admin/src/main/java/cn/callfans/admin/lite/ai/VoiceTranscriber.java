@@ -22,7 +22,7 @@ public class VoiceTranscriber {
     static AiModelStore.Model pick(AiModelStore.Config c) {
         AiModelStore.Model m = c.voiceId != null && c.find(c.voiceId) != null ? c.find(c.voiceId) : c.active();
         if (m == null || m.sttModel == null || m.sttModel.isBlank() || !"openai".equals(m.provider))
-            throw new BusinessException("语音输入需要一个支持语音识别的模型：在「AI 模型」里给某个 OpenAI 兼容模型填写「语音识别模型名」（如 whisper-1）并勾选用于语音输入。也可以直接用系统自带的听写（macOS 连按两次 fn）。");
+            throw new BusinessException("语音输入需要在模型配置里选一个语音识别模型并勾选「用这个模型做语音输入」。也可以直接用系统自带的听写（macOS 连按两次 fn）。");
         return m;
     }
 

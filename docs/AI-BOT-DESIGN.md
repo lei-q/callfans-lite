@@ -22,12 +22,13 @@ AiModelStore  ~/.callfans/config/ai-models.json（0600，原子写；INSECURE/CO
 
 ## 2. 模型配置
 
-- 可配置多个模型：显示名称 + 接口地址（OpenAI 兼容，自定义 base URL，内置 OpenAI / DeepSeek / Qwen / Ollama 预设）+ 模型名 + API key；
-  可切换当前模型（聊天窗口顶部也能切），可「测试连接」（用已保存或刚填的 key 发一条极短对话）。
-- 接口地址必须 `https://`（本机模型允许 `http://127.0.0.1`），不允许带账号/参数。
+- 机器人**只用 CallFans AI 的模型服务**（`https://api.callfansai.com/v1`，聚合 DeepSeek / Claude / Gemini 等）：填一把 API Key，选择模型；可切换当前模型（聊天窗口顶部也能切），可「测试连接」。
+- 模型目录来自公开接口 `https://api.callfansai.com/models`（不需要 key），按类型分组：对话·OpenAI 协议、对话·Anthropic 协议、语音识别；图片/视频/语音合成等隐藏。选了模型后接口类型自动跟随它的协议。
+- 后端强制：保存/切换/测试只接受 `https://api.callfansai.com`（及其 `/v1`）；对话时非 CallFans AI 的旧配置会被拒绝（`callfans.ai.strict-provider=false` 可关闭，仅调试用）。
+- key 填写处有「获取 API Key」链接，打开账户中心 `https://account.callfansai.com/#/api-key`。
 - **key 的处理**：只存 `config/ai-models.json`（0600，权限过宽则拒绝使用）；接口只返回 `keyConfigured`；留空保存 = 保留原 key；
   不进安装包/默认配置；错误信息经 `redact()` 抹掉 key；日志只记「已保存/key 已配置」；对话历史里没有 key（key 只在 HTTP 头里）。
-- 支持两种接口类型：OpenAI 兼容（`/chat/completions`，key 走 `Authorization`）和 Anthropic 原生（`AnthropicClient`，`/v1/messages`，key 走 `x-api-key`；选「常用 → Anthropic」预设即可）。
+- 支持两种接口类型：OpenAI 兼容（`/chat/completions`，key 走 `Authorization`）和 Anthropic 原生（`AnthropicClient`，`/v1/messages`，key 走 `x-api-key`），由所选模型的协议自动决定。
 
 ## 3. 机器人能做什么（工具）
 

@@ -26,12 +26,7 @@ import {
   testAiModel,
 } from '#/api/core/ai-bot';
 
-import {
-  baseUrlForProtocol,
-  formatContext,
-  groupCatalog,
-  PRESETS,
-} from './ai-models-utils';
+import { formatContext, groupCatalog, PROVIDER } from './ai-models-utils';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -41,11 +36,10 @@ const data = ref<AiModelList | null>(null);
 const editing = ref(false);
 const testResult = ref<AiModelTestResult | null>(null);
 const catalog = ref<AiCatalogModel[]>([]);
-const activePreset = ref('');
 
 const form = reactive({
   apiKey: '',
-  baseUrl: 'https://api.callfansai.com/v1',
+  baseUrl: PROVIDER.apiBase,
   id: '',
   model: '',
   name: '',
@@ -53,19 +47,9 @@ const form = reactive({
   remark: '',
   sttModel: '',
   useForVoice: false,
-  website: '',
 });
 
 const groups = computed(() => groupCatalog(catalog.value));
-const keyUrl = computed(
-  () => PRESETS.find((p) => p.key === activePreset.value)?.keyUrl || '',
-);
-const urlHint = computed(() =>
-  form.protocol === 'anthropic'
-    ? $t('aiBot.settings.urlHintAnthropic')
-    : $t('aiBot.settings.urlHintOpenai'),
-);
-
 async function load() {
   loading.value = true;
   try {
@@ -77,40 +61,26 @@ async function load() {
   }
 }
 
-function applyPreset(key: string) {
-  const p = PRESETS.find((x) => x.key === key);
-  if (!p) return;
-  activePreset.value = key;
-  form.name = form.name || p.name;
-  form.baseUrl = p.baseUrl;
-  form.protocol = p.protocol;
-  form.website = p.website ?? p.keyUrl ?? '';
-  catalog.value = [];
-  testResult.value = null;
-}
-
 function startEdit(m?: AiModel) {
   testResult.value = null;
   catalog.value = [];
-  activePreset.value = '';
   form.id = m?.id ?? '';
-  form.name = m?.name ?? '';
-  form.baseUrl = m?.baseUrl ?? 'https://api.callfansai.com/v1';
+  form.name = PROVIDER.name;
+  form.baseUrl = PROVIDER.apiBase;
   form.model = m?.model ?? '';
   form.apiKey = '';
   form.protocol = m?.provider === 'anthropic' ? 'anthropic' : 'openai';
   form.remark = m?.remark ?? '';
-  form.website = m?.website ?? '';
   form.sttModel = m?.sttModel ?? '';
   form.useForVoice = !!m && data.value?.voiceId === m.id;
   editing.value = true;
-  if (!m) applyPreset('callfans');
+  void loadCatalog(true); // 模型目录是公开接口，打开表单就自动获取
 }
 
 function payload() {
   return {
     apiKey: form.apiKey.trim(),
-    baseUrl: form.baseUrl.trim(),
+    baseUrl: PROVIDER.apiBase,
     id: form.id || undefined,
     model: form.model.trim(),
     name: form.name.trim(),
@@ -118,7 +88,6 @@ function payload() {
     remark: form.remark.trim(),
     sttModel: form.protocol === 'openai' ? form.sttModel.trim() : '',
     useForVoice: form.protocol === 'openai' && form.useForVoice,
-    website: form.website.trim(),
   };
 }
 
@@ -130,21 +99,15 @@ function validate(): boolean {
   return true;
 }
 
-async function loadCatalog() {
-  if (!form.baseUrl.trim()) {
-    ElMessage.warning($t('aiBot.settings.required'));
-    return;
-  }
+/** 获取 CallFans AI 的模型目录（公开接口，不需要 key） */
+async function loadCatalog(silent = false) {
   loadingCatalog.value = true;
   try {
-    catalog.value = await fetchAiCatalog({
-      apiKey: form.apiKey.trim(),
-      baseUrl: form.baseUrl.trim(),
-      id: form.id || undefined,
-    });
-    ElMessage.success(
-      $t('aiBot.settings.catalogLoaded', { n: catalog.value.length }),
-    );
+    catalog.value = await fetchAiCatalog();
+    if (!silent)
+      ElMessage.success(
+        $t('aiBot.settings.catalogLoaded', { n: catalog.value.length }),
+      );
   } catch {
     // 业务错误由请求拦截器弹出（可以直接手动填模型名）
   } finally {
@@ -152,17 +115,10 @@ async function loadCatalog() {
   }
 }
 
-/** 选了对话模型：若目录标明了协议，自动切换接口类型并调整地址 */
+/** 选了对话模型：按目录标明的协议自动切换接口类型 */
 function onPickModel(id: string) {
   const m = catalog.value.find((x) => x.id === id);
-  if (!m?.protocol) return;
-  form.protocol = m.protocol;
-  form.baseUrl = baseUrlForProtocol(form.baseUrl, m.protocol);
-}
-
-function onProtocol(p: 'anthropic' | 'openai') {
-  form.protocol = p;
-  form.baseUrl = baseUrlForProtocol(form.baseUrl, p);
+  if (m?.protocol) form.protocol = m.protocol;
 }
 
 async function onSave() {
@@ -327,45 +283,21 @@ onMounted(load);
       class="ai-form"
       @submit.prevent
     >
-      <div class="ai-presets" data-testid="ai-presets">
-        <el-button
-          v-for="p in PRESETS"
-          :key="p.key"
-          size="small"
-          round
-          :type="activePreset === p.key ? 'primary' : 'default'"
-          :data-testid="`ai-preset-${p.key}`"
-          @click="applyPreset(p.key)"
-        >
-          {{ p.label }}
-          <el-tag
-            v-if="p.recommended"
-            size="small"
-            type="success"
-            effect="plain"
-            class="ai-rec"
-          >
-            {{ $t('aiBot.settings.recommended') }}
-          </el-tag>
-        </el-button>
-      </div>
+      <el-alert
+        :closable="false"
+        show-icon
+        type="info"
+        :title="$t('aiBot.settings.singleProvider')"
+        style="margin-bottom: 12px"
+      />
 
-      <div class="ai-grid">
-        <el-form-item :label="$t('aiBot.settings.providerName')">
-          <el-input
-            v-model="form.name"
-            maxlength="40"
-            placeholder="CallFans AI"
-          />
-        </el-form-item>
-        <el-form-item :label="$t('aiBot.settings.remark')">
-          <el-input
-            v-model="form.remark"
-            maxlength="100"
-            :placeholder="$t('aiBot.settings.remarkPh')"
-          />
-        </el-form-item>
-      </div>
+      <el-form-item :label="$t('aiBot.settings.remark')">
+        <el-input
+          v-model="form.remark"
+          maxlength="100"
+          :placeholder="$t('aiBot.settings.remarkPh')"
+        />
+      </el-form-item>
 
       <el-form-item :label="$t('aiBot.settings.key')">
         <el-input
@@ -379,38 +311,31 @@ onMounted(load);
         <div class="hp-desc">
           {{ $t('aiBot.settings.keyHint') }}
           <el-link
-            v-if="keyUrl"
             type="primary"
             underline="never"
-            @click="openUrl(keyUrl)"
+            data-testid="ai-get-key"
+            @click="openUrl(PROVIDER.keyPage)"
           >
             {{ $t('aiBot.settings.getKey') }}
           </el-link>
         </div>
       </el-form-item>
 
-      <el-form-item :label="$t('aiBot.settings.baseUrl')">
-        <el-input
-          v-model="form.baseUrl"
-          data-testid="ai-url-input"
-          placeholder="https://api.callfansai.com/v1"
-        />
-        <div class="ai-tip">{{ urlHint }}</div>
-      </el-form-item>
-
       <el-form-item :label="$t('aiBot.settings.protocol')">
-        <el-radio-group
-          :model-value="form.protocol"
+        <el-tag
+          :type="form.protocol === 'anthropic' ? 'warning' : 'primary'"
+          effect="plain"
           data-testid="ai-protocol"
-          @update:model-value="onProtocol"
         >
-          <el-radio-button value="openai">
-            OpenAI Chat Completions
-          </el-radio-button>
-          <el-radio-button value="anthropic">
-            Anthropic Messages
-          </el-radio-button>
-        </el-radio-group>
+          {{
+            form.protocol === 'anthropic'
+              ? 'Anthropic Messages'
+              : 'OpenAI Chat Completions'
+          }}
+        </el-tag>
+        <span class="ai-tip-inline">{{
+          $t('aiBot.settings.protocolAuto')
+        }}</span>
       </el-form-item>
 
       <el-form-item :label="$t('aiBot.settings.model')">
@@ -570,20 +495,6 @@ onMounted(load);
 }
 .ai-form {
   margin-top: 12px;
-}
-.ai-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.ai-rec {
-  margin-left: 4px;
-}
-.ai-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 16px;
 }
 .ai-tip {
   margin-top: 4px;

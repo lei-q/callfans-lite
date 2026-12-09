@@ -35,10 +35,8 @@
       "providerName": "Provider name",
       "remark": "Remark",
       "remarkPh": "e.g. company account",
-      "getKey": "Get API key",
+      "getKey": "Get API key (opens account center)",
       "protocol": "API type",
-      "urlHintOpenai": "An OpenAI-compatible endpoint (usually ends with /v1), no trailing slash",
-      "urlHintAnthropic": "A Claude-API-compatible endpoint (without /v1; /v1/messages is appended automatically), no trailing slash",
       "fetchModels": "Fetch models",
       "modelPh": "Pick or type a model name",
       "groupOpenai": "Chat models · OpenAI protocol",
@@ -46,7 +44,8 @@
       "groupAsr": "Speech-to-text models",
       "catalogLoaded": "Fetched {n} models",
       "catalogSummary": "{chat} chat models, {asr} speech-to-text; {other} image/video/TTS models are hidden because the assistant cannot use them.",
-      "recommended": "Recommended"
+      "singleProvider": "The assistant only uses CallFans AI (which aggregates DeepSeek, Claude, Gemini and more); one API key is all you need.",
+      "protocolAuto": "Determined by the selected model"
     },
     "chat": {
       "configure": "Configure a model",

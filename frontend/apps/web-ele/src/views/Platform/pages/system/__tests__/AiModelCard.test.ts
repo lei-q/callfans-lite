@@ -83,60 +83,57 @@ describe('aiModelCard', () => {
     expect(w.html()).not.toContain('sk-');
   });
 
-  it('新增：默认选中 CallFans AI 预设；点预设自动填地址与接口类型', async () => {
+  it('只有 CallFans AI 一个供应商；打开表单自动获取模型目录', async () => {
+    api.fetchAiCatalog.mockResolvedValue(catalog);
+    const w = mount(AiModelCard, { global: { plugins: [ElementPlus] } });
+    await flushPromises();
+    expect(api.fetchAiCatalog).not.toHaveBeenCalled();
+    await w.find('[data-testid="ai-add"]').trigger('click');
+    await flushPromises();
+    expect(api.fetchAiCatalog).toHaveBeenCalledTimes(1);
+    expect(w.text()).toContain('aiBot.settings.singleProvider');
+    expect(w.find('[data-testid="ai-presets"]').exists()).toBe(false);
+    expect(w.find('[data-testid="ai-url-input"]').exists()).toBe(false);
+    expect(w.text()).toContain('aiBot.settings.catalogSummary');
+  });
+
+  it('key 下方有「获取 API Key」链接，打开账户中心', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const w = mount(AiModelCard, { global: { plugins: [ElementPlus] } });
     await flushPromises();
     await w.find('[data-testid="ai-add"]').trigger('click');
-    expect(
-      (w.find('[data-testid="ai-url-input"]').element as HTMLInputElement)
-        .value,
-    ).toBe('https://api.callfansai.com/v1');
-    await w.find('[data-testid="ai-preset-anthropic"]').trigger('click');
-    expect(
-      (w.find('[data-testid="ai-url-input"]').element as HTMLInputElement)
-        .value,
-    ).toBe('https://api.anthropic.com');
-    expect(w.find('[data-testid="ai-protocol"] .is-active').text()).toContain(
-      'Anthropic',
+    await w.find('[data-testid="ai-get-key"]').trigger('click');
+    expect(open).toHaveBeenCalledWith(
+      'https://account.callfansai.com/#/api-key',
+      '_blank',
+      'noopener',
     );
+    open.mockRestore();
   });
 
-  it('获取模型列表：按类型分类，选 Anthropic 协议的模型自动切换接口类型并去掉 /v1，图片类模型被隐藏', async () => {
+  it('选 Anthropic 协议的模型自动切换接口类型；图片类模型被隐藏；保存固定用 CallFans AI 地址', async () => {
     api.fetchAiCatalog.mockResolvedValue(catalog);
     api.saveAiModel.mockResolvedValue(list());
     const w = mount(AiModelCard, { global: { plugins: [ElementPlus] } });
     await flushPromises();
     await w.find('[data-testid="ai-add"]').trigger('click');
-    await w.find('[data-testid="ai-key-input"]').setValue('sk-secret-123');
-    await w.find('[data-testid="ai-catalog"]').trigger('click');
     await flushPromises();
-    expect(api.fetchAiCatalog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        apiKey: 'sk-secret-123',
-        baseUrl: 'https://api.callfansai.com/v1',
-      }),
-    );
-    expect(w.text()).toContain('aiBot.settings.catalogSummary');
-
+    await w.find('[data-testid="ai-key-input"]').setValue('sk-secret-123');
+    expect(w.find('[data-testid="ai-protocol"]').text()).toContain('OpenAI');
     const select = w.findComponent({ name: 'ElSelect' });
     select.vm.$emit('update:modelValue', 'claude-fable-5');
     select.vm.$emit('change', 'claude-fable-5');
     await flushPromises();
-    expect(
-      (w.find('[data-testid="ai-url-input"]').element as HTMLInputElement)
-        .value,
-    ).toBe('https://api.callfansai.com');
-    expect(w.find('[data-testid="ai-protocol"] .is-active').text()).toContain(
-      'Anthropic',
-    );
+    expect(w.find('[data-testid="ai-protocol"]').text()).toContain('Anthropic');
 
     await w.find('[data-testid="ai-save"]').trigger('click');
     await flushPromises();
     expect(api.saveAiModel).toHaveBeenCalledWith(
       expect.objectContaining({
         apiKey: 'sk-secret-123',
-        baseUrl: 'https://api.callfansai.com',
+        baseUrl: 'https://api.callfansai.com/v1',
         model: 'claude-fable-5',
+        name: 'CallFans AI',
         provider: 'anthropic',
       }),
     );

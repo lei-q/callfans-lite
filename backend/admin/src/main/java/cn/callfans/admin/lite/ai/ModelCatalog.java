@@ -14,38 +14,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 查询某个服务商有哪些模型，用于配置页按类型分类选择。
- * 先试 {@code <站点根>/models}（CallFans AI 这类聚合服务公开的目录，带 protocol / mode 分类，不需要 key），
- * 再试标准的 {@code <接口地址>/models}（OpenAI 兼容，需要 key，只有模型 id，无分类）。key 只放在请求头，错误信息脱敏。
- */
+/** CallFans AI 的模型目录（公开接口，带 protocol / mode 分类，不需要 API key）。 */
 public class ModelCatalog {
     private static final ObjectMapper JSON = new ObjectMapper();
     static final int MAX_MODELS = 500;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
-    public List<Map<String, Object>> fetch(String baseUrl, String apiKey) {
-        URI u = URI.create(baseUrl);
-        String origin = u.getScheme() + "://" + u.getAuthority();
-        List<Map<String, Object>> out = tryFetch(origin + "/models", null);
-        if (out.isEmpty()) out = tryFetch(baseUrl.replaceAll("/+$", "") + "/models", apiKey);
-        if (out.isEmpty() && baseUrl.replaceAll("/+$", "").endsWith("/v1") == false) out = tryFetch(baseUrl.replaceAll("/+$", "") + "/v1/models", apiKey);
-        if (out.isEmpty()) throw new BusinessException("没有获取到模型列表：该服务商可能不提供列表接口，或 API key 不对。可以直接手动填写模型名。");
-        return out;
-    }
-
-    private List<Map<String, Object>> tryFetch(String url, String key) {
+    public List<Map<String, Object>> fetch() {
         try {
-            HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10)).header("Accept", "application/json");
-            if (key != null && !key.isBlank()) rb.header("Authorization", "Bearer " + key).header("x-api-key", key).header("anthropic-version", "2023-06-01");
-            HttpResponse<byte[]> r = http.send(rb.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-            if (r.statusCode() != 200 || r.body().length > 4_000_000) return List.of();
-            return parse(JSON.readTree(r.body()));
-        } catch (java.io.IOException | RuntimeException e) {
-            return List.of();
+            HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(CallFansAi.MODELS_URL)).timeout(Duration.ofSeconds(10))
+                    .header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+            if (r.statusCode() != 200 || r.body().length > 4_000_000) throw new BusinessException("获取模型列表失败（HTTP " + r.statusCode() + "），请稍后重试");
+            List<Map<String, Object>> out = parse(JSON.readTree(r.body()));
+            if (out.isEmpty()) throw new BusinessException("模型列表为空，请稍后重试");
+            return out;
+        } catch (java.io.IOException e) {
+            throw new BusinessException("连不上模型服务，请检查网络后重试");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return List.of();
+            throw new BusinessException("请求被中断");
         }
     }
 
@@ -70,5 +57,8 @@ public class ModelCatalog {
         return out;
     }
 
-    private static String clean(String s) { return s.replaceAll("[^A-Za-z0-9._:/@+\\- ]", "").substring(0, Math.min(60, s.replaceAll("[^A-Za-z0-9._:/@+\\- ]", "").length())); }
+    private static String clean(String s) {
+        String c = s.replaceAll("[^A-Za-z0-9._:/@+\\- ]", "");
+        return c.substring(0, Math.min(60, c.length()));
+    }
 }
