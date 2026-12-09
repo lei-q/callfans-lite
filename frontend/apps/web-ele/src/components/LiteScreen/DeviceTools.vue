@@ -150,6 +150,7 @@ async function launch(pkg: string) {
     <div class="dt__group">
       <span class="dt__label">设备功能</span>
       <button :disabled="busy" type="button" @click="act('旋转', 'rotate')">旋转屏幕</button>
+      <button :disabled="busy" type="button" title="关闭强制旋转，恢复系统自动旋转" @click="act('恢复自动旋转', 'rotate_reset')">恢复自动旋转</button>
       <button :disabled="busy" type="button" title="结束后台进程并回到桌面" @click="act('清理后台', 'clear_tasks')">清理后台</button>
       <button :disabled="busy" type="button" @click="act('打开设置', 'settings')">系统设置</button>
       <button :disabled="busy" type="button" @click="goUrl">打开网址</button>

@@ -57,14 +57,15 @@ public class LiteDeviceToolsService {
     private static final Pattern SIZE = Pattern.compile("^(\\d{3,4})x(\\d{3,4})$");
     private static final Pattern PKG = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
     private static final Pattern URL = Pattern.compile("^https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]{1,500}$");
+    /** dumpsys activity recents 里的一条任务：realActivity={包名/Activity} */
+    private static final Pattern RECENT_PKG = Pattern.compile("realActivity=\\{([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
 
     public String action(long deviceId, String op, Map<String, Object> a) {
         switch (op == null ? "" : op) {
-            case "rotate" -> {
-                String cur = shell(deviceId, 8, "settings get system user_rotation").trim();
-                int n = cur.matches("[0-3]") ? (Integer.parseInt(cur) + 1) % 4 : 1;
-                shell(deviceId, 8, "settings put system accelerometer_rotation 0; settings put system user_rotation " + n);
-                return "已旋转到 " + n * 90 + "°";
+            case "rotate" -> { return rotate(deviceId); }
+            case "rotate_reset" -> {
+                shell(deviceId, 10, "wm fixed-to-user-rotation default >/dev/null 2>&1; settings put system accelerometer_rotation 1");
+                return "已恢复系统自动旋转";
             }
             case "size" -> {
                 Matcher m = SIZE.matcher(String.valueOf(a.get("size")));
@@ -75,7 +76,7 @@ public class LiteDeviceToolsService {
                 return "分辨率已改为 " + w + "x" + h;
             }
             case "size_reset" -> { shell(deviceId, 8, "wm size reset"); return "分辨率已恢复"; }
-            case "clear_tasks" -> { shell(deviceId, 15, "am kill-all; input keyevent 3"); return "已清理后台并回到桌面"; }
+            case "clear_tasks" -> { return clearTasks(deviceId); }
             case "screenshot_album" -> {
                 String name = System.currentTimeMillis() + "-" + new Random().nextInt(100000) + ".png";
                 String p = "/sdcard/Pictures/Screenshots/" + name;
@@ -104,6 +105,101 @@ public class LiteDeviceToolsService {
             }
             default -> throw new BadRequest("不支持的操作：" + op);
         }
+    }
+
+    // ------------------------------------------------------------------ 旋转 / 清理后台
+
+    /**
+     * 旋转一档。只写 user_rotation 对桌面、部分游戏等「固定方向」的应用无效（设置值变了但画面不动），
+     * 所以改完再看一次实际画面尺寸：方向没变就打开系统级「固定按用户旋转出图」再设一次。
+     * 仍然没转就明确报错，不返回假的成功提示。
+     */
+    private String rotate(long deviceId) {
+        String cur = shell(deviceId, 8, "settings get system user_rotation").trim();
+        int n = cur.matches("[0-3]") ? (Integer.parseInt(cur) + 1) % 4 : 1;
+        String put = "settings put system accelerometer_rotation 0; settings put system user_rotation " + n
+                + "; wm user-rotation lock " + n + " >/dev/null 2>&1";
+        int[] base = baseSize(shell(deviceId, 8, "wm size"));
+        shell(deviceId, 10, put);
+        if (!matches(base, screenSize(deviceId), n)) {
+            shell(deviceId, 12, "wm fixed-to-user-rotation enabled >/dev/null 2>&1; " + put);
+            if (!matches(base, screenSize(deviceId), n)) {
+                throw new LiteDeviceScreenService.DeviceUnavailable("设备没有旋转：当前页面锁定了方向，请先回到桌面或支持横屏的应用再试");
+            }
+        }
+        return "已旋转到 " + n * 90 + "°";
+    }
+
+    /** 清理后台：把「最近任务」里的用户应用 force-stop 掉再回桌面（am kill-all 在 Android 12+ 基本杀不掉东西）。 */
+    private String clearTasks(long deviceId) {
+        Set<String> userApps = packages(shell(deviceId, 20, "pm list packages -3"));
+        Set<String> kill = new LinkedHashSet<>();
+        Matcher m = RECENT_PKG.matcher(shell(deviceId, 15, "dumpsys activity recents"));
+        while (m.find()) {
+            String pkg = m.group(1);
+            // 自动化代理（Appium 等）是平台任务在用的，不当作要清理的「后台应用」
+            if (userApps.contains(pkg) && PKG.matcher(pkg).matches() && !pkg.startsWith("io.appium.")) kill.add(pkg);
+        }
+        for (String pkg : kill) shell(deviceId, 10, "am force-stop " + pkg);
+        shell(deviceId, 8, "input keyevent 3");
+        return kill.isEmpty() ? "已清理后台并回到桌面" : "已清理 " + kill.size() + " 个后台应用并回到桌面";
+    }
+
+    /** pm list packages 输出 → 包名集合（保持原顺序）。 */
+    static Set<String> packages(String pmOut) {
+        Set<String> out = new LinkedHashSet<>();
+        if (pmOut == null) return out;
+        for (String line : pmOut.split("\\R")) {
+            line = line.trim();
+            if (line.startsWith("package:")) out.add(line.substring(8).trim());
+        }
+        return out;
+    }
+
+    /** wm size 输出 → 逻辑尺寸：有 Override size 用 override，否则用 Physical size。 */
+    static int[] baseSize(String wmSizeOut) {
+        int[] o = sizeAfter(wmSizeOut, "Override size:");
+        return o != null ? o : sizeAfter(wmSizeOut, "Physical size:");
+    }
+
+    private static int[] sizeAfter(String out, String key) {
+        if (out == null) return null;
+        int i = out.indexOf(key);
+        if (i < 0) return null;
+        Matcher m = Pattern.compile("^\\s*(\\d{3,5})x(\\d{3,5})").matcher(out.substring(i + key.length()));
+        return m.find() ? new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))} : null;
+    }
+
+    /**
+     * screencap PNG 头里的宽高：{@code screencap -p | dd bs=1 skip=16 count=8 | od -An -tu1} 输出 8 个字节。
+     * 读不到（有些设备没有 od/dd、或屏幕已灭）返回 null。
+     */
+    static int[] pngSize(String odOut) {
+        if (odOut == null) return null;
+        String[] p = odOut.trim().split("\\s+");
+        if (p.length != 8) return null;
+        try {
+            int w = 0, h = 0;
+            for (int i = 0; i < 4; i++) {
+                w = (w << 8) | Integer.parseInt(p[i]);
+                h = (h << 8) | Integer.parseInt(p[i + 4]);
+            }
+            return w > 0 && h > 0 && w <= 10000 && h <= 10000 ? new int[]{w, h} : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** 画面是否已经是 rotation 对应的横/竖方向；读不到任何尺寸时不判定（返回 true）。 */
+    static boolean matches(int[] base, int[] actual, int rotation) {
+        if (base == null || actual == null) return true;
+        int w = rotation % 2 == 0 ? base[0] : base[1];
+        int h = rotation % 2 == 0 ? base[1] : base[0];
+        return actual[0] == w && actual[1] == h;
+    }
+
+    private int[] screenSize(long deviceId) {
+        return pngSize(shell(deviceId, 10, "screencap -p | dd bs=1 skip=16 count=8 2>/dev/null | od -An -tu1"));
     }
 
     // ------------------------------------------------------------------ 应用
