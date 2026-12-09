@@ -34,8 +34,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # 按提交分组：先推 main 再打 tag 是常见发布方式，两次推送指向同一条提交，
+  # 不该把整条流水线跑两遍。tag 构建最重（四平台打包 + 发 Release），它一开始
+  # 就取消同提交上还在跑的分支 / PR 构建；反过来分支构建的 cancel-in-progress
+  # 为 false，不会打断已经在跑的 tag 构建（发布不能被半路掐掉）。
+  # 代价：同分支连续推送（不同提交）不再互相取消，旧的那次会继续跑完。
+  group: build-${{ github.sha }}
+  cancel-in-progress: ${{ github.ref_type == 'tag' }}
 
 env:
   # 前端用公网 npm 源（frontend/.npmrc 里写的是 npmmirror；环境变量优先于 .npmrc）
