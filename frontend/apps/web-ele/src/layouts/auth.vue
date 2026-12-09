@@ -1,13 +1,15 @@
 <script lang="ts" setup>
 import { AuthPageLayout } from '@vben/layouts';
+
+import logo from '#/assets/image/svg/callfans_icon.svg';
 </script>
 
 <template>
   <AuthPageLayout
-    app-name=""
+    app-name="CallFans Lite"
     :copyright="false"
-    logo=""
-    :toolbarList="['color',  'layout', 'theme']"
+    :logo="logo"
+    :toolbar-list="['color', 'layout', 'theme']"
     :page-description="$t('authentication.pageDesc')"
     page-title=""
   >

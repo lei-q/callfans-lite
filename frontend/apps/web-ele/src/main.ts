@@ -1,12 +1,18 @@
 import { initPreferences, updatePreferences } from '@vben/preferences';
-
-import { applyUiTheme, getUiTheme } from '#/utils/ui-theme';
 import { unmountGlobalLoading } from '@vben/utils';
+
+import logoSource from '#/assets/image/svg/callfans_icon.svg';
+import { applyUiTheme, getUiTheme } from '#/utils/ui-theme';
 
 import { overridesPreferences } from './preferences';
 
 const unifiedLayoutPreferences = {
-  logo: { enable: false },
+  logo: {
+    enable: true,
+    fit: 'contain' as const,
+    logoSize: 26,
+    source: logoSource,
+  },
   header: { enable: true, height: 50 },
   sidebar: { width: 224, collapseWidth: 60 },
   tabbar: { enable: true, height: 38, styleType: 'chrome' as const },

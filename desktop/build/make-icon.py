@@ -1,3 +1,6 @@
+# 【已停用】应用图标改用品牌设计稿（callfans_app_icon.svg）栅格化生成，icon.png / tray.png / icon.icns 均已替换。
+# 保留本脚本仅作历史参考；重新运行会用旧的「C 环」图标覆盖品牌图标，请勿执行。
+#
 # 生成应用图标（纯 Python，无第三方依赖）：蓝紫渐变圆角方块 + 白色「C」环。输出 icon.png(1024)、tray.png(64)、icon.icns
 import math, os, struct, subprocess, sys, zlib
 

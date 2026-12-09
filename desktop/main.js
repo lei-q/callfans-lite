@@ -151,12 +151,20 @@ function stopBackend() {
 }
 
 // ---------------------------------------------------------------- 窗口
+// 启动页图标：直接读随包的 build/icon.png（与应用图标同一份品牌图），避免 data: 页面加载 file:// 被拦截
+const SPLASH_ICON = (() => {
+  try {
+    return 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'build', 'icon.png')).toString('base64');
+  } catch {
+    return '';
+  }
+})();
 const SPLASH = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>CallFans Lite</title>
 <style>html,body{height:100%;margin:0}body{display:grid;place-items:center;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(135deg,#dfe9ff,#f3e8ff 55%,#e0f7f1);color:#223}
 @media(prefers-color-scheme:dark){body{background:linear-gradient(135deg,#141a2e,#20163a 55%,#10261f);color:#dde}}
-.b{text-align:center}.s{width:34px;height:34px;margin:0 auto 18px;border:3px solid rgba(59,108,246,.25);border-top-color:#3b6cf6;border-radius:50%;animation:r 1s linear infinite}
+.b{text-align:center}.i{width:88px;height:88px;margin:0 auto 18px;display:block}.s{width:30px;height:30px;margin:14px auto 0;border:3px solid rgba(59,108,246,.25);border-top-color:#3b6cf6;border-radius:50%;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}p{margin:4px;opacity:.7;font-size:13px}</style>
-<div class="b"><div class="s"></div><h2 style="margin:0">CallFans Lite</h2><p>正在启动本机服务…</p></div>`);
+<div class="b">${SPLASH_ICON ? `<img class="i" src="${SPLASH_ICON}" alt="CallFans Lite">` : ''}<h2 style="margin:0">CallFans Lite</h2><p>正在启动本机服务…</p><div class="s"></div></div>`);
 
 function createWindow() {
   win = new BrowserWindow({
