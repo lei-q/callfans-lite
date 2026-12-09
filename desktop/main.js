@@ -9,10 +9,13 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { createUpdater } = require('./updater');
+const { resolveHome } = require('./home-dir');
 
 const PREFERRED_PORT = 13200;
 const IS_WIN = process.platform === 'win32';
-const HOME = process.env.CALLFANS_HOME || path.join(os.homedir(), 'CallFans');
+// 数据目录 ~/.callfans（旧版是 ~/CallFans，首次启动时自动改名迁过来，见 home-dir.js）
+const HOME_INFO = resolveHome();
+const HOME = HOME_INFO.home;
 const LOG_DIR = path.join(HOME, 'logs');
 
 let win = null;

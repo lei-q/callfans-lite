@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """【合成数据】数据中心压测数据生成器。只用于压测库(如 /tmp/dc_perf.sqlite),
-绝不能对真实库(~/CallFans/db/app.sqlite)或安装包使用。
+绝不能对真实库(~/.callfans/db/app.sqlite)或安装包使用。
 
 用法:
   python3 -I scripts/gen_datacenter_perf.py --db /tmp/dc_perf.sqlite [--seed 20261202]
@@ -45,8 +45,8 @@ def main():
                     help='本机 deleted=0 账号不足该数时, 在压测库里补充合成账号(id>=900000, nick_name=SYNTH_*)')
     a = ap.parse_args()
 
-    real = os.path.realpath(os.path.expanduser('~/CallFans'))
-    if os.path.realpath(a.db).startswith(real) or 'CallFans' in os.path.realpath(a.db):
+    reals = [os.path.realpath(os.path.expanduser(d)) for d in ('~/.callfans', '~/CallFans')]
+    if any(os.path.realpath(a.db).startswith(r) for r in reals) or 'CallFans' in os.path.realpath(a.db) or '.callfans' in os.path.realpath(a.db):
         sys.exit('拒绝: 目标路径位于 CallFans 目录, 合成数据不得写入真实库')
     if not os.path.exists(a.db):
         sys.exit('库不存在: ' + a.db)

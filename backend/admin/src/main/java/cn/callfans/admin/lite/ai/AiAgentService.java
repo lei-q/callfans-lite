@@ -79,7 +79,7 @@ public class AiAgentService {
 
     @Autowired
     public AiAgentService(Environment env, LlmClient llm) {
-        this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"))), llm,
+        this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))), llm,
                 new AiTools(new DocSearch(docRoots(env), DocSearch.loadManual(docRoots(env)))),
                 auth -> new LoopbackPlatformApi(Integer.parseInt(env.getProperty("server.port", "13200")), auth));
     }
@@ -95,7 +95,7 @@ public class AiAgentService {
         if (out.isEmpty()) {
             out.add(Paths.get("docs"));
             out.add(Paths.get("frontend/user-manual"));
-            out.add(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"), "docs"));
+            out.add(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"), "docs"));
         }
         return out;
     }

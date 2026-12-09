@@ -119,7 +119,7 @@ public class LiteScriptRunner {
         return "";
     }
 
-    /** 仓库（master）里的脚本目录：优先用显式配置的 script-home/script，否则 ~/CallFans/runtime/scripts/script（由安装/同步步骤放入 sma_autoui 仓库 master 的 script/） */
+    /** 仓库（master）里的脚本目录：优先用显式配置的 script-home/script，否则 ~/.callfans/runtime/scripts/script（由安装/同步步骤放入 sma_autoui 仓库 master 的 script/） */
     private Path repoScriptRoot() {
         Path r = scriptHome != null ? scriptHome.resolve("script") : home.resolve("runtime/scripts/script");
         return Files.isDirectory(r) ? r : null;
@@ -273,7 +273,7 @@ public class LiteScriptRunner {
         } catch (Exception e) { return false; }
     }
 
-    /** 确保本机 Appium 在跑（没有就用 ~/CallFans/runtime/appium 里装好的启动）；返回 null=就绪，否则是可读的原因 */
+    /** 确保本机 Appium 在跑（没有就用 ~/.callfans/runtime/appium 里装好的启动）；返回 null=就绪，否则是可读的原因 */
     String ensureAppium() {
         if (appiumReady()) return null;
         synchronized (appiumLock) {

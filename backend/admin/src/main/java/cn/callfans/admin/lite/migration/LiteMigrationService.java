@@ -76,7 +76,7 @@ public class LiteMigrationService {
     public LiteMigrationService(Environment env, MaintenanceGate gate) {
         this.env = env;
         this.gate = gate;
-        this.home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"));
+        this.home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"));
         this.cfgService = new RuntimeConfigService(new RuntimeConfigStore(home));
     }
 
@@ -501,7 +501,7 @@ public class LiteMigrationService {
             Path fresh = home.resolve("db").resolve("app.sqlite.rollback-new");
             if (dbBack) {
                 if (st.backupFile == null || !Files.isRegularFile(Path.of(st.backupFile)))
-                    throw new StepFailed("找不到切换前的备份文件，无法回滚数据库（备份应在 ~/CallFans/backup/）");
+                    throw new StepFailed("找不到切换前的备份文件，无法回滚数据库（备份应在 ~/.callfans/backup/）");
                 step(j, "准备本机数据库文件", () -> {
                     Files.createDirectories(fresh.getParent());
                     Files.copy(Path.of(st.backupFile), fresh, StandardCopyOption.REPLACE_EXISTING);

@@ -25,7 +25,7 @@ callfans:
         issuer: https://sso.callfansai.com/realms/business
         client-id: callfans-lite-business
         api-base: https://console.callfansai.com/api/v1
-  home: ${CALLFANS_HOME:${user.home}/CallFans}
+  home: ${CALLFANS_HOME:${user.home}/.callfans}
   protocol:
     # standard 的「协议服务」（VMess 转 SOCKS5）：Lite 自带一个同形接口（LiteProtocolController + Xray 内核），ProtocolClient 指到本机
     host: 127.0.0.1
@@ -43,8 +43,8 @@ callfans:
     # local = 随应用启动内置 Redis 兼容进程；redis = 使用 spring.data.redis.* 指向的外部 Redis
     mode: local
     # local:
-    #   binary: ~/CallFans/runtime/redis/redis-server   # 安装包会放在这里
-    #   dir: ~/CallFans/cache                            # AOF 数据目录
+    #   binary: ~/.callfans/runtime/redis/redis-server   # 安装包会放在这里
+    #   dir: ~/.callfans/cache                            # AOF 数据目录
     #   persist: true
   cloud:
     # Lite 默认不连任何云机平台：关闭云机 ADB 隧道与保活任务（它们会请求第三方开放平台，并在 0.0.0.0 上开端口）。
@@ -73,7 +73,7 @@ callfans:
     # sqlite = 单个 SQLite 文件代替三个 MySQL 库；mysql = 沿用 spring.datasource.dynamic.*（高性能模式）
     mode: sqlite
     # sqlite:
-    #   path: ~/CallFans/db/app.sqlite
+    #   path: ~/.callfans/db/app.sqlite
     #   pool-size: 8
 
 spring:

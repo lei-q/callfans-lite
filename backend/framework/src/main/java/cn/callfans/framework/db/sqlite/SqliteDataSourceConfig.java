@@ -23,7 +23,7 @@ import java.nio.file.Paths;
  * 关闭 dynamic-datasource；此时 {@code @DS("…")} 注解不再起作用，全部语句走这一个库（三个库的表名本来就不冲突）。
  * <p>配置项：
  * <pre>
- * callfans.home                    默认 ~/CallFans
+ * callfans.home                    默认 ~/.callfans
  * callfans.db.sqlite.path          默认 ${callfans.home}/db/app.sqlite
  * callfans.db.sqlite.pool-size     默认 8（SQLite 同一时刻只有一个写者；WAL 下读可并发）
  * </pre>
@@ -36,7 +36,7 @@ public class SqliteDataSourceConfig {
     @Bean(destroyMethod = "close")
     @Primary
     public DataSource dataSource(Environment env, ResourcePatternResolver resolver) throws IOException {
-        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"));
+        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"));
         Path file = Paths.get(env.getProperty("callfans.db.sqlite.path", home.resolve("db/app.sqlite").toString()));
         if (file.getParent() != null) Files.createDirectories(file.getParent());
         int pool = env.getProperty("callfans.db.sqlite.pool-size", Integer.class, 8);

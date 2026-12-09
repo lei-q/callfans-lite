@@ -30,7 +30,7 @@ public class LiteSecretEnvironmentPostProcessor implements EnvironmentPostProces
     public void postProcessEnvironment(ConfigurableEnvironment env, SpringApplication app) {
         if (!"true".equalsIgnoreCase(env.getProperty("callfans.lite.generate-secrets", "false"))) return;
         if (System.getenv("TOKEN_SECRET") != null) return;
-        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"));
+        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"));
         Path file = home.resolve("config").resolve("token.secret");
         try {
             String secret;

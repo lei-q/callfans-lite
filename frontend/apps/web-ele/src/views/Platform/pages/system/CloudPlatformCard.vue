@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 /**
  * 云机平台设置：开放平台地址、AK/SK、ADB 通道开关。
- * 凭据只保存在本机 ~/CallFans/config/cloud.json（0600），SK 保存后不再回显；保存后需重启后端才生效。
+ * 凭据只保存在本机 ~/.callfans/config/cloud.json（0600），SK 保存后不再回显；保存后需重启后端才生效。
  */
 import type { CloudSettings, CloudTestResult } from '#/api/core/lite-switch';
 
@@ -129,7 +129,7 @@ onMounted(load);
       v-if="settings?.fileState === 'INSECURE'"
       :closable="false"
       show-icon
-      title="配置文件权限过宽，已拒绝使用：请执行 chmod 600 ~/CallFans/config/cloud.json，或在这里重新保存。"
+      title="配置文件权限过宽，已拒绝使用：请执行 chmod 600 ~/.callfans/config/cloud.json，或在这里重新保存。"
       type="error"
     />
     <el-alert

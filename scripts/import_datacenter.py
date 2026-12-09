@@ -2,7 +2,7 @@
 """数据中心 CSV 导入脚本（生产导出 -> 本机 SQLite）。
 
 用法（务必 -I 隔离运行；真实库请先停掉应用）:
-  python3 -I scripts/import_datacenter.py --db ~/CallFans/db/app.sqlite \
+  python3 -I scripts/import_datacenter.py --db ~/.callfans/db/app.sqlite \
       --user-info ~/Downloads/social_s_xhs_user_info_ocr_bak.csv \
       [--traffic ~/Downloads/social_s_xhs_data_overview_traffic_analysis.csv] \
       [--measure-point ~/Downloads/social_measure_point.csv] \

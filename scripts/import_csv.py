@@ -2,7 +2,7 @@
 """把现网导出的 CSV（DBeaver 等工具导出，文件名形如 <表名>_<时间戳>.csv）导入本机 Lite 的 SQLite 库。
 
 用法：
-  python3 -I scripts/import_csv.py --db ~/CallFans/db/app.sqlite --csv-dir ~/sql [--tables t1,t2] [--keep-credentials] [--replace]
+  python3 -I scripts/import_csv.py --db ~/.callfans/db/app.sqlite --csv-dir ~/sql [--tables t1,t2] [--keep-credentials] [--replace]
 
 要点：
 - 只导入你指定的表（默认是「设备与投屏」相关的 8 张）；列取 CSV 表头与本地表结构的交集，多余的列丢弃。

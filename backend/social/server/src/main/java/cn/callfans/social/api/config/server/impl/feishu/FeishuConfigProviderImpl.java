@@ -38,7 +38,7 @@ public class FeishuConfigProviderImpl implements FeishuConfigProvider {
     @Resource
     private MessageSource messageSource;
 
-    @Value("${callfans.home:${user.home}/CallFans}")
+    @Value("${callfans.home:${user.home}/.callfans}")
     private String home;
 
     @Value("${feishu.redirect-uri:}")

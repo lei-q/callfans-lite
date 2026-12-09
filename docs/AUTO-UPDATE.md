@@ -2,9 +2,9 @@
 
 ## 行为
 
-1. **每天自动检测一次**：应用启动 45 秒后检测一次，之后每小时看一眼，距上次检测满 24 小时才再检测（时间记在 `~/CallFans/config/update-state.json`）。也可在「高性能设置 → 应用更新」里手动检测。
+1. **每天自动检测一次**：应用启动 45 秒后检测一次，之后每小时看一眼，距上次检测满 24 小时才再检测（时间记在 `~/.callfans/config/update-state.json`）。也可在「高性能设置 → 应用更新」里手动检测。
 2. **有新版本就提示下载**：右上角弹通知（下载 / 忽略此版本），设置页里的卡片也会显示。忽略的版本不再自动提示，手动检测仍会提示。
-3. **下载后校验**：下载到 `~/CallFans/updates/`，用 Release 里的 `SHA256SUMS.txt` 校验；没有校验和文件或哈希不一致一律丢弃，不安装。
+3. **下载后校验**：下载到 `~/.callfans/updates/`，用 Release 里的 `SHA256SUMS.txt` 校验；没有校验和文件或哈希不一致一律丢弃，不安装。
 4. **空闲才安装**：下载完成后每分钟问一次本机后端（`GET /lite/update/idle`，数设备任务的排队+运行数），**连续两次空闲**才弹窗询问「现在安装并重启 / 稍后」；选稍后 1 小时后再问。在界面点「立即安装」也一样：有任务在执行就拒绝。查不到后端也当作不空闲。
 5. **安装**：
    - macOS：应用退出后由临时脚本挂载 dmg → 备份旧 app → `ditto` 新 app → `codesign --verify` → 失败则还原 → 重新打开。
@@ -13,7 +13,7 @@
 ## 更新源
 
 默认 `https://api.github.com/repos/lei-q/callfans-lite/releases/latest`（公开仓库，匿名即可；只看正式版，不含预发布和草稿）。
-可在 `~/CallFans/config/update.json` 写 `{"feedUrl": "https://..."}` 换成别的源（必须 https）。
+可在 `~/.callfans/config/update.json` 写 `{"feedUrl": "https://..."}` 换成别的源（必须 https）。
 **依赖 CI 的产物命名**：`CallFans-Lite-<版本>-<mac|win>-<x64|arm64>.<dmg|exe>` 和 `SHA256SUMS.txt`（见 `docs/CI-CD.md`），改命名要同步改 `desktop/updater-core.js` 的 `pickAssets`。
 
 ## 为什么不用 electron-updater

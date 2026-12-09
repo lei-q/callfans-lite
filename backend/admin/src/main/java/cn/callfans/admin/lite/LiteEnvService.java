@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * 运行环境检测与引导：安装包里不带 adb / Appium / Node / Python，装好后在这里检测，缺什么就引导用户下载。
- * adb 一键下载（国内镜像 + 官方源比对哈希）；Appium 在已有 Node 时一键安装到 ~/CallFans/runtime/appium；
+ * adb 一键下载（国内镜像 + 官方源比对哈希）；Appium 在已有 Node 时一键安装到 ~/.callfans/runtime/appium；
  * Node / Python 只给下载指引（体积大、各平台安装方式不同）。
  */
 @Service
@@ -43,7 +43,7 @@ public class LiteEnvService {
 
     @Autowired
     public LiteEnvService(ObjectProvider<LiteAdbDeviceService> adb, ObjectProvider<LiteScriptRunner> runner,
-                          @Value("${callfans.home:${user.home}/CallFans}") String home,
+                          @Value("${callfans.home:${user.home}/.callfans}") String home,
                           @Value("${callfans.lite.script.appium-url:http://127.0.0.1:4723/wd/hub}") String appiumUrl) {
         this.adb = adb; this.runner = runner; this.home = Path.of(home); this.appiumUrl = appiumUrl;
     }
@@ -78,7 +78,7 @@ public class LiteEnvService {
         LiteScriptRunner r = runner.getIfAvailable();
         String problem = r == null ? "脚本执行器未启用" : r.problem();
         out.add(new Item("python", "Python 脚本环境", true, problem.isEmpty(), "", problem.isEmpty() ? "已就绪" : problem, false,
-                "需要 Python 3.12 与 sma-autoui 依赖和脚本目录，放到 ~/CallFans/runtime/py 与 ~/CallFans/runtime/scripts（或联系管理员提供环境包）。",
+                "需要 Python 3.12 与 sma-autoui 依赖和脚本目录，放到 ~/.callfans/runtime/py 与 ~/.callfans/runtime/scripts（或联系管理员提供环境包）。",
                 "https://www.python.org/downloads/"));
         return out;
     }

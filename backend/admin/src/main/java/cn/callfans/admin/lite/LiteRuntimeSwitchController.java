@@ -34,7 +34,7 @@ public class LiteRuntimeSwitchController {
     @Autowired
     public LiteRuntimeSwitchController(Environment env, JdbcTemplate jdbc) {
         this(env, jdbc, new RuntimeConfigService(new RuntimeConfigStore(
-                Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans")))), new LiteConnectionTester());
+                Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans")))), new LiteConnectionTester());
     }
 
     LiteRuntimeSwitchController(Environment env, JdbcTemplate jdbc, RuntimeConfigService service, LiteConnectionTester tester) {

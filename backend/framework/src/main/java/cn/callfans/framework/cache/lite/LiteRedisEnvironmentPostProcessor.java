@@ -23,7 +23,7 @@ import java.util.Map;
  * 因为 backend 本来就通过 spring.data.redis.* 连接（RedisConfig、Redisson 都读它），所以<b>业务代码里约 530 处 redisTemplate 调用不需要改</b>，
  * 切换只是配置。此处在应用上下文创建之前执行，保证任何 Redis / Redisson Bean 创建时地址已就绪。
  * <p>
- * 可选配置：callfans.home（默认 ~/CallFans）、callfans.cache.local.binary、.dir、.port、.persist（默认 true）。
+ * 可选配置：callfans.home（默认 ~/.callfans）、callfans.cache.local.binary、.dir、.port、.persist（默认 true）。
  */
 public class LiteRedisEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
     static final String SOURCE_NAME = "callfansLiteRedis";
@@ -48,7 +48,7 @@ public class LiteRedisEnvironmentPostProcessor implements EnvironmentPostProcess
             }
             return;
         }
-        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"));
+        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"));
         boolean win = System.getProperty("os.name", "").toLowerCase().contains("win");
         Path binary = Paths.get(env.getProperty("callfans.cache.local.binary",
                 home.resolve("runtime/redis").resolve(win ? "redis-server.exe" : "redis-server").toString()));

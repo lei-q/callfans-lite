@@ -42,7 +42,7 @@ public class OssUtil {
     public OssUtil(String home) throws IOException { this(home, "local", null, null, null, null); }
 
     @org.springframework.beans.factory.annotation.Autowired
-    public OssUtil(@Value("${callfans.home:${user.home}/CallFans}") String home,
+    public OssUtil(@Value("${callfans.home:${user.home}/.callfans}") String home,
                    @Value("${callfans.storage.mode:local}") String mode,
                    @Value("${callfans.storage.endpoint:}") String endpoint,
                    @Value("${callfans.storage.access-key:}") String accessKey,

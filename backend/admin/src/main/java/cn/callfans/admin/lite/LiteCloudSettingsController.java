@@ -36,7 +36,7 @@ public class LiteCloudSettingsController {
 
     @Autowired
     public LiteCloudSettingsController(Environment env) {
-        this(env, new CloudConfigStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"))));
+        this(env, new CloudConfigStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))));
     }
 
     LiteCloudSettingsController(Environment env, CloudConfigStore store) { this.env = env; this.store = store; }

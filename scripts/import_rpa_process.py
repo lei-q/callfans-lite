@@ -3,7 +3,7 @@
 
 和 import_csv.py 的区别：RPA 服务那张表的列不同（id 即脚本 UUID、version=latest、时间是秒级时间戳），这里做列映射，并且是「替换」——先清空再导入。
 
-用法：python3 -I scripts/import_rpa_process.py --db ~/CallFans/db/app.sqlite --csv /path/to/rpa_process.csv [--dry-run]
+用法：python3 -I scripts/import_rpa_process.py --db ~/.callfans/db/app.sqlite --csv /path/to/rpa_process.csv [--dry-run]
 
 要点：整个替换在一个事务里（失败整体回滚）；导入前备份库文件；应用正在运行时拒绝执行；
 结束时报告「应用功能（social_app_form）引用的脚本 ID」有多少能在新表里找到。

@@ -5,7 +5,7 @@
 只读 SQLite，不改任何数据。
 
 用法：
-  python3 -I scripts/sqlite2mysql_ddl.py --db ~/CallFans/db/app.sqlite \
+  python3 -I scripts/sqlite2mysql_ddl.py --db ~/.callfans/db/app.sqlite \
       --mysql-columns /tmp/my_columns.tsv          # 目标库里「已存在」的表和列（表\\t列），这些表不重新生成，只做差异报告
       [--out backend/deploy/mysql/init/10_lite_schema.sql] [--only-missing | --all]
 

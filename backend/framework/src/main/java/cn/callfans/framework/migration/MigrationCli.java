@@ -17,7 +17,7 @@ import java.util.Map;
  * <pre>
  * java -Dloader.main=cn.callfans.framework.migration.MigrationCli -cp callfans-lite.jar \
  *      org.springframework.boot.loader.launch.PropertiesLauncher \
- *      precheck|migrate|verify  --source ~/CallFans/db/app.sqlite \
+ *      precheck|migrate|verify  --source ~/.callfans/db/app.sqlite \
  *      --mysql-host 127.0.0.1 --mysql-port 3306 --mysql-db callfans-standard --mysql-user root [--truncate] [--report out.json]
  * </pre>
  * 密码不走命令行参数（会进 shell 历史和进程列表）：从环境变量 {@code MIGRATION_MYSQL_PASSWORD} 读，没有就当空密码。

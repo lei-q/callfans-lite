@@ -76,7 +76,7 @@ public class LiteXrayManager {
     private volatile boolean installing;
     private volatile String installError = "";
 
-    public LiteXrayManager(@Value("${callfans.home:${user.home}/CallFans}") String home,
+    public LiteXrayManager(@Value("${callfans.home:${user.home}/.callfans}") String home,
                            @Value("${callfans.lite.protocol.bind:}") String bind,
                            @Value("${callfans.lite.protocol.allow-from:172.25.0.0/16,127.0.0.1/32}") String allowFrom) {
         this.home = Path.of(home);

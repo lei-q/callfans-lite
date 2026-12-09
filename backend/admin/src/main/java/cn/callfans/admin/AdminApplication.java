@@ -25,7 +25,7 @@ public class AdminApplication {
         if (System.getProperty("CALLFANS_LOG_DIR") == null && System.getenv("CALLFANS_LOG_DIR") == null
                 && String.valueOf(System.getProperty("spring.profiles.active", System.getenv("SPRING_PROFILES_ACTIVE"))).contains("lite")) {
             String home = System.getProperty("callfans.home", System.getenv("CALLFANS_HOME"));
-            if (home == null || home.isBlank()) home = System.getProperty("user.home") + java.io.File.separator + "CallFans";
+            if (home == null || home.isBlank()) home = cn.callfans.framework.runtime.LegacyHome.resolve(java.nio.file.Paths.get(System.getProperty("user.home"))).toString();
             System.setProperty("CALLFANS_LOG_DIR", home + java.io.File.separator + "logs");
         }
         try {
@@ -42,7 +42,7 @@ public class AdminApplication {
         try {
             Throwable r = t;
             while (r.getCause() != null && r.getCause() != r) r = r.getCause();
-            String logDir = System.getProperty("CALLFANS_LOG_DIR", "~/CallFans/logs");
+            String logDir = System.getProperty("CALLFANS_LOG_DIR", "~/.callfans/logs");
             String msg = "CallFans Lite 启动失败：" + String.valueOf(r.getMessage()).replace("\"", "'").replace("\\", "/")
                     + "\\n\\n详细日志：" + logDir;
             if (msg.length() > 400) msg = msg.substring(0, 400) + "…";

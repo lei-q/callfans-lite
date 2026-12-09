@@ -15,7 +15,7 @@
 
 ## 2. 事实（本机检查结果）
 
-数据库（`~/CallFans/db/app.sqlite`）：
+数据库（`~/.callfans/db/app.sqlite`）：
 - 文件 21 MB；**142 张业务表**（含 sys_* 和 Lite 新增表；早先写的 145 把系统内部表也算进去了，已更正）、162 个索引、63 个触发器。
 - 最大的表：任务日志 10,940 行、任务 8,341 行、账号同步 8,124 行、任务排期 5,778 行、计划关联 4,464 行。**没有超过 1.1 万行的表，全库估计几十万行以内**，一次导入以分钟计。
 - 表来源：135 张由现网三个 MySQL 库（`callfans-standard`、`gy_gateway`、`callfans_rx`）转换而来，合并进一个 SQLite；另有 Lite 新增的表：我从迁移脚本里找到 8 张（`lite_job`、`cloud_identity`、`notify_app_config`、`notify_channel`、`notify_channel_audit`、`notify_log`、`notify_rule`、`platform_top_device`）。145 减 135 是 10，**另外 2 张的来源我没有逐一核对**，实施 P0 时要补清。
@@ -23,7 +23,7 @@
 - 时间列：存的是 `yyyy-MM-dd HH:mm:ss` 文本，不是时间戳。
 - 触发器 63 个：全部是把 MySQL 的 `ON UPDATE CURRENT_TIMESTAMP` 翻译过来的。
 
-文件存储（`~/CallFans/storage`）：
+文件存储（`~/.callfans/storage`）：
 - 3 个桶目录：`social-media`（应用图标、素材）、`task-screenshot-bucket`、`task-documents-bucket`；共 38 个文件、约 1.4 MB。
 - 数据库里存的是相对路径（如 `social/oss/view/<文件名>`），由 `UploadFile` 按「业务桶 → 截图桶 → 文档桶」顺序查找。
 
@@ -268,7 +268,7 @@ P5 用真实数据全流程演练；见 §14「没验证」。
 | 桶命名 | 远端桶 = 前缀为空时同名，否则 `<前缀>-<本地桶名>` |
 | 报告 | 只含桶名、对象名、数量、字节数和**错误类别**（不含异常原文，避免带出地址、账号）；权限 0600；endpoint 是非回环的 `http://` 时输出明文传输提示 |
 
-### 演练结果（本机测试 MinIO，真实 `~/CallFans/storage`，只读本地）
+### 演练结果（本机测试 MinIO，真实 `~/.callfans/storage`，只读本地）
 | 场景 | 结果 |
 |---|---|
 | 预检 | 38 个对象、1,470,333 字节，0.13 s；三个远端桶不存在 → 提示「同步时创建」，**没有建桶** |
@@ -296,7 +296,7 @@ P5 用真实数据全流程演练；见 §14「没验证」。
 | 建表 | `MysqlSchemaInstaller`：脚本随 jar 带（构建时从 `deploy/mysql/init` 复制，不手工维护第二份），只对**没有任何表的库**执行；库名改写；最后统一排序规则。注意两处坑：脚本带 BOM；mysqldump 把 `FOREIGN_KEY_CHECKS=0` 等会话设置放在 `/*!40014 … */` 注释里，Spring 的脚本执行器会当注释丢掉，已显式设置 |
 | 反向导出 | `DbReverseExporter`：以切换前的备份副本为底，清空后从 MySQL 灌回，类型回转（时间→文本、bit→0/1、decimal→文本、MySQL float 按最短十进制表示），不碰 `flyway_schema_history`；导出后用同一个校验引擎比对 |
 | 停写 | `MaintenanceGate`：打开后除迁移/设置接口外所有写请求返回 503；15 分钟自动解除防呆 |
-| 向导后台 | `LiteMigrationService`（后台线程、同时只有一个任务）+ `/lite/migration/*`（仅本机回环 + 已登录；不接收任何凭据，连接信息取自已保存的设置）。步骤：预检、备份、试迁移、停写切换、回滚；每次任务写一份报告到 `~/CallFans/migration/`（0600，只含表名、数量、类别） |
+| 向导后台 | `LiteMigrationService`（后台线程、同时只有一个任务）+ `/lite/migration/*`（仅本机回环 + 已登录；不接收任何凭据，连接信息取自已保存的设置）。步骤：预检、备份、试迁移、停写切换、回滚；每次任务写一份报告到 `~/.callfans/migration/`（0600，只含表名、数量、类别） |
 | 界面 | 设置页新增「数据迁移向导」：四步列表（切换按钮要先完成一次试迁移才可点）、逐步进度与耗时、摘要、日志、报告文件名、成功后「重启后端使其生效」；高性能模式下只显示回滚。原来两张卡片上「待实施」标记和禁用的切换按钮已去掉；「测试连接」按三个映射后的桶检查 |
 
 ### 切换与回滚流程
@@ -324,7 +324,7 @@ P5 用真实数据全流程演练；见 §14「没验证」。
 
 ## 15. P5 演练报告：真实数据全流程
 
-演练对象：你本机 `~/CallFans` 的**真实数据快照**（`VACUUM INTO` 只读取出，142 张表、44,577 行、38 个文件），目的地是本机测试 MySQL 8.4 + 自编译 MinIO。真实数据目录没有被改动。测试：`LiteMigrationRehearsalIT`（默认跳过，设 `CALLFANS_IT_REAL_HOME` 等环境变量才跑）。
+演练对象：你本机 `~/.callfans` 的**真实数据快照**（`VACUUM INTO` 只读取出，142 张表、44,577 行、38 个文件），目的地是本机测试 MySQL 8.4 + 自编译 MinIO。真实数据目录没有被改动。测试：`LiteMigrationRehearsalIT`（默认跳过，设 `CALLFANS_IT_REAL_HOME` 等环境变量才跑）。
 
 ### 结果
 | 场景 | 结果 |

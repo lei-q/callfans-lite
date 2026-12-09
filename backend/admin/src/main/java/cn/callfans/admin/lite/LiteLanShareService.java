@@ -60,7 +60,7 @@ public class LiteLanShareService {
 
     public LiteLanShareService(ServletWebServerApplicationContext ctx, LiteDeviceScreenService screen, LiteBgsRelay bgs,
                                @Value("${callfans.lite.lan.port:13201}") int port,
-                               @Value("${callfans.home:${user.home}/CallFans}") String home,
+                               @Value("${callfans.home:${user.home}/.callfans}") String home,
                                @Value("${callfans.lite.lan.https:true}") boolean httpsWanted) {
         this.ctx = ctx;
         this.screen = screen;

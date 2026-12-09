@@ -13,10 +13,10 @@ CI 里新增了守卫（`.github/workflows/build.yml` 检查 jar 步骤）：jar
 
 | 项 | 必需 | 缺失时 |
 |---|---|---|
-| adb | 是 | **一键下载**（`POST /lite/env/install/adb`：国内镜像 + 官方源各下一次，哈希一致才安装，到 `~/CallFans/runtime/adb`） |
-| Appium | 是 | 有 Node.js 时**一键安装**（`npm install appium@2` 到 `~/CallFans/runtime/appium`，先国内 npm 镜像再官方源；再装 UiAutomator2 驱动）；没有 Node 先引导装 Node |
+| adb | 是 | **一键下载**（`POST /lite/env/install/adb`：国内镜像 + 官方源各下一次，哈希一致才安装，到 `~/.callfans/runtime/adb`） |
+| Appium | 是 | 有 Node.js 时**一键安装**（`npm install appium@2` 到 `~/.callfans/runtime/appium`，先国内 npm 镜像再官方源；再装 UiAutomator2 驱动）；没有 Node 先引导装 Node |
 | Node.js | 否（装 Appium 需要） | 只给指引与官网链接（体积大、各平台装法不同） |
-| Python 脚本环境 | 是 | 只给指引（需要 Python 3.12 + sma-autoui 依赖 + 脚本目录，放到 `~/CallFans/runtime/py` 与 `runtime/scripts`） |
+| Python 脚本环境 | 是 | 只给指引（需要 Python 3.12 + sma-autoui 依赖 + 脚本目录，放到 `~/.callfans/runtime/py` 与 `runtime/scripts`） |
 
 ## 行为变化
 
@@ -26,4 +26,4 @@ CI 里新增了守卫（`.github/workflows/build.yml` 检查 jar 步骤）：jar
 
 - 后端 `LiteEnvServiceTest`（缺失/已装的判断、版本读取、只能一键装 adb 与 Appium、非回环 403、非法 key 400）；前端 `EnvCheck.test.ts`（指引与按钮、安装后轮询并重新检测）。
 - **未验证**：真实的 adb 下载与 Appium 的 npm 安装（没有实际联网跑过）；Windows 下的 Node/Appium 查找与安装（`.cmd` 路径处理没测）；Python 环境只做检测与指引，没有一键安装。
-- 本机开发机 `~/CallFans/runtime` 下已经有 appium、py 等，所以在这台机器上看不到「缺失」的界面，需要在干净环境（或临时改 `CALLFANS_HOME`）才能看到完整引导流程。
+- 本机开发机 `~/.callfans/runtime` 下已经有 appium、py 等，所以在这台机器上看不到「缺失」的界面，需要在干净环境（或临时改 `CALLFANS_HOME`）才能看到完整引导流程。

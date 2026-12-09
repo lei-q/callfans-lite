@@ -32,7 +32,7 @@ public class LiteAiSettingsController {
 
     @Autowired
     public LiteAiSettingsController(Environment env, LlmClient llm) {
-        this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"))), llm);
+        this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))), llm);
     }
 
     LiteAiSettingsController(AiModelStore store, LlmClient llm) { this.store = store; this.llm = llm; }

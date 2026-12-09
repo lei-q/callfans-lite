@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * P5 演练：用本机真实数据的快照，对测试 MySQL / MinIO 做故障注入、并发写入、多轮切换回滚。默认跳过。
- * 环境变量：CALLFANS_IT_REAL_HOME（真实 ~/CallFans，只读）、CALLFANS_IT_MYSQL_PORT、CALLFANS_IT_MINIO、CALLFANS_IT_MINIO_AK/SK。
+ * 环境变量：CALLFANS_IT_REAL_HOME（真实 ~/.callfans，只读）、CALLFANS_IT_MYSQL_PORT、CALLFANS_IT_MINIO、CALLFANS_IT_MINIO_AK/SK。
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class LiteMigrationRehearsalIT {

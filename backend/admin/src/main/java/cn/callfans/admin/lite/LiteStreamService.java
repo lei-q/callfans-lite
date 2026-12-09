@@ -49,7 +49,7 @@ public class LiteStreamService {
     private final Map<String, Ticket> tickets = new ConcurrentHashMap<>();
 
     public LiteStreamService(LiteDeviceScreenService screen, LiteAdbDeviceService adbService,
-                             @Value("${callfans.home:${user.home}/CallFans}") String home,
+                             @Value("${callfans.home:${user.home}/.callfans}") String home,
                              @Value("${callfans.lite.stream.max:8}") int maxStreams) {
         this.screen = screen;
         this.adbService = adbService;

@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 高性能模式运行时配置（{@code ~/CallFans/config/runtime.json}，schemaVersion=1）。
+ * 高性能模式运行时配置（{@code ~/.callfans/config/runtime.json}，schemaVersion=1）。
  * 只是数据结构，不含任何逻辑；凭据字段（password / secretKey / adminPassword / accessToken）只存在于该 0600 文件里。
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

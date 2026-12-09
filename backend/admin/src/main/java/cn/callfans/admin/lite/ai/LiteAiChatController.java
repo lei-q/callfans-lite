@@ -22,7 +22,7 @@ public class LiteAiChatController {
 
     @Autowired
     public LiteAiChatController(AiAgentService agent, org.springframework.core.env.Environment env) {
-        this(agent, new AiModelStore(java.nio.file.Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"))));
+        this(agent, new AiModelStore(java.nio.file.Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))));
     }
 
     LiteAiChatController(AiAgentService agent, AiModelStore store) { this.agent = agent; this.store = store; }

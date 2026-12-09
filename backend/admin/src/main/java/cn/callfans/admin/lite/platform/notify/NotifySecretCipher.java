@@ -31,7 +31,7 @@ public class NotifySecretCipher {
     private final Path keyFile;
     private volatile SecretKey key;
 
-    public NotifySecretCipher(@Value("${callfans.home:${user.home}/CallFans}") String home) {
+    public NotifySecretCipher(@Value("${callfans.home:${user.home}/.callfans}") String home) {
         this.keyFile = Path.of(home, "config", "notify.key");
     }
 

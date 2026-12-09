@@ -14,7 +14,7 @@ LiteAiChatController → AiAgentService（对话 + 工具调用循环）
       ├─ AiTools                          工具注册、参数校验、确认卡片内容、执行
       │     └─ PlatformApi / LoopbackPlatformApi  回环 HTTP 调平台已有接口，带「当前用户的 Authorization」
       └─ DocSearch                        平台答疑：检索 docs/ 与 frontend/user-manual（关键词检索）
-AiModelStore  ~/CallFans/config/ai-models.json（0600，原子写；INSECURE/CORRUPT 状态同 cloud.json）
+AiModelStore  ~/.callfans/config/ai-models.json（0600，原子写；INSECURE/CORRUPT 状态同 cloud.json）
 ```
 
 代码：`backend/admin/src/main/java/cn/callfans/admin/lite/ai/`；前端：`frontend/apps/web-ele/src/components/AiBot/`、

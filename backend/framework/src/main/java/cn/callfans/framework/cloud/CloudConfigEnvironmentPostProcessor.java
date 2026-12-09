@@ -34,7 +34,7 @@ public class CloudConfigEnvironmentPostProcessor implements EnvironmentPostProce
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment env, SpringApplication application) {
         if (!env.acceptsProfiles(Profiles.of("lite"))) return;
-        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"));
+        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"));
         CloudConfigStore store = new CloudConfigStore(home);
         CloudConfigStore.Loaded loaded = store.load();
         switch (loaded.state()) {

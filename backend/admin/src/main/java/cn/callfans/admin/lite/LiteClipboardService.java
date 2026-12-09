@@ -30,7 +30,7 @@ public class LiteClipboardService {
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
     public LiteClipboardService(LiteDeviceScreenService screen, LiteAdbDeviceService adbService,
-                                @Value("${callfans.home:${user.home}/CallFans}") String home) {
+                                @Value("${callfans.home:${user.home}/.callfans}") String home) {
         this.screen = screen;
         this.adbService = adbService;
         this.home = home;

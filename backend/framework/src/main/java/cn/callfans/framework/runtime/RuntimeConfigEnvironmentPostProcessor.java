@@ -40,7 +40,7 @@ public class RuntimeConfigEnvironmentPostProcessor implements EnvironmentPostPro
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment env, SpringApplication application) {
-        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/CallFans"));
+        Path home = Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"));
         boolean enabled = env.containsProperty("callfans.runtime.config.enabled")
                 ? Boolean.parseBoolean(env.getProperty("callfans.runtime.config.enabled"))
                 : env.acceptsProfiles(Profiles.of("lite"));

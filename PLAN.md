@@ -108,7 +108,7 @@ callfans-lite/
 └─ docs/           本文档以外的专题文档
 ```
 
-运行时：Electron 主进程拉起 **Java（内置 JRE17，`127.0.0.1`）**；任务调度、adb/Appium 管理都在 Java 内；脚本由 Java 以子进程方式调用内置 Python 3.12；另有**内置 Redis 兼容进程**（脚本与 Java 共享 key，§4.2.10）；数据目录 `~/CallFans/{db/app.sqlite, files/, logs/tasks/, rpa/scripts/, config.json}`。
+运行时：Electron 主进程拉起 **Java（内置 JRE17，`127.0.0.1`）**；任务调度、adb/Appium 管理都在 Java 内；脚本由 Java 以子进程方式调用内置 Python 3.12；另有**内置 Redis 兼容进程**（脚本与 Java 共享 key，§4.2.10）；数据目录 `~/.callfans/{db/app.sqlite, files/, logs/tasks/, rpa/scripts/, config.json}`。
 
 **切换原则**：每个中间件 = 一个接口 + 两个实现；`callfans.{cache,db,storage,job} = local | redis | mysql | minio | xxl`，**默认 local**；设置页写入 `config.json`，重启后端生效；切换前先「测试连接」。
 
@@ -361,7 +361,7 @@ SQLite 单写者与方言 · 300 台同时触发的写入峰值 · 云机 adb �
 |---|---|---|
 | 1 | **方案 B：只带设备使用面** | 带 CLOUD_PHONE（隧道、代理、安装、截屏、shell…）、AIBOX_L02（槽位、开机、新机）、局域网真机；**不带** ARM 服务器/节点/容器/镜像/磁盘/BMC/Harbor/DHCP 基础设施管理（留给高性能模式）。`ArmServer` 仅保留注册信息供槽位准入与芯片类型使用，提供**导入/只读**入口。DESIGN.md 「管理」菜单里的「ARM 服务器与节点、镜像管理、磁盘挂载」首版**不进 Lite**，原型与页面清单（§7）需同步删减 |
 | 2 | **首版做 USB 真机接入** | 新增设备发现与注册：`adb devices` 轮询或监听、按 adb 序列号注册、热插拔、与「隐式本机板卡」及并发门的关系；任务 3.19。设备名（`-d`）用 adb 序列号 |
-| 3 | **凭据只放配置文件，不做向导** | `~/CallFans/config.json`。**代价**：无连通性校验、无输入引导、配置错误只能从日志发现；**明文存凭据**。**最低限度防护（我建议，需你认可）**：文件权限仅当前用户可读（POSIX `0600`；Windows 设 ACL）、日志与设置页回显一律脱敏、安装包与默认配置**不含任何凭据**、`config.json` 不进备份/导出。环境检测页仍提供只读的「可达性检查」，不改配置 |
+| 3 | **凭据只放配置文件，不做向导** | `~/.callfans/config.json`。**代价**：无连通性校验、无输入引导、配置错误只能从日志发现；**明文存凭据**。**最低限度防护（我建议，需你认可）**：文件权限仅当前用户可读（POSIX `0600`；Windows 设 ACL）、日志与设置页回显一律脱敏、安装包与默认配置**不含任何凭据**、`config.json` 不进备份/导出。环境检测页仍提供只读的「可达性检查」，不改配置 |
 
 **由此修订**：① 4.2.14 决定表中「设备范围」改为 B；② 阶段 3：**3.18** mobile 按 B 裁剪（按芯片类型切分 `MobileDeviceServiceImpl` / `ArmNodesServiceImpl`，删除基础设施管理分支与对应 `mobile.bmc / harbor / docker / lease / registry` 配置与客户端）、**3.19** USB 真机接入、**3.20** 配置文件外置（`mobile.aibox.*`、云机平台、`mobile.data.encryptKey` 等键清单与示例，**无默认凭据**）；③ 包体：不带 BMC/Harbor/Docker 客户端后，后端 jar 的估算可略降，**未量化**；④ 4.2.17 风险新增：「`MobileDeviceServiceImpl` 按芯片类型切分的回归面」。
 
@@ -615,14 +615,14 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 仍有的坑：同时打开两个实例会因端口冲突失败（现在会弹窗说明，但没有「已在运行则只打开浏览器」的单实例逻辑）；Finder 双击这一路我只用 `open -n` 和等价的 cwd=/ 方式验证。
 
 ### 桌面外壳改为 Electron（2026-11-27）
-- 起因：jpackage 版只是「后台进程 + 系统浏览器」，不像软件。现在 `desktop/` 是 Electron 外壳：自己的窗口（加载内置后端的页面）、菜单、托盘；单实例（再次打开只激活窗口）；后端用内置 JRE 以子进程启动，工作目录=数据目录（`~/CallFans`），日志在 `~/CallFans/logs`；启动失败弹窗并带日志尾部；后端意外退出时提示重启；关闭窗口只隐藏（后台定时任务继续），Cmd+Q/菜单/托盘退出时先让后端优雅停止（实测 9 秒内全部退出，含 Redis）。端口优先 13200，被占则自动换。
+- 起因：jpackage 版只是「后台进程 + 系统浏览器」，不像软件。现在 `desktop/` 是 Electron 外壳：自己的窗口（加载内置后端的页面）、菜单、托盘；单实例（再次打开只激活窗口）；后端用内置 JRE 以子进程启动，工作目录=数据目录（`~/.callfans`），日志在 `~/.callfans/logs`；启动失败弹窗并带日志尾部；后端意外退出时提示重启；关闭窗口只隐藏（后台定时任务继续），Cmd+Q/菜单/托盘退出时先让后端优雅停止（实测 9 秒内全部退出，含 Redis）。端口优先 13200，被占则自动换。
 - 构建：`scripts/package-desktop-mac.sh /path/to/redis-server`（Electron 33 从 npmmirror 下载；jlink 出 JRE；ad-hoc 签名；产出 `dist/CallFans Lite-<版本>-arm64.dmg`，约 354MB）。旧的 `package-mac.sh`（jpackage）保留但不再使用。
 - 已验证：从 .app 启动 → 窗口 → 创建管理员 → 社媒登录 → 页面渲染（用远程调试口驱动真实窗口）；单实例；优雅退出。
 - 未验证/已知：没有 Windows 版（Electron 可出 nsis exe，但要在 Windows 上构建，脚本未写）；只有 arm64；未公证（首次打开需在系统设置里允许）；托盘图标我没有肉眼看过；投屏矩阵页的工具栏文字竖排、若干图标破图——可能是前端本身的布局/素材问题，没有查。
 
 ### USB/局域网真机接入 + 凭据清理（2026-11-27）
 - **设备接入**：`LiteAdbDeviceService` 每 3 秒执行 `adb devices -l`，把 device 状态的设备写入 `mobile_device`（设备页读这张表），拔出置 OFFLINE，重新插入恢复；设备挂在固定的「本机」伪服务器（`mobile_arm_server`，分页查询要求每台设备有所属服务器）下；unauthorized 的设备只记一次日志提示去手机上点允许。序列号先按白名单校验，外部命令不经 shell。已用假 adb 脚本端到端验证：新增→设备页出现（型号/品牌/安卓版本/本机）→拔出变离线→重新插入变在线；解析与白名单有 6 个单测。**没有用真实手机测过。**
-- **adb 运行时**：找不到 adb 时后台下载 platform-tools（腾讯云镜像 + 官方源，两个来源 sha256 必须一致才安装，只解出 adb；zip-slip 防护，4 个单测），安装到 `~/CallFans/runtime/adb/`；实测下载并能运行。查找顺序：配置 → 自己下载的 → 系统常见位置/PATH（`callfans.adb.search-system=false` 可关闭系统查找，避免和系统 adb 版本互相踢掉 server）。
+- **adb 运行时**：找不到 adb 时后台下载 platform-tools（腾讯云镜像 + 官方源，两个来源 sha256 必须一致才安装，只解出 adb；zip-slip 防护，4 个单测），安装到 `~/.callfans/runtime/adb/`；实测下载并能运行。查找顺序：配置 → 自己下载的 → 系统常见位置/PATH（`callfans.adb.search-system=false` 可关闭系统查找，避免和系统 adb 版本互相踢掉 server）。
 - **安全问题（我之前打包时没发现，今天通过日志才发现）**：Lite 副本继承了原配置里的默认凭据——云机平台（vmaos）的 AK/SK、MySQL/TDengine 默认密码、XXL cookie、BMC cookie 和密码、一个手机号和默认密码、固定的令牌密钥和数据加密密钥。后果：之前所有 dmg（包括你机器上装的那份）启动后会**真的用内置 AK/SK 请求第三方开放平台**、发现真实云机并建隧道，且隧道端口监听在 0.0.0.0。已处理：这些默认值全部清空；lite 下默认关闭云机 ADB 隧道与保活任务；令牌密钥和数据加密密钥改为每台机器随机生成；`tools-oss` 库（字节码里带 MinIO 凭据、含 credentials.json）和 `application-local.yaml`（含测试环境地址与数据库默认密码）不再进 jar。已验证：重新打包的 jar 里搜不到这些值；运行 60 秒无外发请求、无非回环监听。
 - **需要你做的**：原工程里这些凭据都在代码仓库和旧 dmg 里，建议轮换（尤其 vmaos 的 AK/SK）；旧的 dmg 不要再分发。
 - **仍未做**：设备投屏/控制（投屏矩阵页还不会显示真机画面，PLAN 里是 adb 截图轮询）、账号绑定设备、示例脚本执行与取消、云账号登录。
@@ -635,7 +635,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 限制：不是视频流（正式版计划换 scrcpy）；没有音频；不支持中文输入；不支持多点触控；群控/批量操作按钮对本机设备未接入；矩阵页工具栏文字竖排与破图问题仍在（前端原有，未查）。
 
 ### 现网设备数据导入（2026-11-27）
-- `scripts/import_csv.py`：把现网导出的 CSV 导入本机 SQLite（只导入你指定的表；列取交集；空值按列的可空/默认值处理；整个导入在一个事务里；导入前自动备份库文件；应用运行中拒绝执行；默认清空 ARM 服务器表里的 `node_user`/`node_passwd`/`config_info`，投屏不需要；先删掉 Lite 自建的「本机」伪数据，应用重启后自动重建）。**数据只导入到使用者本机的 `~/CallFans/db`，不进仓库、不进安装包。**
+- `scripts/import_csv.py`：把现网导出的 CSV 导入本机 SQLite（只导入你指定的表；列取交集；空值按列的可空/默认值处理；整个导入在一个事务里；导入前自动备份库文件；应用运行中拒绝执行；默认清空 ARM 服务器表里的 `node_user`/`node_passwd`/`config_info`，投屏不需要；先删掉 Lite 自建的「本机」伪数据，应用重启后自动重建）。**数据只导入到使用者本机的 `~/.callfans/db`，不进仓库、不进安装包。**
 - 已导入（/Users/leo/sql，1910 行）：`mobile_arm_server` 304、`mobile_arm_node` 89、`mobile_device` 749、`mobile_device_org` 403、`social_mobile_suite` 195、`social_mobile_suite_org` 165、`mobile_cloud_phone` 3、`mobile_images` 2。
 - 验证（在临时库上用同样的 CSV）：设备页 736 台（未删除），投屏矩阵页 89 个芯片/节点、列出 aibox-58/59/67、RK3588-100 等，选中设备后出现原有的播放器小窗。
 - **实时画面没有验证到**：现有设备的投屏要连设备所在服务器上的 adb-tcp-video 服务（例如 172.25.0.58:9914），这台电脑当前连不上公司内网（172.25.0.58 和 Nexus 172.25.1.220 都不通），所以小窗显示「设备异常，请强制刷新」。需要在能访问内网（VPN）时才能看到画面；云机（CLOUD_PHONE）还需要云机平台的凭据，Lite 默认不带。
@@ -649,7 +649,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 验证（临时库，同样的 CSV）：账号列表 251 条（未删除）、任务页 8204 条、计划 149 条、账号标签 7 个；无头 Chrome 打开账号页/任务页/计划页/设备页，接口无错误码，页面显示真实数据。
 - 未导入：素材、文案、模板、调度中心、数据中心、脚本流程等其余表；字典与菜单表不在这批文件里。「应用」页的应用列表仍为空（缺 `social_application_program_org` 等授权表）。
 
-- （2026-11-27 追加）按你的决定，已用 `--keep-credentials` 重新导入 `social_account`：552 个账号带密码、546 个带邮箱密码，**明文存放在 `~/CallFans/db/app.sqlite`**。已把 `~/CallFans` 与 `db/` 目录权限设为 700、库文件及三份导入前备份设为 600（只有当前用户可读）。这些文件不要放进云盘同步、不要拷给别人；Lite 以后若要长期保存第三方账号凭据，应改为加密存储（尚未做）。
+- （2026-11-27 追加）按你的决定，已用 `--keep-credentials` 重新导入 `social_account`：552 个账号带密码、546 个带邮箱密码，**明文存放在 `~/.callfans/db/app.sqlite`**。已把 `~/.callfans` 与 `db/` 目录权限设为 700、库文件及三份导入前备份设为 600（只有当前用户可读）。这些文件不要放进云盘同步、不要拷给别人；Lite 以后若要长期保存第三方账号凭据，应改为加密存储（尚未做）。
 
 ### 设备投屏：云机 WebRTC，其余设备走 adb（2026-11-27）
 - 前端：投屏矩阵里除云机（`chipCode=CLOUD_PHONE`，仍用原来的 Vmaos WebRTC 播放器）以外的设备，全部改用 adb 投屏小窗（`LiteScreen`），不再走原来依赖服务器端视频服务（如 172.25.0.58:9914）的 WebAdb 播放器。
@@ -674,7 +674,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 
 ### 设备剪贴板：复制出来 / 粘贴进去（2026-11-27）
 - **之前不存在**。现在：后端 `LiteClipboardService` + `ScrcpyControlSession`（`GET/POST /social/lite/device/{id}/clipboard`），前端小窗放大后有「复制手机内容」「粘贴到手机」，Cmd/Ctrl+C / V 快捷键（点选小窗后生效），文字输入框改走「写剪贴板 + 粘贴」，所以**支持中文、空格和任意字符**（上一轮发现的拼音输入法问题就此绕开；手机端剪贴板服务不可用时，纯英文数字再退回 adb input）。
-- 原理：Android 10+ 不允许 adb shell 直接读写剪贴板，所以借用 scrcpy 3.1 的设备端服务（Apache-2.0），只开控制通道（`video=false audio=false control=true`），经 `adb forward` 连接；会话复用，空闲 90 秒自动关闭。服务端 jar 首次使用时下载到 `~/CallFans/runtime/scrcpy/`，**sha256 固定为 `958f0944…b86c0`**（与官方仓库 install_release.sh、doc/build.md 公布的值一致，不符拒绝使用）；消息格式对照 v3.1 源码（ControlMessageReader / DeviceMessageWriter）核对；推送到设备的 `/data/local/tmp/scrcpy-server-v3.1.jar`（约 90KB）在服务端退出时被它自己删除。
+- 原理：Android 10+ 不允许 adb shell 直接读写剪贴板，所以借用 scrcpy 3.1 的设备端服务（Apache-2.0），只开控制通道（`video=false audio=false control=true`），经 `adb forward` 连接；会话复用，空闲 90 秒自动关闭。服务端 jar 首次使用时下载到 `~/.callfans/runtime/scrcpy/`，**sha256 固定为 `958f0944…b86c0`**（与官方仓库 install_release.sh、doc/build.md 公布的值一致，不符拒绝使用）；消息格式对照 v3.1 源码（ControlMessageReader / DeviceMessageWriter）核对；推送到设备的 `/data/local/tmp/scrcpy-server-v3.1.jar`（约 90KB）在服务端退出时被它自己删除。
 - **真机验证（172.25.58.3，经你同意）**：① 粘贴「你好 hello 世界 123」到桌面搜索框，中英文和空格全对；② 设备剪贴板设为 `OLD-CONTENT 旧内容` 后读回一致（31ms，会话复用）；③ 设备剪贴板设为 `SOMETHING-ELSE`，在手机上全选+复制后，应用读回的是输入框里的「你好 hello 世界 123」。测完已清空输入框和剪贴板、回到桌面，设备上无残留进程和文件，没有改动输入法或任何设置。
 - **踩到的坑**：这台设备的 adbd 是 root（uid 0）运行的，scrcpy 服务端以 root 读不了剪贴板（写可以），读取一直超时。修复：adb 是 root 时优先用 `su -c '…' 2000` 以 shell 用户启动服务端，不行再退回直接启动。
 - 单测 5 个（消息编码对照 scrcpy 3.1、用本机 ServerSocket 扮演设备的完整往返、超时、哈希校验）；e2e 全过。
@@ -732,7 +732,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - **没验证到**：真实手机上的清晰度观感、帧率和跟手程度；没有看到用户的录屏。若仍卡，最彻底的办法是启用 HTTPS 以获得硬件解码（WebCodecs，要求安全上下文，需要自签证书并在手机上点信任，iOS/Android 对自签证书下是否算安全上下文各不相同，需要实测），或改用 MSE 方案（iOS 17.1 之前的 iPhone 不支持）。这两项都还没做。
 
 ### 手机扫码页改 HTTPS + 硬件解码（2026-11-27）
-- 局域网端口（13201，默认关闭，点「手机扫码观看」才开）现在是 **HTTPS（自签证书）**。证书用 JRE 自带 `keytool` 生成：RSA 2048、SHA256withRSA、有效 825 天，SAN = `localhost` + 本机当前局域网 IP；存 `~/CallFans/config/lan-tls.p12`（口令随机，存同目录 `lan-tls.pass`，均 0600）；本机 IP 变了（换 Wi-Fi）会重新生成。生成失败自动退回 HTTP（手机走软解）。`callfans.lite.lan.https=false` 可关闭。TLS 端口上同样只放行 `/lan/**`、`/lan-ws/**`（其余 404），HTTP 请求打到 TLS 端口返回 400。
+- 局域网端口（13201，默认关闭，点「手机扫码观看」才开）现在是 **HTTPS（自签证书）**。证书用 JRE 自带 `keytool` 生成：RSA 2048、SHA256withRSA、有效 825 天，SAN = `localhost` + 本机当前局域网 IP；存 `~/.callfans/config/lan-tls.p12`（口令随机，存同目录 `lan-tls.pass`，均 0600）；本机 IP 变了（换 Wi-Fi）会重新生成。生成失败自动退回 HTTP（手机走软解）。`callfans.lite.lan.https=false` 可关闭。TLS 端口上同样只放行 `/lan/**`、`/lan-ws/**`（其余 404），HTTP 请求打到 TLS 端口返回 400。
 - 页面是安全上下文后 WebCodecs 可用 → **硬件解码**：不再限 baseline，可以用 high 档；新增「超清」档（设备端输出 **1080×1920**，码率 9M），硬解默认进「超清」，按钮在 超清↔高清(720×1280) 之间切；不支持 WebCodecs 时仍是 软解流畅/高清（WASM，baseline）→ 截图 的原有降级链。服务端按 `hw=1` 参数决定是否 baseline 和是否允许 1920。
 - 验证（Chrome，手机尺寸，`--ignore-certificate-errors` 模拟「点了继续访问」）：`isSecureContext=true`、WebCodecs 可用、实时（硬解）、设备端输出 1080×1920，文字边缘明显比 408×720 清晰；触摸 (540,960) 恰为 1080×1920 中心，导航键 4/3/187 正确；删掉 WebCodecs 后自动退回「实时（软解）」；只读令牌不显示操作条；TLS 证书内容（CN、SAN、有效期）核对过。同时修了状态栏里「仅观看」文案在可操作令牌下仍显示的错误。
 - **最大的未验证点：真实手机的行为**。点击通过「证书不受信任」警告后，**iOS Safari / Android Chrome 是否仍把页面当作安全上下文（WebCodecs 是否出现）我没有在真机上确认**——桌面 Chrome 的 `--ignore-certificate-errors` 与手机上手动点继续访问不是同一回事。如果手机上没出现硬解（状态栏显示「实时（软解）」而不是「实时（硬解）」），说明这台手机在自签证书下不开放 WebCodecs，那就只能靠软解 720/1280，或者给手机安装并信任我们的证书（需要导出 CA 并在 iOS 的「证书信任设置」里手动启用，我还没做）。
@@ -766,7 +766,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 ## 本地脚本执行器 · 第一刀（2026-11-27）
 - **做法（比 §4.2.12「剔除 RpaClient」小得多）**：不改 Java 里 51 处 `RpaClient` 调用，而是在 Lite 里实现一组**与旧 RPA 同形的本机接口** `/rpa-local/**`（`LiteScriptController`），`callfans.rpa.baseUrl` 指向它；排队/准入/超时/终态联动原样复用，执行换成 `LiteScriptRunner`（起 Python 子进程）。已确认运行时 `baseUrl` 生效为 `http://127.0.0.1:<port>/rpa-local`。
 - 接口：`POST /jobs/run`、`POST /jobs/stop`、`GET /jobs/tasks/?job=`、`GET /jobs/?name=`、`POST /socials/execute/state`、`GET /socials/publish/link/?job_id=`（读日志 `TEXT_LINK>…<TEXT_LINK`）、`GET /processes/`。**只接受回环地址且无 Origin 头**；`/rpa-local/**` 在 Security 里 permitAll（控制器自己校验）。
-- 执行器：`process_id`（UUID）→ `social_rpa_process.rpa_id → name` → 在 `callfans.lite.script.home`（环境变量 `CALLFANS_SCRIPT_HOME`，指向 sma_autoui 检出目录）的 `script/**/<name>.py`；命令 `python -u <脚本> -j <job> -d <设备> -p Android -u <appium> -a 5037 -<变量> <值>…`；同设备互斥、全局并发 8、24 小时硬超时、取消杀整棵进程树（5 秒后强杀）；日志 `~/CallFans/task-logs/<job>-<n>.log`；变量名含 password/token/secret/key 等的值在**启动命令行日志**里写 `***`。
+- 执行器：`process_id`（UUID）→ `social_rpa_process.rpa_id → name` → 在 `callfans.lite.script.home`（环境变量 `CALLFANS_SCRIPT_HOME`，指向 sma_autoui 检出目录）的 `script/**/<name>.py`；命令 `python -u <脚本> -j <job> -d <设备> -p Android -u <appium> -a 5037 -<变量> <值>…`；同设备互斥、全局并发 8、24 小时硬超时、取消杀整棵进程树（5 秒后强杀）；日志 `~/.callfans/task-logs/<job>-<n>.log`；变量名含 password/token/secret/key 等的值在**启动命令行日志**里写 `***`。
 - 验证（临时实例 + 假脚本，**没碰任何设备**）：成功/失败(退出码3)/取消/同设备占用/未知脚本/Origin 被拒/链接提取/状态聚合 全部符合预期；取消后无残留 python 进程。
 - **还没做（因此「立即执行」在真机上仍跑不通）**：① `social_rpa_process` 是空的——需要你导出现网 `rpa_process`（`id`=UUID 与 `name`）才能把任务里的 scriptId 映射到脚本；② Python 3.12 + `sma-autoui` 依赖（本机只有 3.9）、Appium 3.8 + uiautomator2 的安装与启动（实例池、就绪探测、会话清理）；③ 脚本直连 MySQL/Redis/Java HTTP 的库改造（§4.2.10）；④ 脚本**自己输出**的日志不脱敏（密钥可能被脚本打印）、命令行里变量值对同机进程可见；⑤ 重启恢复、日志 SSE、过程时间线；⑥ 云机隧道 adb 连接。
 
@@ -784,7 +784,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 电脑大窗投屏走另一条（`/lite-ws/device/{id}`，ticket 鉴权，scrcpy 3.1 H.264），不受此节影响。
 
 ### 2. 分享与访问控制（LiteLanShareService / LiteLanController）
-- 点「手机扫码观看」才打开 13201（HTTPS，自签证书，`~/CallFans/config/lan-tls.p12` 由 JRE keytool 生成，局域网 IP 变化时重新生成，文件 0600）；关闭分享即关端口。
+- 点「手机扫码观看」才打开 13201（HTTPS，自签证书，`~/.callfans/config/lan-tls.p12` 由 JRE keytool 生成，局域网 IP 变化时重新生成，文件 0600）；关闭分享即关端口。
 - **令牌**：192 位随机，1 小时有效，绑定一台设备，带「允许操作」标志；二维码里只有令牌。
 - **LanPortFilter**：13201 上只放行 `/lan/**`、`/lan-ws/**`、`/lan-bgs/**`，其他一律 404（管理后台、`/rpa-local` 等都不暴露给局域网）。
 - 页面带 CSP（只加载本机脚本/资源，`media-src` 含 `mediastream:`）；WebSocket 握手校验 Origin==Host；只读令牌不能发送任何输入（后端强制，不是前端隐藏）。
@@ -821,10 +821,10 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 
 ## 本地脚本执行器 · 第二步：真机跑通（2026-11-30）
 - **去掉「磁盘挂载检查」**：`SystemTaskServiceImpl.createRunJobBody` 里 FT 类任务的「检查 /sdcard/Movies 挂载、失效就重启设备并等 2 分钟」整段删除，FT 任务和其他任务一样走普通的 adb 连接。`checkDiskExists/rebootDevice` 方法留着没人调用（可清理）。
-- **脚本来源改为数据库里的 code**：现网脚本代码就存在 `rpa_process.code`。已用 `scripts/import_csv.py --tables social_rpa_process` 导入 216 行（190 行有代码；自动备份了库）；任务里的 `scriptId`（带连字符 UUID）与 CSV 的 `rpa_id`（32 位无连字符）去掉连字符后匹配——**当前 93 条应用功能里 75 个不同的 scriptId，72 个能匹配上，3 个没有对应脚本**。执行时把 `code` 写成 `~/CallFans/scripts/<id>.py` 再运行。
-- **运行环境（不动系统 Python）**：`~/CallFans/runtime/py`（uv 装的 CPython 3.12 + `requirements.txt` 依赖 + 以非可编辑方式安装 `sma-autoui` 1.3.2 源码）；`~/CallFans/runtime/appium`（Appium 3.8.0 + uiautomator2 8.7.0，npm 缓存也放在 runtime 下，避开 `~/.npm` 权限问题）。国内镜像：PyPI 清华、Python 构建 npmmirror、npm npmmirror。
+- **脚本来源改为数据库里的 code**：现网脚本代码就存在 `rpa_process.code`。已用 `scripts/import_csv.py --tables social_rpa_process` 导入 216 行（190 行有代码；自动备份了库）；任务里的 `scriptId`（带连字符 UUID）与 CSV 的 `rpa_id`（32 位无连字符）去掉连字符后匹配——**当前 93 条应用功能里 75 个不同的 scriptId，72 个能匹配上，3 个没有对应脚本**。执行时把 `code` 写成 `~/.callfans/scripts/<id>.py` 再运行。
+- **运行环境（不动系统 Python）**：`~/.callfans/runtime/py`（uv 装的 CPython 3.12 + `requirements.txt` 依赖 + 以非可编辑方式安装 `sma-autoui` 1.3.2 源码）；`~/.callfans/runtime/appium`（Appium 3.8.0 + uiautomator2 8.7.0，npm 缓存也放在 runtime 下，避开 `~/.npm` 权限问题）。国内镜像：PyPI 清华、Python 构建 npmmirror、npm npmmirror。
 - **启动器 `lite_run.py`**（随 jar）：库不读环境变量，所以用它在运行脚本前覆盖 `Config.SERVER_URL / REDIS_* / DB_HOST …`，不改库源码。注入内置 Redis 的端口与口令（环境变量，不进命令行）、`DB_HOST/TDENGINE_HOST=127.0.0.1`（Lite 没有 MySQL/TDengine，快速失败）。
-- **adb/Appium**：`LiteScriptRunner` 自己确保 Appium 在 `127.0.0.1:4723/wd/hub` 运行（没有就用 runtime 里的启动，日志 `~/CallFans/logs/appium.log`；ANDROID_HOME 指向 `runtime/sdk` 里指向 adb 的软链），任务前在 **Lite 专用 adb server（15037）** 上 `adb connect`，传 `-a 15037 -s <8200+序号> -v {}`；应用退出时一并结束 Appium。
+- **adb/Appium**：`LiteScriptRunner` 自己确保 Appium 在 `127.0.0.1:4723/wd/hub` 运行（没有就用 runtime 里的启动，日志 `~/.callfans/logs/appium.log`；ANDROID_HOME 指向 `runtime/sdk` 里指向 adb 的软链），任务前在 **Lite 专用 adb server（15037）** 上 `adb connect`，传 `-a 15037 -s <8200+序号> -v {}`；应用退出时一并结束 Appium。
 - **与旧 RPA 的兼容修正**：`start_time/finish_time/create_time` 用**秒**（`TaskServiceJob` 用 `Instant.ofEpochSecond` 解析）；`Timeout` 对外按 `Failed`（旧扫描任务不认 Timeout）；发帖链接放 `data`（旧代码读 `getData()`）；`taskScanServiceJob` 在 Lite 里的频率由每分钟改为每 5 秒（现网是 3 秒）。
 - **真机验证（经用户同意，172.25.58.3，只跑「close_app」：回桌面、清最近任务）**：两次都 `Successful`——Appium 会话建立、发 HOME/APP_SWITCH/上滑、断开均在日志里；`/jobs/tasks` 的状态与时间正确。脚本末尾的产物上传报「未找到对应的任务日志」，因为是绕过任务直接调用、没有 `SystemTaskLog.rpaJobId`，走正式任务入口时会有。
 - **没验证**：① 从界面点「立即执行」走完整 Java 链路（派发→排队准入→`runProcess`→扫描回填终态→产物上传）——我没有本机管理员口令、也没有为此造任务；② 172.25.13.2 等另外 4 台 adb 连不上（TCP 5555 开着但 adb 一直 offline，原因未查：像是 ARM 盒子侧要求特定的 adb 入口），目前验证过能连的只有 172.25.58.3；③ 其他脚本（发帖/养号/采集）依赖 MySQL（登录态 `LoginChecker`、技能库等）、LLM 密钥、素材文件，**会因没有 MySQL 而失败或降级**，需要按 §4.2.10 把库的 DB 访问改成走 Java HTTP；④ 云机（CLOUD_PHONE）走隧道的 adb 连接未接；⑤ 脚本自己打印的日志不脱敏。
@@ -836,7 +836,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 验证（临时实例 + 阻断设备接口，没碰设备）：加入 2 台后出现 2 个勾选框，点击后「本次操作 2 台/共 2 台」；大窗向左拖 300、向下拖 80 像素，位置恰好变化 (919,64)→(619,144)，关闭按钮仍可用。**没验证**：勾选后真正点「执行任务」走完提交（需要真实登录与任务表单）。
 
 ## 任务失败 / 日志「系统异常」/ 没有实时日志（2026-11-30，用户反馈）
-- **现象与根因**（读 `~/CallFans/logs/backend-console.log` 与 `~/CallFans/task-logs/*.log`）：
+- **现象与根因**（读 `~/.callfans/logs/backend-console.log` 与 `~/.callfans/task-logs/*.log`）：
   1. 任务「采集意向评论」在 172.25.58.3 上派发成功、`/rpa-local/jobs/run` 也收到，但脚本一启动就 `ImportError: cannot import name 'upload_image' from 'sma_autoui.common'`——**数据库里的旧脚本按旧版库写**，新版库（master，2026-11-16 起）把 `upload_image / upload_document / FileSync / RedisReporter / short_url_to_long` 从 `common` 门面移除，`sma_autoui.flows` 已于 2026-10-05 并入 `ai` 包。
   2. 点「查看日志」请求 `/cloud/rpa/v1/jobs/tasklog/?task_id=…`（旧 RPA 的日志接口），Lite 没实现 → `No static resource` → 前端「系统异常」。
   3. 派发时还请求 `/rpa-local/robots/board/`（板卡注册），同样没有 → 日志里一条 ERROR（不影响执行）。
@@ -851,11 +851,11 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 未处理：`mobile_system_notify.message_content NOT NULL` 导致「任务开始」站内通知写库失败（被捕获，不影响执行）；定时任务线程里 `MyMetaObjectHandler` 因无登录用户打印 `loginUser is null` 的错误日志（噪音）。
 
 ## 脚本来源：同名以仓库 master 为准（2026-11-30，用户确认「sma-autoui 最新代码在 master」）
-- 结论：库（`sma-autoui` 1.3.2，master `d21a81a`，已装进 `~/CallFans/runtime/py`）就是最新的；问题在**脚本**：`rpa_process.code` 里有一批旧代码，和仓库 master 的同名文件内容都不一致（35 个同名里 0 个相同）。
-- 做法：`LiteScriptRunner.resolveScript` 先按名字找 `~/CallFans/runtime/scripts/script/**/<名>.py`（master 的 `script/`，已用 rsync 放入，排除 test/old；文件带 UTF-8 BOM，Python 运行没问题），找不到才用库里的 `code`（只在平台库里维护的脚本）。显式配置 `CALLFANS_SCRIPT_HOME` 时改用 `<该目录>/script`。
+- 结论：库（`sma-autoui` 1.3.2，master `d21a81a`，已装进 `~/.callfans/runtime/py`）就是最新的；问题在**脚本**：`rpa_process.code` 里有一批旧代码，和仓库 master 的同名文件内容都不一致（35 个同名里 0 个相同）。
+- 做法：`LiteScriptRunner.resolveScript` 先按名字找 `~/.callfans/runtime/scripts/script/**/<名>.py`（master 的 `script/`，已用 rsync 放入，排除 test/old；文件带 UTF-8 BOM，Python 运行没问题），找不到才用库里的 `code`（只在平台库里维护的脚本）。显式配置 `CALLFANS_SCRIPT_HOME` 时改用 `<该目录>/script`。
 - 复检（静态 import 检查，应用功能引用的 75 个有记录的脚本）：仓库文件 28 个全部可导入、库里 code 42 个可导入，**仍失败 3 个**：`tiktok_nurturing`、`xhs_nurturing`、`tiktok_intent_comment_scraper`——它们只存在于平台库、仍用已删除的 `sma_autoui.flows`；另有 2 个无代码、3 个在导出里没有记录。
 - 这 3 个在仓库里可能对应改名后的 `tiktok_ces_nurturing / xhs_ces_nurturing / tiktok_intent_comment_leads`（`tiktok_intent_comment_leads` 与旧脚本同一份说明、同样要求 `-target_url_list`），但**变量不一致**（旧脚本的 `key_word/is_commit_filter`、养号的 `like_prob/search_word/…` 在新脚本的命令行参数里找不到），所以**没有做自动别名**，需要在「应用管理」里把这些应用功能改指向新脚本并按新参数配置变量。
-- 未自动化：`~/CallFans/runtime/scripts` 目前是手工 rsync 的（安装包不带脚本、也还没有「从仓库同步脚本」的按钮）；换一台机器要重复这一步（以及 `runtime/py`、`runtime/appium`——首次启动的运行时下载器仍未做，§4.2.8）。
+- 未自动化：`~/.callfans/runtime/scripts` 目前是手工 rsync 的（安装包不带脚本、也还没有「从仓库同步脚本」的按钮）；换一台机器要重复这一步（以及 `runtime/py`、`runtime/appium`——首次启动的运行时下载器仍未做，§4.2.8）。
 
 ## 任务列表：点「状态」直接看日志（含执行中，实时）（2026-11-30，用户反馈）
 - 需求：任务行展开后，点「状态」直接看日志，执行中的任务也能看，并实时刷新。
@@ -866,14 +866,14 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 
 ## 脚本表整体替换为最新 rpa_process 导出（2026-11-30，用户提供 `~/Downloads/rpa_process.csv`）
 - 新文件是 **RPA 服务自己的 `rpa_process` 表**（列：`id`=32 位 UUID、`version`=latest、`create_time/update_time` 为秒级时间戳、无 `rpa_id/process_version/creator_id`），共 84 行、全部有代码；与旧导出只有 63 个 ID 重叠（旧 216 行里 153 个不在新表）。
-- 新增 `scripts/import_rpa_process.py`（列映射 + **清空后整体替换**，单事务、自动备份、应用运行时拒绝、先报告覆盖情况，支持 `--dry-run`）。已执行：`social_rpa_process` 216 → **84** 行；备份 `~/CallFans/db/app.sqlite.before-rpa-process-20261130-110440`（要回滚就退出应用后用它覆盖 `app.sqlite`）。
-- **发现本机检出的 sma_autoui 落后**：`/Users/leo/rpaProjects/sma_autoui` 本地 master 停在 11-25，`origin/master` 已到 11-27（多 12 个提交，含 `Driver.start_deadline/expired` 等新 API，新 CSV 里的脚本已依赖它们）。处理：只 `git fetch`，**不动你的工作区**；用 `git archive origin/master` 导出到临时目录，重装进 `~/CallFans/runtime/py`（sma-autoui 1.3.2 @ origin/master 76880aa），并重新同步 `~/CallFans/runtime/scripts/script/`。
+- 新增 `scripts/import_rpa_process.py`（列映射 + **清空后整体替换**，单事务、自动备份、应用运行时拒绝、先报告覆盖情况，支持 `--dry-run`）。已执行：`social_rpa_process` 216 → **84** 行；备份 `~/.callfans/db/app.sqlite.before-rpa-process-20261130-110440`（要回滚就退出应用后用它覆盖 `app.sqlite`）。
+- **发现本机检出的 sma_autoui 落后**：`/Users/leo/rpaProjects/sma_autoui` 本地 master 停在 11-25，`origin/master` 已到 11-27（多 12 个提交，含 `Driver.start_deadline/expired` 等新 API，新 CSV 里的脚本已依赖它们）。处理：只 `git fetch`，**不动你的工作区**；用 `git archive origin/master` 导出到临时目录，重装进 `~/.callfans/runtime/py`（sma-autoui 1.3.2 @ origin/master 76880aa），并重新同步 `~/.callfans/runtime/scripts/script/`。
 - 复检：新表里与仓库同名的 74 个脚本，代码与 origin/master **逐个一致（规范化换行/BOM 后 74/74）**；应用功能引用的 78 个脚本 ID：**54 个能找到且可导入**（46 个用仓库文件、8 个只在库里）、0 个导入失败；**24 个在新表里找不到**（旧的 `tiktok_nurturing / xhs_nurturing / tiktok_intent_comment_scraper` 等旧脚本随新导出被淘汰，所以现在表现为「找不到」而不是「导入失败」）。这 24 个应用功能需要在「应用管理」里改指向新表里的脚本。
 - 未验证：没有在真机上跑任何新脚本。
 
 ## 应用功能 ↔ 新脚本匹配（2026-11-30，用户要求「帮我匹配」）
 - 背景：新 `rpa_process` 导出里找不到 24 个应用功能引用的旧脚本 ID。**新脚本的参数名也变了**（`add_dataclass_arguments` 严格 `parse_args()`，传入不认识的 `-xxx` 会直接报错退出）：例如旧表单的 `seconds` → 新 `coolapk_nurturing` 的 `run_seconds`；旧 `targetUrl/text/keyWord…` → 新 `target_url_list/comment_list/comment_match_keywords…`。所以「只改脚本 ID」不够，表单字段（`form` 里的 `prop`）也得对得上。
-- 已匹配（3 个，改了 `social_app_form.script_id`；备份 `~/CallFans/db/app.sqlite.before-match-20261130-110824`）：
+- 已匹配（3 个，改了 `social_app_form.script_id`；备份 `~/.callfans/db/app.sqlite.before-match-20261130-110824`）：
   1. YouTube / 信息同步 → `youtube_信息同步`（表单无字段，无需改）
   2. 小红书 / 信息修改 → `xhs_profile_editor`（表单复制自同应用已可用的「账号装修」）
   3. 新浪微博 / 图文_楼中楼评论 → `weibo_nested_comment`（表单复制自已可用的「视频_楼中楼评论」）
@@ -884,13 +884,13 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 ## 快手「发帖」拆成两个功能（2026-11-30，用户：「这俩都是发帖的」）
 - 快手只有一个「发帖」功能，而新脚本分成 `ks_video_publisher`（视频）和 `ks_image_publisher`（图片）。一个功能只能指一个脚本，所以拆成两个：原功能改名 **「发布视频」→ `ks_video_publisher`**，新增 **「发布图片」→ `ks_image_publisher`**（id 2046163083067400312，其余列复制自原功能）。
 - 两个表单都去掉了新脚本不认的 `ai_generated_content`（AI声明），保留 `file / images_nums / text`。`ks_image_publisher` 另有可选参数 `content`（正文），表单里没加，需要的话在「应用管理」里加。
-- 备份：`~/CallFans/db/app.sqlite.before-ks-20261130-111957`。没有在真机上跑过。快手的「信息同步」「信息修改」两个功能本来就没有脚本，未处理。
+- 备份：`~/.callfans/db/app.sqlite.before-ks-20261130-111957`。没有在真机上跑过。快手的「信息同步」「信息修改」两个功能本来就没有脚本，未处理。
 
 ## AIBOX 代理「配置了但没生效」（2026-11-30，用户：代理配到 172.25.59.3 没生效）
 - **机制**（读 `NetworkServiceImpl`）：AIBOX（`isAdbDevice`）的代理是 `adb -s <设备IP>:5555 shell "dg config -r proxy -a proxy.enabled=true -a proxy.protocol=… -a proxy.host=… -a proxy.port=… [-a proxy.user=… -a proxy.pass=…]"`——设备上的 `dg` 工具自己做代理。界面里「绑定」只是写库 + 触发这条命令；失败则写一条 7 天有效的 Redis 待办，等「设备上线」事件补发。
 - **根因（查 `backend-console.log`，11:26）**：`Cannot run program "adb": No such file or directory` → 「通过ADB命令配置代理时发生异常」→ 「代理下发完成：成功 0 台，失败 1 台」。网络配置本身是对的（SOCKS5 / 131.143.131.167:1337 / 已绑定 172.25.59.3）。原因有三：① 这类旧代码直接 `Runtime.exec("adb …")`，而从 Finder 启动的桌面应用 PATH 里没有 adb；② 它们用默认 adb server（5037），而 Lite 的设备连接在专用 server（15037）；③ 失败写下的待办没人补发——Lite 没有「设备上线」事件。
 - **修复**：
-  1. `LiteAdbDeviceService.writeShim`：找到 adb 后生成 `~/CallFans/runtime/bin/adb` 转发脚本（bash）：去掉开头的 `-P <端口>`，固定 `ANDROID_ADB_SERVER_PORT=15037`，`exec` 到 Lite 找到的真 adb；`desktop/main.js` 启动后端时把这个目录（和 /opt/homebrew/bin、/usr/local/bin）放在 PATH 最前。因此所有旧的 `adb …` 调用（代理、任务派发里的 `adb connect` 等）都走对的 adb 与 server。**只做了 macOS/Linux；Windows 版要另写 .cmd。**
+  1. `LiteAdbDeviceService.writeShim`：找到 adb 后生成 `~/.callfans/runtime/bin/adb` 转发脚本（bash）：去掉开头的 `-P <端口>`，固定 `ANDROID_ADB_SERVER_PORT=15037`，`exec` 到 Lite 找到的真 adb；`desktop/main.js` 启动后端时把这个目录（和 /opt/homebrew/bin、/usr/local/bin）放在 PATH 最前。因此所有旧的 `adb …` 调用（代理、任务派发里的 `adb connect` 等）都走对的 adb 与 server。**只做了 macOS/Linux；Windows 版要另写 .cmd。**
   2. 新增 `LiteProxyRetryJob`：每分钟对已绑定代理的设备调用一次 `tryProvisionPendingProxy`（没有待办就立即返回，开销很小）。
   3. `NetworkServiceImpl`：日志「执行ADB命令」里 `proxy.pass=` 的值脱敏（原来会把代理密码明文写进 `backend-console.log`）；补发被跳过时打印原因。
 - **验证**：新版启动后 11:35:11 自动补发成功（「通过ADB命令配置代理成功」「待办代理 1 补发成功」）；之后你在界面上停用再重新下发（11:40:42 停用、11:40:44 下发成功）。只读检查设备：`dg dump proxy` 显示 `protocol=socks5 / host=131.143.131.167 / port=1337 / 已带认证`；设备到该代理的 TCP 5555→1337 连接成功（`nc` exit=0），设备本身能上外网（ping 8.8.8.8 通）。
@@ -944,14 +944,14 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 库里网络配置 id=2 仍写着 69.33.8.80:1337：设备上的实际配置是转发地址，界面显示与现实不一致。若要在界面里管理，把这条的代理链接改成 `192.168.9.44:11337:<用户名>:<密码>` 再下发。
 
 ### 转发方案的两次「又没开启」（2026-11-30 14:42–14:57）
-1. **14:42:34 配置被界面操作冲掉**：后端日志 `http-nio…exec-1`：`停用代理完成: 成功 2 台 … networkId=2`（对 172.25.59.3、172.25.55.15 各执行 `dg config -r proxy`）——界面上对这条代理做了停用/启用，会先停用再按**库里的地址**重新下发；当时库里还是 69.33.8.80:1337，设备直连预检不过，于是只剩「停用」。**修复**：把库里网络配置 id=2 的地址改成转发地址 `192.168.9.44:11337`（用户名/密码未动；改前备份 `~/CallFans/db/app.sqlite.before-relay-20261130-144524`），这样界面的「启用」流程本身就走转发。
+1. **14:42:34 配置被界面操作冲掉**：后端日志 `http-nio…exec-1`：`停用代理完成: 成功 2 台 … networkId=2`（对 172.25.59.3、172.25.55.15 各执行 `dg config -r proxy`）——界面上对这条代理做了停用/启用，会先停用再按**库里的地址**重新下发；当时库里还是 69.33.8.80:1337，设备直连预检不过，于是只剩「停用」。**修复**：把库里网络配置 id=2 的地址改成转发地址 `192.168.9.44:11337`（用户名/密码未动；改前备份 `~/.callfans/db/app.sqlite.before-relay-20261130-144524`），这样界面的「启用」流程本身就走转发。
 2. **14:57 转发的上游失败**：重新写入后设备出口验证不通过，自动撤销生效（设备回到无代理、域名解析正常）。转发日志「上游失败 29」；这台 Mac 当时出口已回到 180.158.149.163（直连 en0），到 69.33.8.80:1337 超时——**Mac 上的代理软件（TUN）被关了**，转发的上游也就断了。转发依赖该软件一直在线。
 - 现状：设备无代理、网络正常；转发程序仍在运行（只监听 192.168.9.44:11337、只允许 172.25.59.3 / 172.25.55.15）；库里 id=2 指向转发。Mac 的代理软件重新打开后，在界面「启用」即可（预检会经转发验证上游，不通就不写入）。
 - 备忘：应用退出会 `adb kill-server` 关掉专用 adb server（15037），重启应用后设备要重新 `adb connect`（应用自己会连）。
 
 ## 按 standard 的方式直接 adb 下发代理（2026-11-30，用户：「参考 standard 中 aibox 开启代理的方式……就是想 adb 指令配置代理」）
 - 对照 `/Users/leo/IdeaProjects/callfans-standard`（`dev/日常优化1123-lja`）的 `NetworkServiceImpl.configureProxyWithAdb`：AIBOX 开启代理就是 `adb -s <ip>:5555 shell "dg config -r proxy -a proxy.enabled=true -a proxy.protocol=<协议> -a proxy.host=<主机> -a proxy.port=<端口> [-a proxy.user=… -a proxy.pass=…]"`，没有任何预检。Lite 的下发命令与它**逐字一致**；Lite 与 standard 的差别只有：① 我加的 `preflightSocks5`（代理连不上就不写入）；② 停用改为 `dg config -r proxy`；③ 日志里 `proxy.pass` 脱敏。设备上 `dg` 一直是 NOT_RUNNING，就是 ① 在拦。
-- 改动：预检改为**默认只告警、不拦截**（`callfans.lite.proxy.preflight=warn`；设成 `block` 可恢复拦截）；告警里写明撤销命令。库里代理 id=2 改回真实地址 69.33.8.80:1337（转发方案停用，`proxy_relay.py` 已结束；改前备份 `~/CallFans/db/app.sqlite.before-restore-…`，`remark` 列 NOT NULL，用空串）。
+- 改动：预检改为**默认只告警、不拦截**（`callfans.lite.proxy.preflight=warn`；设成 `block` 可恢复拦截）；告警里写明撤销命令。库里代理 id=2 改回真实地址 69.33.8.80:1337（转发方案停用，`proxy_relay.py` 已结束；改前备份 `~/.callfans/db/app.sqlite.before-restore-…`，`remark` 列 NOT NULL，用空串）。
 - 结果（直接用同样的 adb 指令下发到 172.25.59.3，凭据取自本机库、未打印）：`dg dump proxy` = **socks5 / 69.33.8.80 / 1337 / RUNNING**。但设备此刻**上不了网**：出口测试 `nc: Timeout`、`ping www.baidu.com` → `unknown host`。原因不变：设备出口 180.158.149.163 到 69.33.8.80:1337 的 TCP 被代理服务器丢弃，`dg` 又是强制全局代理，所以整机断网。**这是下发成功后的预期现象，不是配置没写进去。**
 - 撤销：`adb -s 172.25.59.3 shell dg config -r proxy`（或界面停用）。代理商放行 180.158.149.163（或换一个这个出口能连的代理）之后，同样的配置就会真正出网。
 
@@ -959,8 +959,8 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - **standard 的做法**（读 `NetworkServiceImpl` 1895–1960、`ProtocolClient`）：VMess 不能直接配到设备（`dg` 只认 socks5/http）。平台有个独立的「协议服务」（`callfans.protocol.host/port`），平台把 `vmess://` 链接交给它：`GET /api/v1/outbounds/parse`、`POST /api/v1/proxies {outboundAddr}`、`DELETE /api/v1/proxies {inboundTag,outboundTag}`；它在节点上起一个本地 SOCKS5 入口并返回 `inboundAddr/inboundPort/inboundTag/proxyAddr`，平台随后给设备下发的是这个 **socks5://入口**。社媒业务代码（保存/绑定/下发/删除/拆链接）原样复用。
 - **Lite 的实现**（新增，不改社媒业务代码）：
   - `LiteProtocolController`：与上面三个接口同形；**只接受回环地址且无 Origin 头**（`/api/v1/outbounds/**`、`/api/v1/proxies` 在 Security 里 permitAll，控制器自己校验；13201 局域网端口被 LanPortFilter 挡掉）；响应里不回显 UUID。`application-lite.yaml` 把 `callfans.protocol.host/port` 指到本机。
-  - `LiteXrayManager`：解析 `vmess://`（base64-JSON 和 URI 两种写法；支持 tcp(含 http 伪装)/ws/grpc/h2/httpupgrade，tls/sni/alpn/fp，不支持的传输方式明确报错）；**每条链接起一个 Xray 进程**，监听**这台电脑在设备网络上的局域网地址**的一个 35000–35999 端口，SOCKS5；Xray 路由**只放行 `172.25.0.0/16`（设备网段，可配 `callfans.lite.protocol.allow-from`）和 127.0.0.1，默认出口是 blackhole**；配置由 Jackson 生成（不拼字符串、不经 shell；含 UUID 的配置文件与状态文件创建时即 0600）；状态落盘 `~/CallFans/config/protocol-state.json`，应用重启后自动拉起、端口不变；同一链接重复添加幂等。
-  - **内核安装**：首次用到时下载固定版本 Xray v26.11.9，**SHA-256 写死在代码里（取自官方发布页 asset digest，五个平台）**，先试官方地址再试镜像 gh-proxy.com，**校验不匹配即丢弃**；只从 zip 里取 `xray` 可执行文件本身（防 zip-slip）。本机已预先下载并校验（`~/CallFans/runtime/xray/dl/Xray-macos-arm64-v8a.zip`，sha256 与官方一致 `233f0c66…bebd26`）。
+  - `LiteXrayManager`：解析 `vmess://`（base64-JSON 和 URI 两种写法；支持 tcp(含 http 伪装)/ws/grpc/h2/httpupgrade，tls/sni/alpn/fp，不支持的传输方式明确报错）；**每条链接起一个 Xray 进程**，监听**这台电脑在设备网络上的局域网地址**的一个 35000–35999 端口，SOCKS5；Xray 路由**只放行 `172.25.0.0/16`（设备网段，可配 `callfans.lite.protocol.allow-from`）和 127.0.0.1，默认出口是 blackhole**；配置由 Jackson 生成（不拼字符串、不经 shell；含 UUID 的配置文件与状态文件创建时即 0600）；状态落盘 `~/.callfans/config/protocol-state.json`，应用重启后自动拉起、端口不变；同一链接重复添加幂等。
+  - **内核安装**：首次用到时下载固定版本 Xray v26.11.9，**SHA-256 写死在代码里（取自官方发布页 asset digest，五个平台）**，先试官方地址再试镜像 gh-proxy.com，**校验不匹配即丢弃**；只从 zip 里取 `xray` 可执行文件本身（防 zip-slip）。本机已预先下载并校验（`~/.callfans/runtime/xray/dl/Xray-macos-arm64-v8a.zip`，sha256 与官方一致 `233f0c66…bebd26`）。
 - 验证：单元测试 5/5（`LiteXrayManagerTest`）：两种链接写法的解析；配置结构（入口只监听局域网地址、默认出口 blackhole、白名单来源规则、tls 不允许不安全、ws/grpc/tcp-http 设置）；坏链接（非 vmess、非法 base64、地址夹带字符、端口越界、UUID 非法、不支持的传输/加密）；路径里带引号/花括号不会破坏 JSON 结构。
 - **没验证（被权限拦下）**：解压并**运行**下载来的 Xray（自动模式的安全检查拒绝了「解压并执行第三方二进制」）。因此 **Xray 真正起得来、本地 SOCKS5 入口转发 VMess 流量、设备经它出网** 都还没有实测；也没有用你的真实 VMess 链接测过。
 - 依赖/限制：设备所有 TCP 都依赖这台电脑和 Xray 进程在线（和之前的转发一样）；VMess 服务器必须接受这台电脑的出口 IP；入口地址取自「到 172.25.0.1 的出口网卡」，电脑换网络后需重新下发。
@@ -999,7 +999,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - **日志里的异常**：`tiktok_ces_nurturing.py: error: unrecognized arguments: 20 girl 20 -like_prob 20 -collect_prob 20 0 -ces_threshold 0 -collection_hot_post 0`。原因 = 我之前提醒过的「新脚本参数改名」：应用功能「精准养号&评论引流&收集爆文」（TikTok）指向新脚本，但表单字段还是旧变量名（`seconds / search_word / search_prob / like_prob / collect_prob / use_llm / ces_threshold / collection_hot_post`），而新脚本的参数是 `run_seconds / search_keywords / search_action_prob / like_action_prob / collect_action_prob / enable_ai_agent / score_threshold / collect_hot_post`；脚本用严格 argparse，一个不认识的参数就整体退出。
 - **执行器兼容（`LiteScriptRunner.adaptVariables`）**：任务启动前对脚本跑一次 `--help`（按脚本文件+修改时间缓存）得到它认识的参数；认识的原样传；不认识但有对应新名字（`ARG_ALIASES`：seconds→run_seconds、like_prob→like_action_prob、collect_prob→collect_action_prob、follow_prob→follow_action_prob、search_prob→search_action_prob、search_word→search_keywords、ces_threshold→score_threshold、collection_hot_post→collect_hot_post、use_llm→enable_ai_agent、follow_only_mode→only_follow_page、key_word→comment_match_keywords〔推断〕、is_commit_filter→enable_commit_filter〔推断〕）且脚本认识新名字的，改名后传；其余**忽略并把原因写进任务日志**（`[lite] 参数改名：…`、`[lite] 忽略脚本不认识的参数：comment_list`）。拿不到参数列表时（脚本 `--help` 报错等）原样传，保持旧行为。
 - 验证（临时实例，假设备名 FAKE-SERIAL-1，**没碰真机**）：用失败任务的那批变量 + 一个多余的 `comment_list` 提交 → 日志里 8 条改名、1 条忽略，**不再出现 unrecognized arguments**，脚本通过参数解析后只因假设备连不上 Appium 而失败（预期）。
-- **最新表单数据导入**：`scripts/import_csv.py` 新增 `--replace`（先清空表再导入，单事务，自动备份）。`social_app_form` 94 行 → **207 行**（132 有效 + 75 已删除标记）；备份 `~/CallFans/db/app.sqlite.before-import-20261130-171016`。之前我手工匹配/拆分的功能（YouTube 信息同步、小红书信息修改、微博楼中楼、快手发帖拆视频/图片）被新数据整体取代。
+- **最新表单数据导入**：`scripts/import_csv.py` 新增 `--replace`（先清空表再导入，单事务，自动备份）。`social_app_form` 94 行 → **207 行**（132 有效 + 75 已删除标记）；备份 `~/.callfans/db/app.sqlite.before-import-20261130-171016`。之前我手工匹配/拆分的功能（YouTube 信息同步、小红书信息修改、微博楼中楼、快手发帖拆视频/图片）被新数据整体取代。
 - 导入后的静态检查：新表单的字段已经是新脚本的参数名（含旧变量名的功能 0 个）；102 个带脚本的有效功能里，**表单字段与脚本参数对不上的 0 个**（只取不到参数列表的 7 个：6 个只存在于平台库的 `*信息修改/信息同步/x_nurturing`，以及 `tiktok_cold_start`——它的 `--help` 文案里有未转义的 `%`，帮助会崩但正常运行不受影响）。带脚本的 102 个里 86 个能在脚本表里找到，16 个找不到（11 个是没有所属应用的测试行，另有小红书信息同步/信息修改、YouTube 信息同步、微博 233、新浪微博信息同步/修改 App 权限）。
 - **仍缺的数据**：新表单有 33 条有效功能的所属应用在本机应用表（`social_application_management`，21 行）里不存在——**7 个新增应用**（id 2054084623566364677/678/679/681/682/683/684）+ 11 条没有应用 id 的。它们现在是「孤儿」，界面里看不到。需要用户再导出最新的 `social_application_management`（以及 `social_application_program_org`）。
 
@@ -1024,5 +1024,5 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - **平台侧（生产，superadmin 在控制台建）**：应用 `callfans-lite`（个人，客户端 `callfans-lite-desktop`）与 `callfans-lite-biz`（企业，`callfans-lite-business`），均为桌面公开客户端，回调 `http://127.0.0.1:13200–13209/auth/cloud/callback`；给 jingao.li 授予 `callfans-lite-biz` 准入，给呼咪科技租户开通该应用；72 个权限码 `social.menu.<menu_id>`（社媒中心）+ 角色 `social_menu_all`。
 - **菜单权限**：企业账号登录时用自己的令牌读 `/access/me`，取 `social.menu.*` 存 `cloud_identity.menu_ids`（V8），菜单树按它过滤（`LiteMenuAccess`）；读不到时沿用上次快照，从没读到过则拒绝登录。个人账号平台不允许读权限快照，显示全部菜单。本机只绑定一个平台账号（首个登录的接管 user_id=1）。
 - **已移除**：`sso` 模块（api/server）与 admin 的 sso 控制器、`LiteSetupController`/向导页、本机密码登录、App-Key 登录、操作/登录日志、网关路由；平台 license 依赖（`callfans-license-api`）与 `AjaxResult` 里的 license 字段；前端 `licenseState` 类型与 `licenseManage` 文案。业务模块改用 `commons.local.ISysUserService/ISysMenuService`（`framework.local` 的只读实现，直接读 `sys_user`/`sys_menu`）。应用管理的创建/删除/改状态不再往本机写菜单。数据库表保留。
-- **同期**：投屏大窗（层级低于弹窗、切页自动收起）、网络检测等入口改用 LiteScreen；合并 social-media-web-vue3 `test` 分支前端；飞书导出（凭据放 `~/CallFans/config/feishu.json`，权限 600）；删除磁盘挂载检测定时任务。
+- **同期**：投屏大窗（层级低于弹窗、切页自动收起）、网络检测等入口改用 LiteScreen；合并 social-media-web-vue3 `test` 分支前端；飞书导出（凭据放 `~/.callfans/config/feishu.json`，权限 600）；删除磁盘挂载检测定时任务。
 - **没验证 / 遗留**：个人账号的邮件验证码是否真能发出（平台侧发信未确认）；企业账号需在控制台把 `social_menu_all` 分配给用户才能看到菜单；飞书导出未用真实凭据跑通；DB 迁移器要求多条语句用 `-- @@` 分隔。

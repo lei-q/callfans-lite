@@ -15,7 +15,7 @@ import java.util.Map;
  * <pre>
  * java -Dloader.main=cn.callfans.framework.migration.StorageSyncCli -cp callfans-lite.jar \
  *      org.springframework.boot.loader.launch.PropertiesLauncher \
- *      precheck|sync|verify|pull --source ~/CallFans/storage --endpoint http://host:9000 [--bucket-prefix p] \
+ *      precheck|sync|verify|pull --source ~/.callfans/storage --endpoint http://host:9000 [--bucket-prefix p] \
  *      [--concurrency 4] [--overwrite] [--verify-all] [--sample N] [--report out.json]
  * </pre>
  * 凭据只走环境变量 {@code MIGRATION_MINIO_ACCESS_KEY} / {@code MIGRATION_MINIO_SECRET_KEY}（命令行参数会进 shell 历史和进程列表）。

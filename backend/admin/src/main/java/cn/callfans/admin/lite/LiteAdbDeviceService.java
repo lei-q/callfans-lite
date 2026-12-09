@@ -52,7 +52,7 @@ public class LiteAdbDeviceService {
 
     public LiteAdbDeviceService(JdbcTemplate jdbc,
                                 @Value("${callfans.adb.path:}") String configuredAdb,
-                                @Value("${callfans.home:${user.home}/CallFans}") String home) {
+                                @Value("${callfans.home:${user.home}/.callfans}") String home) {
         this.jdbc = jdbc;
         this.configuredAdb = configuredAdb;
         this.home = home;
