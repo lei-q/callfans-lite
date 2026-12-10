@@ -1,0 +1,473 @@
+/*
+ * 界面风格「石墨深栏」：深色单列导航 + 白色顶栏细描边 + 浅灰画布。
+ *   - 骨架：sidebar-nav（组件里叫单列侧栏），没有图标栏，导航一列到底；
+ *   - 配色：侧栏石墨 #111827，主色青绿 #0F766E，画布 #F8FAFC，分隔线 #E5E7EB；
+ *   - 质感：小圆角（6~10px）、去阴影、发丝线分隔，标签栏改成下划线选中。
+ * 只换视觉与骨架，不改任何操作。生效条件：<html data-ui="graphite">，切到其它风格本文件全部不生效。
+ */
+
+html[data-ui='graphite'] {
+  --font-family:
+    'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI Variable',
+    -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, 'Noto Sans SC', sans-serif;
+
+  --background: 0 0% 100%;
+  --background-deep: 210 20% 98%; /* #F8FAFC 画布 */
+  --foreground: 222 47% 11%; /* #0F172A */
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --muted: 210 16% 96%;
+  --muted-foreground: 215 16% 47%; /* #64748B */
+  --border: 220 13% 91%; /* #E5E7EB */
+  --input: 214 20% 88%;
+  --accent: 174 60% 95%;
+  --accent-foreground: 175 77% 26%;
+  --success: 158 70% 40%;
+  --warning: 38 92% 50%;
+  --destructive: 0 72% 51%;
+
+  --graphite-bar: 222 47% 11%; /* #111827 */
+  --graphite-bar-2: 215 28% 17%; /* #1F2937 悬停 */
+  --graphite-ink: 213 27% 84%; /* #CBD5E1 侧栏文字 */
+  --graphite-dim: 215 20% 65%; /* #94A3B8 次要文字 */
+  --graphite-line: 215 25% 22%;
+
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-border-color: hsl(220 13% 88%);
+  --el-border-color-light: hsl(220 13% 91%);
+  --el-border-color-lighter: hsl(220 14% 94%);
+  --el-text-color-primary: hsl(222 47% 11%);
+  --el-text-color-regular: hsl(222 30% 22%);
+  --el-text-color-secondary: hsl(215 16% 47%);
+  --el-fill-color-light: hsl(210 16% 96%);
+  --el-bg-color-page: hsl(210 20% 98%);
+}
+
+/* 深色模式：画布与分隔线跟着变深，侧栏保持石墨黑 */
+html.dark[data-ui='graphite'] {
+  --background-deep: 222 30% 8%;
+  --card: 222 30% 11%;
+  --border: 217 22% 20%;
+  --input: 217 22% 24%;
+  --muted: 217 24% 15%;
+  --muted-foreground: 215 20% 65%;
+  --el-bg-color-page: hsl(222 30% 8%);
+}
+
+html[data-ui='graphite'] body {
+  font-family: var(--font-family);
+  background: hsl(var(--background-deep));
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 侧栏：石墨底、悬停淡白、选中青绿 ---------- */
+html[data-ui='graphite'] .bg-sidebar {
+  background-color: hsl(var(--graphite-bar)) !important;
+  border-right: 0 !important;
+  color: hsl(var(--graphite-ink));
+}
+
+html[data-ui='graphite'] aside .vben-menu {
+  --menu-background-color: var(--graphite-bar);
+  --menu-item-background-color: transparent;
+  --menu-item-color: hsl(var(--graphite-ink));
+  --menu-item-hover-color: hsl(210 40% 98%);
+  --menu-item-hover-background-color: rgb(255 255 255 / 6%);
+  --menu-item-active-color: hsl(172 66% 66%);
+  --menu-item-active-background-color: rgb(45 212 191 / 14%);
+  --menu-submenu-hover-color: hsl(210 40% 98%);
+  --menu-submenu-hover-background-color: rgb(255 255 255 / 6%);
+  --menu-submenu-active-color: hsl(172 66% 66%);
+  --menu-submenu-background-color: var(--graphite-bar);
+  --menu-item-radius: 8px;
+  --menu-item-margin-x: 8px;
+  --menu-font-size: 13.5px;
+}
+
+/* 侧栏里主色用亮青绿，深底上才看得清（只作用于侧栏，弹出菜单仍用全局主色） */
+html[data-ui='graphite'] aside .vben-menu {
+  --primary: 172 66% 62%;
+}
+
+html[data-ui='graphite'] aside .vben-menu .vben-menu__item.is-active,
+html[data-ui='graphite'] aside .vben-menu .vben-menu__item.is-active * {
+  font-weight: 600;
+}
+
+html[data-ui='graphite'] aside .vben-menu .vben-menu__item.is-active {
+  box-shadow: inset 3px 0 0 hsl(172 66% 55%);
+}
+
+html[data-ui='graphite'] aside .vben-menu .vben-sub-menu-content:hover,
+html[data-ui='graphite'] aside .vben-menu .vben-menu__item:hover {
+  color: hsl(210 40% 98%);
+}
+
+/* 品牌区：石墨底上的白色品牌字（VbenLogo 根节点没有 .vben-logo 类，按 aside 里的元素命中） */
+html[data-ui='graphite'] aside a[href] {
+  padding-left: 14px;
+  gap: 10px;
+  color: hsl(210 40% 98%);
+}
+
+html[data-ui='graphite'] aside .app-brand-name {
+  color: hsl(210 40% 98%);
+  font-size: 15px;
+}
+
+/* 品牌图标是深底白标，直接放在石墨底上几乎看不见：垫一块白色小圆角底板 */
+html[data-ui='graphite'] aside img {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  background: #fff;
+  border-radius: 7px;
+}
+
+/* 侧栏底部的折叠按钮：跟着石墨底走，不要默认的白方块 */
+html[data-ui='graphite'] .vben-sidebar-collapse-btn {
+  color: hsl(var(--graphite-dim));
+  background: transparent;
+  border: 0;
+}
+
+html[data-ui='graphite'] .vben-sidebar-collapse-btn:hover {
+  color: hsl(210 40% 98%);
+  background-color: rgb(255 255 255 / 8%);
+}
+
+/* ---------- mac 无边框窗口：红绿灯压在侧栏左上角 ---------- */
+/* 只留一条 40px 高、72px 宽的拖动条给红绿灯，其余区域 no-drag，避免侧栏菜单点不动 */
+html[data-ui='graphite'][data-shell='darwin'] aside::before {
+  content: '';
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 72px;
+  height: 40px;
+  z-index: 5;
+  -webkit-app-region: drag;
+}
+
+html[data-ui='graphite'][data-shell='darwin'] aside,
+html[data-ui='graphite'][data-shell='darwin'] aside * {
+  -webkit-app-region: no-drag;
+}
+
+html[data-ui='graphite'][data-shell='darwin'] aside a[href] {
+  padding-left: 76px;
+}
+
+/* 全屏抽屉/弹窗会盖住侧栏，标题同样要给红绿灯让位 */
+html[data-ui='graphite'][data-shell='darwin'] .promotion-drawer .el-drawer__header,
+html[data-ui='graphite'][data-shell='darwin'] .el-drawer[style*='100%'] .el-drawer__header,
+html[data-ui='graphite'][data-shell='darwin'] .el-dialog.is-fullscreen .el-dialog__header {
+  padding-left: 88px;
+}
+
+/* ---------- 顶栏：白底 + 发丝线，整条可拖窗口 ---------- */
+html[data-ui='graphite'] .bg-header {
+  background-color: hsl(var(--background));
+  border-bottom: 1px solid hsl(var(--border));
+  -webkit-app-region: drag;
+}
+
+html[data-ui='graphite'] .bg-header button,
+html[data-ui='graphite'] .bg-header input,
+html[data-ui='graphite'] .bg-header a,
+html[data-ui='graphite'] .bg-header [role='button'],
+html[data-ui='graphite'] .bg-header .el-input,
+html[data-ui='graphite'] .bg-header .el-dropdown,
+html[data-ui='graphite'] .bg-header .header-action-icons,
+html[data-ui='graphite'] .bg-header .app-status {
+  -webkit-app-region: no-drag;
+}
+
+html[data-ui='graphite'] .bg-header button:hover {
+  background-color: hsl(var(--muted));
+}
+
+/* 顶栏状态胶囊 */
+html[data-ui='graphite'] .app-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-right: 6px;
+  padding: 0 10px;
+  height: 26px;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  font-size: 11.5px;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+html[data-ui='graphite'] .app-status,
+html[data-ui='graphite'] .app-status * {
+  color: hsl(var(--muted-foreground));
+}
+
+html[data-ui='graphite'] .app-status__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html[data-ui='graphite'] .app-status__sp {
+  display: none;
+}
+
+html[data-ui='graphite'] .app-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgb(16 185 129 / 16%);
+}
+
+html[data-ui='graphite'] .app-status__dot.is-warn {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgb(245 158 11 / 18%);
+}
+
+html[data-ui='graphite'] .app-status__dot.is-bad {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgb(239 68 68 / 18%);
+}
+
+/* ---------- 标签栏：去掉胶囊，改成下划线选中 ---------- */
+html[data-ui='graphite'] .tabs-chrome__background,
+html[data-ui='graphite'] .tabs-chrome__background-before,
+html[data-ui='graphite'] .tabs-chrome__background-after,
+html[data-ui='graphite'] .tabs-chrome__divider {
+  display: none !important;
+}
+
+html[data-ui='graphite'] .tabs-chrome__item {
+  height: 38px !important;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent !important;
+  color: hsl(var(--muted-foreground));
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+html[data-ui='graphite'] .tabs-chrome__item:hover {
+  background: transparent !important;
+  color: hsl(var(--foreground));
+}
+
+html[data-ui='graphite'] .tabs-chrome__item.is-active {
+  color: hsl(var(--primary));
+  font-weight: 600;
+  border-bottom-color: hsl(var(--primary));
+}
+
+html[data-ui='graphite'] .tabs-chrome__item.is-active *,
+html[data-ui='graphite'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
+  color: hsl(var(--primary));
+}
+
+html[data-ui='graphite'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
+  background: transparent !important;
+}
+
+html[data-ui='graphite'] .tab-item.is-active {
+  background-color: transparent !important;
+}
+
+/* ---------- 内容画布 ---------- */
+html[data-ui='graphite'] main {
+  background-color: hsl(var(--background-deep));
+}
+
+html[data-ui='graphite'] .bg-background-deep {
+  background-color: hsl(var(--background-deep));
+}
+
+/* 卡片：白底 + 发丝线，不要阴影 */
+html[data-ui='graphite'] .el-card {
+  border: 1px solid hsl(var(--border));
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+html[data-ui='graphite'] .el-card__header {
+  border-bottom: 1px solid hsl(var(--border));
+  font-weight: 600;
+}
+
+/* ---------- 按钮 / 表单：小圆角、克制的背景 ---------- */
+html[data-ui='graphite'] .el-button {
+  border-radius: 6px;
+  font-weight: 500;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+html[data-ui='graphite'] .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  box-shadow: none;
+}
+
+html[data-ui='graphite'] .el-button--default:not(.is-link):not(.is-text) {
+  background-color: hsl(var(--card));
+  border-color: hsl(var(--input));
+}
+
+html[data-ui='graphite'] .el-input__wrapper,
+html[data-ui='graphite'] .el-select__wrapper,
+html[data-ui='graphite'] .el-textarea__inner,
+html[data-ui='graphite'] .el-date-editor.el-input__wrapper,
+html[data-ui='graphite'] .el-input-number .el-input__wrapper {
+  border-radius: 6px;
+  background-color: hsl(var(--card));
+  box-shadow: 0 0 0 1px hsl(var(--input)) inset;
+}
+
+html[data-ui='graphite'] .el-input__wrapper:focus-within,
+html[data-ui='graphite'] .el-select__wrapper:focus-within,
+html[data-ui='graphite'] .el-input__wrapper.is-focus,
+html[data-ui='graphite'] .el-select__wrapper.is-focused,
+html[data-ui='graphite'] .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px hsl(var(--primary)) inset, 0 0 0 3px hsl(var(--primary) / 14%);
+}
+
+/* 输入框内层不画轮廓，只由外层包装画一圈 */
+html[data-ui='graphite'] .el-input__inner:focus-visible,
+html[data-ui='graphite'] .el-textarea__inner:focus-visible,
+html[data-ui='graphite'] .el-select__input:focus-visible,
+html[data-ui='graphite'] .el-input-number input:focus-visible,
+html[data-ui='graphite'] .el-cascader input:focus-visible,
+html[data-ui='graphite'] .el-date-editor input:focus-visible,
+html[data-ui='graphite'] .el-autocomplete input:focus-visible,
+html[data-ui='graphite'] input.el-input__inner {
+  outline: none;
+}
+
+html[data-ui='graphite'] .el-form-item.is-error .el-input__wrapper,
+html[data-ui='graphite'] .el-form-item.is-error .el-textarea__inner,
+html[data-ui='graphite'] .el-form-item.is-error .el-select__wrapper {
+  box-shadow: 0 0 0 1px hsl(var(--destructive)) inset !important;
+}
+
+html[data-ui='graphite'] .el-input.is-disabled .el-input__wrapper,
+html[data-ui='graphite'] .el-textarea.is-disabled .el-textarea__inner {
+  background-color: hsl(var(--muted));
+  cursor: not-allowed;
+}
+
+/* ---------- 表格 / 标签 / 分页 ---------- */
+html[data-ui='graphite'] .el-table {
+  --el-table-border-color: hsl(var(--border));
+  --el-table-header-bg-color: hsl(210 20% 98%);
+  --el-table-row-hover-bg-color: hsl(174 60% 97%);
+  --el-table-header-text-color: hsl(var(--muted-foreground));
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+html[data-ui='graphite'] .el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+html[data-ui='graphite'] .el-statistic__content {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+html[data-ui='graphite'] .el-tag {
+  border-radius: 6px;
+  border-color: transparent;
+  font-weight: 500;
+}
+
+html[data-ui='graphite'] .el-tag--success {
+  background-color: hsl(var(--success) / 14%);
+  color: hsl(158 70% 24%);
+}
+html[data-ui='graphite'] .el-tag--warning {
+  background-color: hsl(var(--warning) / 18%);
+  color: hsl(34 85% 28%);
+}
+html[data-ui='graphite'] .el-tag--danger {
+  background-color: hsl(var(--destructive) / 12%);
+  color: hsl(0 70% 40%);
+}
+html[data-ui='graphite'] .el-tag--primary,
+html[data-ui='graphite'] .el-tag--info {
+  background-color: hsl(var(--primary) / 10%);
+  color: hsl(var(--primary));
+}
+
+html[data-ui='graphite'] .el-pagination.is-background .el-pager li {
+  border-radius: 6px;
+}
+
+/* ---------- 弹层 ---------- */
+html[data-ui='graphite'] .el-dialog,
+html[data-ui='graphite'] .el-message-box {
+  border-radius: 12px;
+  box-shadow: 0 1px 3px hsl(222 47% 11% / 10%), 0 18px 40px -20px hsl(222 47% 11% / 35%);
+}
+
+html[data-ui='graphite'] .el-popper.is-light,
+html[data-ui='graphite'] .el-dropdown__popper.el-popper,
+html[data-ui='graphite'] .el-select__popper.el-popper {
+  border-radius: 8px;
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 2px hsl(222 47% 11% / 6%), 0 12px 24px -18px hsl(222 47% 11% / 30%);
+}
+
+html[data-ui='graphite'] .el-dropdown-menu__item,
+html[data-ui='graphite'] .el-select-dropdown__item {
+  border-radius: 6px;
+  margin: 2px 6px;
+}
+
+html[data-ui='graphite'] .el-tabs__active-bar {
+  height: 2px;
+  border-radius: 2px;
+}
+
+/* ---------- 滚动条 / 无障碍 ---------- */
+html[data-ui='graphite'] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html[data-ui='graphite'] ::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 28%);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+html[data-ui='graphite'] ::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 55%);
+  background-clip: content-box;
+}
+
+html[data-ui='graphite'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-ui='graphite'] :focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui='graphite'] * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

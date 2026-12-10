@@ -27,6 +27,7 @@ import 'element-plus/dist/index.css';
 import '#/assets/iconfont/iconfont.css';
 import '#/styles/layout-unified.css';
 import '#/styles/theme-shell.css';
+import '#/styles/theme-graphite.css';
 
 const localeModules = import.meta.glob('./locales/*/*.json');
 

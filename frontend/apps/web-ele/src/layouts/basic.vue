@@ -59,7 +59,8 @@ watch(
 
 <template>
   <BasicLayout @clear-preferences-and-logout="handleLogout">
-    <template #logo-text><span class="logo-text-empty"></span></template>
+    <!-- 侧栏品牌名（石墨风格的侧栏不收起时显示；应用壳的图标列里 VbenLogo 会按 collapsed 自动隐藏） -->
+    <template #logo-text><span class="app-brand-name">CallFans Lite</span></template>
     <template #header-right-45>
       <StatusBar />
       <CloudPhoneLink />
@@ -99,7 +100,9 @@ watch(
 </template>
 
 <style scoped>
-.logo-text-empty {
-  display: none;
+.app-brand-name {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 </style>
