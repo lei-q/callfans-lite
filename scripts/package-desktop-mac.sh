@@ -82,6 +82,9 @@ echo "== 3/5 精简 JRE + 后端 + Redis"
 "$JDK/bin/jlink" --add-modules ALL-MODULE-PATH --output "$B/runtime" --strip-debug --no-header-files --no-man-pages --compress=2
 cp backend/admin/target/callfans-standard.jar "$B/callfans-lite.jar"
 cp "$REDIS_BIN" "$B/redis-server"; chmod 755 "$B/redis-server"
+# 内置直播流服务（RTMP 收流 + HTTP-FLV 拉流）：单文件 JS，后端用 Electron 自带的 Node 启动（不需要单独装 node）
+mkdir -p "$B/streaming-server"
+cp desktop/streaming-server/app.mjs "$B/streaming-server/app.mjs"
 
 echo "== 4/5 签名（先签内置的可执行文件，再签整个 .app）"
 if [ -z "${MAC_SIGN_IDENTITY:-}" ]; then

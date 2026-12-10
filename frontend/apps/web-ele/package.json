@@ -81,6 +81,7 @@
     "codemirror": "^6.0.2",
     "dayjs": "catalog:",
     "element-plus": "catalog:",
+    "flv.js": "^1.6.2",
     "luxon": "^3.6.1",
     "markdown-it": "^14.1.0",
     "nouislider": "^15.8.1",

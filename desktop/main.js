@@ -83,6 +83,9 @@ function startBackend() {
     `-Dserver.port=${port}`,
     `-Dcallfans.home=${HOME}`,
     `-Dcallfans.cache.local.binary=${resPath(IS_WIN ? 'redis-server.exe' : 'redis-server')}`,
+    // 设备直播：后端按需拉起内置流媒体服务，用 Electron 自带的 Node（ELECTRON_RUN_AS_NODE）运行打包进来的单文件
+    `-Dcallfans.lite.live.node=${process.execPath}`,
+    `-Dcallfans.lite.live.script=${resPath('streaming-server', 'app.mjs')}`,
     '-Dcallfans.lite.open-browser=false',
     '-Dcallfans.desktop.shell=true',
     '-Djava.awt.headless=true',

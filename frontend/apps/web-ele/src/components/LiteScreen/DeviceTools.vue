@@ -9,10 +9,13 @@ import type { ApkLibItem } from './tools-api';
  */
 import { computed, ref } from 'vue';
 
+import { $t } from '@vben/locales';
+
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { updateDeviceApi } from '#/api';
 
+import LivePanel from './LivePanel.vue';
 import { powerAction } from './power';
 import {
   deviceBase,
@@ -38,6 +41,8 @@ const emit = defineEmits<{
 
 const busy = ref(false);
 const id = computed(() => props.deviceId);
+/** 直播抽屉（预览只读；开始/停止会先展示设备指令并要求确认，见 LivePanel） */
+const liveOpen = ref(false);
 
 async function guard(
   label: string,
@@ -450,6 +455,13 @@ async function launch(pkg: string) {
       </button>
       <button type="button" @click="emit('files')">文件管理</button>
     </div>
+    <div class="dt__group">
+      <span class="dt__label">{{ $t('live.entry') }}</span>
+      <button type="button" @click="liveOpen = true">
+        {{ $t('live.entryButton') }}
+      </button>
+    </div>
+    <LivePanel v-model="liveOpen" :device-id="id" :title="String(title)" />
 
     <el-dialog
       v-model="sizeDlg"
