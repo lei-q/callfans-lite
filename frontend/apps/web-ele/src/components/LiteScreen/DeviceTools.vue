@@ -684,21 +684,21 @@ async function launch(pkg: string) {
   gap: 9px;
   width: 100%;
   padding: 9px 10px;
-  border: 1px solid rgb(15 118 110 / 22%);
+  border: 1px solid rgb(79 70 229 / 22%);
   border-radius: 10px;
   background: linear-gradient(
     135deg,
-    rgb(15 118 110 / 6%),
-    rgb(20 184 166 / 3%)
+    rgb(79 70 229 / 6%),
+    rgb(124 58 237 / 3%)
   );
   text-align: left;
 }
 .dt .dt__live:hover:not(:disabled) {
-  border-color: rgb(15 118 110 / 45%);
+  border-color: rgb(79 70 229 / 45%);
   background: linear-gradient(
     135deg,
-    rgb(15 118 110 / 10%),
-    rgb(20 184 166 / 5%)
+    rgb(79 70 229 / 10%),
+    rgb(124 58 237 / 5%)
   );
   color: inherit;
 }
@@ -710,7 +710,7 @@ async function launch(pkg: string) {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
 }
 .dt__live-mark svg {
   width: 15px;

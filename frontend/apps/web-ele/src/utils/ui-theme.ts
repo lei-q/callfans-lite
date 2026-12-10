@@ -3,10 +3,11 @@ import { watch } from 'vue';
 
 /**
  * 界面风格：
- *   graphite=石墨深栏（默认：深石墨单列侧栏 + 白色顶栏细描边 + 浅灰画布 + 青绿主色、小圆角、去阴影）；
+ *   graphite=极光轻界（默认：近白磨砂侧栏 + 靛蓝渐变强调色 + 大圆角浮岛卡片，参考 HeroUI / 21st.dev）；
  *   shell=应用壳（浅色外壳 + 图标栏/导航面板 + 顶栏状态指示）；
  *   classic=经典（原来的网页后台样式）。
  * 只换视觉与布局骨架，不影响任何操作。
+ * 注：键名沿用 graphite，避免已保存的 localStorage 失效。
  */
 export type UiTheme = 'classic' | 'graphite' | 'shell';
 const KEY = 'callfans.ui.theme';
@@ -31,8 +32,8 @@ const PRESETS: Record<UiTheme, Record<string, any>> = {
     header: { height: 48 },
     sidebar: { extraCollapse: false, mixedWidth: 80, width: 224, collapsed: false },
     tabbar: { height: 38 },
-    // 青绿主色（#0F766E），小圆角（6px）
-    theme: { colorPrimary: 'hsl(175 77% 26%)', radius: '0.375', semiDarkHeader: false, semiDarkSidebar: false },
+    // 靛蓝主色（#4F46E5），大圆角（12px）
+    theme: { colorPrimary: 'hsl(243 75% 59%)', radius: '0.75', semiDarkHeader: false, semiDarkSidebar: false },
   },
   shell: {
     app: { layout: 'sidebar-mixed-nav' },
@@ -48,7 +49,7 @@ const PRESETS: Record<UiTheme, Record<string, any>> = {
 
 export const UI_THEME_LABEL: Record<UiTheme, string> = {
   classic: '经典',
-  graphite: '石墨',
+  graphite: '极光',
   shell: '应用壳',
 };
 
@@ -128,7 +129,7 @@ export function setUiTheme(theme: UiTheme) {
   applyUiTheme(theme);
 }
 
-/** 顶栏按钮：石墨 → 应用壳 → 经典 → 石墨 */
+/** 顶栏按钮：极光 → 应用壳 → 经典 → 极光 */
 export function nextUiTheme(t: UiTheme): UiTheme {
   return t === 'graphite' ? 'shell' : t === 'shell' ? 'classic' : 'graphite';
 }

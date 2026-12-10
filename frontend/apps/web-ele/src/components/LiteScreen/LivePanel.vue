@@ -771,7 +771,7 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-/* 整体：石墨主题下的浅色卡片语言——细描边、柔和底色、青绿主色 */
+/* 整体：极光主题下的浅色卡片语言——细描边、柔和底色、靛蓝主色 */
 .live {
   display: flex;
   flex-direction: column;
@@ -795,8 +795,8 @@ onBeforeUnmount(() => {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
-  box-shadow: 0 6px 16px rgb(15 118 110 / 24%);
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  box-shadow: 0 6px 16px rgb(79 70 229 / 24%);
 }
 .live-head__mark svg {
   width: 22px;
@@ -937,7 +937,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgb(15 23 42 / 8%);
   border-radius: 14px;
   background:
-    radial-gradient(circle at 30% 20%, rgb(20 184 166 / 10%), transparent 45%),
+    radial-gradient(circle at 30% 20%, rgb(124 58 237 / 10%), transparent 45%),
     #0b1220;
 }
 .live-video {
@@ -1096,9 +1096,9 @@ onBeforeUnmount(() => {
   opacity: 0.45;
 }
 .live-btn--primary {
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
   color: #fff;
-  box-shadow: 0 8px 20px rgb(15 118 110 / 22%);
+  box-shadow: 0 8px 20px rgb(79 70 229 / 22%);
 }
 .live-btn--primary:hover:not(:disabled) {
   filter: brightness(1.05);
@@ -1212,7 +1212,7 @@ onBeforeUnmount(() => {
 }
 .live-icon-btn:hover:not(:disabled) {
   background: var(--el-fill-color-light, #f1f5f9);
-  color: #0f766e;
+  color: var(--brand, #4f46e5);
 }
 .live-icon-btn:disabled {
   cursor: not-allowed;
@@ -1256,9 +1256,9 @@ onBeforeUnmount(() => {
     border-color 0.15s ease;
 }
 .live-chip:hover:not(:disabled) {
-  border-color: rgb(15 118 110 / 45%);
-  background: rgb(15 118 110 / 6%);
-  color: #0f766e;
+  border-color: rgb(79 70 229 / 45%);
+  background: rgb(79 70 229 / 6%);
+  color: var(--brand, #4f46e5);
 }
 .live-chip:disabled {
   cursor: not-allowed;

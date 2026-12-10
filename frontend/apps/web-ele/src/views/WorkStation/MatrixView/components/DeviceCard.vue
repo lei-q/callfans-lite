@@ -558,7 +558,7 @@ function handleClick(e: MouseEvent) {
   &.selected {
     border-color: var(--brand, var(--el-color-primary));
     box-shadow:
-      0 0 0 2px rgb(15 118 110 / 16%),
+      0 0 0 2px rgb(79 70 229 / 16%),
       var(--shadow-2, 0 10px 24px -16px rgb(15 23 42 / 18%));
   }
 

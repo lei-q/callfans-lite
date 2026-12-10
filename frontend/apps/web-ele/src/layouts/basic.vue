@@ -59,7 +59,7 @@ watch(
 
 <template>
   <BasicLayout @clear-preferences-and-logout="handleLogout">
-    <!-- 侧栏品牌名（石墨风格的侧栏不收起时显示；应用壳的图标列里 VbenLogo 会按 collapsed 自动隐藏） -->
+    <!-- 侧栏品牌名（极光风格的侧栏不收起时显示；应用壳的图标列里 VbenLogo 会按 collapsed 自动隐藏） -->
     <template #logo-text><span class="app-brand-name">CallFans Lite</span></template>
     <template #header-right-45>
       <StatusBar />
