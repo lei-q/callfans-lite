@@ -840,10 +840,14 @@ function handleMoreCommand(key: string) {
     </div>
 
     <div class="toolbar-right">
-      <el-button type="primary" class="btn-action" @click="handleSearch">
+      <el-button
+        type="primary"
+        class="btn-action btn-search"
+        @click="handleSearch"
+      >
         {{ $t('common.search') }}
       </el-button>
-      <el-button type="primary" class="btn-action" @click="handleReset">
+      <el-button class="btn-action" @click="handleReset">
         {{ $t('common.reset') }}
       </el-button>
     </div>
@@ -881,6 +885,11 @@ function handleMoreCommand(key: string) {
   :deep(.el-dropdown) {
     margin: 0;
   }
+}
+
+/* 换行后「搜索/重置」仍然贴右 */
+.toolbar-right {
+  margin-left: auto;
 }
 
 .btn-action {

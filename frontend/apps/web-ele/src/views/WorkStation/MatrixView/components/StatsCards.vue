@@ -207,47 +207,44 @@ const networkMetrics = computed<MetricItem[]>(() => [
 }
 
 .card-title {
-  color: var(--el-text-color-regular);
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--ink-3, var(--el-text-color-secondary));
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   line-height: 1.2;
 }
 
+/* 指标做成小方块：数字在上、标签在下，窗口变窄时自动换列，不会被挤成两行数字 */
 .metrics {
-  display: flex;
-  flex-wrap: nowrap;
-  /* 数字与标签在同一水平线：按底边对齐，避免位数不同上下错位 */
-  align-items: flex-end;
-  /* 原型：各项在卡片内横向均分，首项贴左、末项贴右 */
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: 10px 8px;
   width: 100%;
-  overflow: hidden;
+  align-content: start;
 }
 
-/* 原型：大数字 + 右侧浅灰文案 */
 .metric {
-  display: inline-flex;
-  flex: 0 0 auto;
-  flex-direction: row;
-  gap: 6px;
-  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
   min-width: 0;
   white-space: nowrap;
 
   .num {
-    color: var(--el-text-color-primary);
+    color: var(--ink, var(--el-text-color-primary));
     font-family: inherit;
-    font-size: 26px;
-    font-weight: 600;
-    line-height: 1;
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
   }
 
   .label {
-    padding-bottom: 2px;
-    color: var(--el-text-color-primary);
-    font-size: 12px;
+    color: var(--ink-3, var(--el-text-color-secondary));
+    font-size: 11.5px;
     font-weight: 400;
-    line-height: 1;
+    line-height: 1.2;
   }
 
   .num.is-placeholder {
@@ -258,7 +255,7 @@ const networkMetrics = computed<MetricItem[]>(() => [
 
 .filter-tip {
   overflow: hidden;
-  color: var(--matrix-success, #00d952);
+  color: var(--brand, var(--el-color-primary));
   font-size: 12px;
   line-height: 1.3;
   text-overflow: ellipsis;
@@ -271,21 +268,27 @@ const networkMetrics = computed<MetricItem[]>(() => [
   align-items: center;
   justify-content: center;
   width: 36px;
-  align-self: stretch;
-  color: var(--el-text-color-regular);
+  height: 36px;
+  color: var(--ink-3, var(--el-text-color-regular));
   cursor: pointer;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: var(--el-border-radius-base);
+  background: var(--surface, var(--el-bg-color));
+  border: 1px solid var(--line, var(--el-border-color-lighter));
+  border-radius: 10px;
+  box-shadow: var(--shadow-1);
+  align-self: center;
   transition:
     color 0.2s,
     border-color 0.2s,
     background 0.2s;
 
   &:hover {
-    color: var(--el-color-primary);
-    border-color: var(--el-color-primary-light-5);
-    background: hsl(var(--primary) / 8%);
+    color: var(--brand, var(--el-color-primary));
+    border-color: color-mix(
+      in srgb,
+      var(--brand, var(--el-color-primary)) 40%,
+      transparent
+    );
+    background: var(--brand-soft, hsl(var(--primary) / 8%));
   }
 
   &.is-loading :deep(.el-icon) {

@@ -1062,23 +1062,23 @@ onDeactivated(resetAccountPromotionUi);
           <el-button type="primary" @click="edit()">{{
             $t('common.add')
           }}</el-button>
-          <el-button type="primary" plain @click="importFn">{{
-            $t('common.import')
-          }}</el-button>
-          <el-button type="primary" @click="againBatchFn">{{
+          <el-button type="primary" plain @click="againBatchFn">{{
             $t('common.batchLogin')
           }}</el-button>
-          <el-button type="danger" @click="delBatchFn">{{
-            $t('common.batchDelete')
-          }}</el-button>
-          <el-button type="primary" @click="setGroupingFn">{{
+          <el-button @click="importFn">{{ $t('common.import') }}</el-button>
+          <el-button @click="setGroupingFn">{{
             $t('account.buttons.setGrouping')
           }}</el-button>
-          <el-button type="primary" @click="taskLog">{{
+          <el-button @click="taskLog">{{
             $t('account.buttons.taskLog')
           }}</el-button>
-          <el-button type="primary" @click="viewPromotion">{{
+          <el-button @click="viewPromotion">{{
             $t('account.buttons.schedule')
+          }}</el-button>
+          <!-- 危险操作单独成组，和常规操作之间留一道细分隔线 -->
+          <span class="toolbar-sep" />
+          <el-button type="danger" plain @click="delBatchFn">{{
+            $t('common.batchDelete')
           }}</el-button>
         </div>
       </template>
@@ -1463,11 +1463,19 @@ onDeactivated(resetAccountPromotionUi);
   gap: 8px;
 }
 
+/* 常规操作与「批量删除」之间的竖向分隔线 */
+.toolbar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--line, var(--el-border-color-lighter));
+}
+
 .info-box {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #1890ff;
+  color: var(--el-color-primary, #1890ff);
   cursor: pointer;
   gap: 6px;
 }
@@ -1496,7 +1504,7 @@ onDeactivated(resetAccountPromotionUi);
   display: flex;
   gap: 6px;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .platform-cell-name {
@@ -1528,7 +1536,7 @@ onDeactivated(resetAccountPromotionUi);
 }
 
 .BE_LOGIN {
-  color: #1890ff;
+  color: var(--el-color-primary, #1890ff);
 }
 
 .fs-12 {
@@ -1536,7 +1544,7 @@ onDeactivated(resetAccountPromotionUi);
 }
 
 .device-ip-link {
-  color: #1890ff;
+  color: var(--el-color-primary, #1890ff);
 }
 
 .device-ip-link:hover {
@@ -1544,7 +1552,7 @@ onDeactivated(resetAccountPromotionUi);
 }
 
 .email-copy-link {
-  color: #1890ff;
+  color: var(--el-color-primary, #1890ff);
 }
 
 .email-copy-link:hover {
@@ -1558,7 +1566,7 @@ onDeactivated(resetAccountPromotionUi);
 }
 
 .copy-btn:hover {
-  color: #1890ff;
+  color: var(--el-color-primary, #1890ff);
 }
 
 .ellipsis-id {

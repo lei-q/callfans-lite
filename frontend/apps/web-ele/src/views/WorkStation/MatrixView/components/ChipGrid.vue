@@ -382,22 +382,22 @@ onBeforeUnmount(() => {
 
 .chip-row {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: flex-start;
-  margin-bottom: 0;
-  padding: 4px 0;
-  border-bottom: none;
+  margin-bottom: 8px;
+  padding: 10px;
+  border-radius: 16px;
 }
 
-/* 浅色：托盘再灰一点 + 描边更实，避免边边看不清 */
+/* 托盘行：浅灰渐变 + 发丝线，和白色设备卡片拉开层次 */
 :global(html:not(.dark)) .chip-row {
-  background: #e8eaef;
-  border-color: #c8cdd6;
+  border: 1px solid var(--line, #e7ebf0);
+  background: linear-gradient(180deg, #f7f9fc, #f1f5f9);
 }
 
 :global(html.dark) .chip-row {
-  background: #0f1117;
-  border-color: #2a2e38;
+  border: 1px solid var(--line, #232a36);
+  background: #10151e;
 }
 
 .slot-row {

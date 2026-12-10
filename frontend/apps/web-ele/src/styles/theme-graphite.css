@@ -1,9 +1,10 @@
 /*
- * 界面风格「石墨深栏」：深色单列导航 + 白色顶栏细描边 + 浅灰画布。
- *   - 骨架：sidebar-nav（组件里叫单列侧栏），没有图标栏，导航一列到底；
- *   - 配色：侧栏石墨 #111827，主色青绿 #0F766E，画布 #F8FAFC，分隔线 #E5E7EB；
- *   - 质感：小圆角（6~10px）、去阴影、发丝线分隔，标签栏改成下划线选中。
- * 只换视觉与骨架，不改任何操作。生效条件：<html data-ui="graphite">，切到其它风格本文件全部不生效。
+ * 界面风格「石墨深栏 · 2.0」：深色单列导航 + 玻璃质顶栏 + 浅灰渐变画布 + 白色圆角卡片。
+ *   - 骨架不变：sidebar-nav 单列侧栏、无图标栏、标签栏下划线选中；
+ *   - 配色：侧栏石墨渐变 #0B1220→#111827，主色青绿 #0F766E / #14B8A6，画布 #F7F9FC→#F1F5F9；
+ *   - 质感：卡片 14px 圆角 + 发丝线 + 低强度分层阴影，控件 9px 圆角，标签胶囊化；
+ *   - 只换视觉，不改任何操作逻辑。生效条件：<html data-ui="graphite">。
+ * 颜色/圆角/阴影全部走变量，暗色只需要换变量（组件里的自定义样式也复用这些变量）。
  */
 
 html[data-ui='graphite'] {
@@ -12,39 +13,61 @@ html[data-ui='graphite'] {
     -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, 'Noto Sans SC', sans-serif;
 
   --background: 0 0% 100%;
-  --background-deep: 210 20% 98%; /* #F8FAFC 画布 */
-  --foreground: 222 47% 11%; /* #0F172A */
+  --background-deep: 214 32% 97%; /* 画布 */
+  --foreground: 222 47% 11%;
   --card: 0 0% 100%;
   --card-foreground: 222 47% 11%;
-  --muted: 210 16% 96%;
-  --muted-foreground: 215 16% 47%; /* #64748B */
-  --border: 220 13% 91%; /* #E5E7EB */
-  --input: 214 20% 88%;
+  --muted: 215 28% 96%;
+  --muted-foreground: 215 16% 47%;
+  --border: 216 24% 92%;
+  --input: 214 24% 89%;
   --accent: 174 60% 95%;
   --accent-foreground: 175 77% 26%;
   --success: 158 70% 40%;
   --warning: 38 92% 50%;
   --destructive: 0 72% 51%;
 
-  --graphite-bar: 222 47% 11%; /* #111827 */
-  --graphite-bar-2: 215 28% 17%; /* #1F2937 悬停 */
-  --graphite-ink: 213 27% 84%; /* #CBD5E1 侧栏文字 */
-  --graphite-dim: 215 20% 65%; /* #94A3B8 次要文字 */
+  --graphite-bar: 222 47% 11%;
+  --graphite-bar-2: 215 28% 17%;
+  --graphite-ink: 213 27% 84%;
+  --graphite-dim: 215 20% 65%;
   --graphite-line: 215 25% 22%;
 
-  --el-border-radius-base: 8px;
-  --el-border-radius-small: 6px;
-  --el-border-color: hsl(220 13% 88%);
-  --el-border-color-light: hsl(220 13% 91%);
-  --el-border-color-lighter: hsl(220 14% 94%);
+  /* ---- 设计系统变量（2.0） ---- */
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-3: #f1f5f9;
+  --line: #e7ebf0;
+  --line-strong: #dce3ec;
+  --ink: #0b1220;
+  --ink-2: #334155;
+  --ink-3: #64748b;
+  --brand: #0f766e;
+  --brand-bright: #14b8a6;
+  --brand-soft: rgb(15 118 110 / 8%);
+  --radius-card: 14px;
+  --radius-ctl: 9px;
+  --shadow-1: 0 1px 2px rgb(15 23 42 / 6%);
+  --shadow-2:
+    0 1px 2px rgb(15 23 42 / 6%), 0 12px 28px -18px rgb(15 23 42 / 22%);
+  --shadow-3:
+    0 2px 4px rgb(15 23 42 / 7%), 0 18px 40px -20px rgb(15 23 42 / 30%);
+  /* 画布压深一档，让白色卡片和画布真正分层（原来接近纯白，卡片浮不起来） */
+  --canvas: linear-gradient(180deg, #f2f5fa 0%, #ecf1f7 100%);
+
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-border-color: hsl(216 24% 90%);
+  --el-border-color-light: hsl(216 24% 92%);
+  --el-border-color-lighter: hsl(216 24% 94%);
   --el-text-color-primary: hsl(222 47% 11%);
   --el-text-color-regular: hsl(222 30% 22%);
   --el-text-color-secondary: hsl(215 16% 47%);
-  --el-fill-color-light: hsl(210 16% 96%);
-  --el-bg-color-page: hsl(210 20% 98%);
+  --el-fill-color-light: hsl(214 30% 96%);
+  --el-bg-color-page: hsl(214 32% 97%);
 }
 
-/* 深色模式：画布与分隔线跟着变深，侧栏保持石墨黑 */
+/* 深色模式：画布/卡片/描边整体换色，侧栏保持石墨黑 */
 html.dark[data-ui='graphite'] {
   --background-deep: 222 30% 8%;
   --card: 222 30% 11%;
@@ -53,6 +76,24 @@ html.dark[data-ui='graphite'] {
   --muted: 217 24% 15%;
   --muted-foreground: 215 20% 65%;
   --el-bg-color-page: hsl(222 30% 8%);
+
+  --surface: #151a23;
+  --surface-2: #11161f;
+  --surface-3: #0e131b;
+  --line: #232a36;
+  --line-strong: #2c3542;
+  --ink: #e2e8f0;
+  --ink-2: #cbd5e1;
+  --ink-3: #94a3b8;
+  --brand: #2dd4bf;
+  --brand-bright: #5eead4;
+  --brand-soft: rgb(45 212 191 / 12%);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-2:
+    0 1px 2px rgb(0 0 0 / 30%), 0 10px 24px -16px rgb(0 0 0 / 55%);
+  --shadow-3:
+    0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -20px rgb(0 0 0 / 65%);
+  --canvas: linear-gradient(180deg, #0a0e15 0%, #0d121a 100%);
 }
 
 html[data-ui='graphite'] body {
@@ -60,33 +101,36 @@ html[data-ui='graphite'] body {
   background: hsl(var(--background-deep));
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.005em;
 }
 
-/* ---------- 侧栏：石墨底、悬停淡白、选中青绿 ---------- */
+/* ---------- 侧栏：石墨渐变、悬停淡白、选中青绿药丸 ---------- */
 html[data-ui='graphite'] .bg-sidebar {
-  background-color: hsl(var(--graphite-bar)) !important;
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgb(20 184 166 / 10%), transparent 60%),
+    linear-gradient(180deg, #0b1220 0%, #0f172a 55%, #111827 100%) !important;
   border-right: 0 !important;
   color: hsl(var(--graphite-ink));
+  box-shadow: inset -1px 0 0 rgb(255 255 255 / 4%);
 }
 
 html[data-ui='graphite'] aside .vben-menu {
-  --menu-background-color: var(--graphite-bar);
+  --menu-background-color: transparent;
   --menu-item-background-color: transparent;
   --menu-item-color: hsl(var(--graphite-ink));
   --menu-item-hover-color: hsl(210 40% 98%);
   --menu-item-hover-background-color: rgb(255 255 255 / 6%);
-  --menu-item-active-color: hsl(172 66% 66%);
-  --menu-item-active-background-color: rgb(45 212 191 / 14%);
+  --menu-item-active-color: #5eead4;
+  --menu-item-active-background-color: rgb(45 212 191 / 12%);
   --menu-submenu-hover-color: hsl(210 40% 98%);
   --menu-submenu-hover-background-color: rgb(255 255 255 / 6%);
-  --menu-submenu-active-color: hsl(172 66% 66%);
-  --menu-submenu-background-color: var(--graphite-bar);
-  --menu-item-radius: 8px;
-  --menu-item-margin-x: 8px;
+  --menu-submenu-active-color: #5eead4;
+  --menu-submenu-background-color: transparent;
+  --menu-item-radius: 10px;
+  --menu-item-margin-x: 10px;
   --menu-font-size: 13.5px;
 }
 
-/* 侧栏里主色用亮青绿，深底上才看得清（只作用于侧栏，弹出菜单仍用全局主色） */
 html[data-ui='graphite'] aside .vben-menu {
   --primary: 172 66% 62%;
 }
@@ -97,7 +141,9 @@ html[data-ui='graphite'] aside .vben-menu .vben-menu__item.is-active * {
 }
 
 html[data-ui='graphite'] aside .vben-menu .vben-menu__item.is-active {
-  box-shadow: inset 3px 0 0 hsl(172 66% 55%);
+  box-shadow:
+    inset 3px 0 0 #2dd4bf,
+    0 6px 18px -14px rgb(45 212 191 / 70%);
 }
 
 html[data-ui='graphite'] aside .vben-menu .vben-sub-menu-content:hover,
@@ -105,7 +151,7 @@ html[data-ui='graphite'] aside .vben-menu .vben-menu__item:hover {
   color: hsl(210 40% 98%);
 }
 
-/* 品牌区：石墨底上的白色品牌字（VbenLogo 根节点没有 .vben-logo 类，按 aside 里的元素命中） */
+/* 品牌区 */
 html[data-ui='graphite'] aside a[href] {
   padding-left: 14px;
   gap: 10px;
@@ -115,19 +161,20 @@ html[data-ui='graphite'] aside a[href] {
 html[data-ui='graphite'] aside .app-brand-name {
   color: hsl(210 40% 98%);
   font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
 }
 
-/* 品牌图标是深底白标，直接放在石墨底上几乎看不见：垫一块白色小圆角底板 */
 html[data-ui='graphite'] aside img {
   box-sizing: border-box;
   width: 26px;
   height: 26px;
   padding: 3px;
   background: #fff;
-  border-radius: 7px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px -6px rgb(0 0 0 / 60%);
 }
 
-/* 侧栏底部的折叠按钮：跟着石墨底走，不要默认的白方块 */
 html[data-ui='graphite'] .vben-sidebar-collapse-btn {
   color: hsl(var(--graphite-dim));
   background: transparent;
@@ -140,7 +187,6 @@ html[data-ui='graphite'] .vben-sidebar-collapse-btn:hover {
 }
 
 /* ---------- mac 无边框窗口：红绿灯压在侧栏左上角 ---------- */
-/* 只留一条 40px 高、72px 宽的拖动条给红绿灯，其余区域 no-drag，避免侧栏菜单点不动 */
 html[data-ui='graphite'][data-shell='darwin'] aside::before {
   content: '';
   position: fixed;
@@ -161,18 +207,28 @@ html[data-ui='graphite'][data-shell='darwin'] aside a[href] {
   padding-left: 76px;
 }
 
-/* 全屏抽屉/弹窗会盖住侧栏，标题同样要给红绿灯让位 */
-html[data-ui='graphite'][data-shell='darwin'] .promotion-drawer .el-drawer__header,
-html[data-ui='graphite'][data-shell='darwin'] .el-drawer[style*='100%'] .el-drawer__header,
-html[data-ui='graphite'][data-shell='darwin'] .el-dialog.is-fullscreen .el-dialog__header {
+html[data-ui='graphite'][data-shell='darwin']
+  .promotion-drawer
+  .el-drawer__header,
+html[data-ui='graphite'][data-shell='darwin']
+  .el-drawer[style*='100%']
+  .el-drawer__header,
+html[data-ui='graphite'][data-shell='darwin']
+  .el-dialog.is-fullscreen
+  .el-dialog__header {
   padding-left: 88px;
 }
 
-/* ---------- 顶栏：白底 + 发丝线，整条可拖窗口 ---------- */
+/* ---------- 顶栏：半透明白 + 毛玻璃，发丝线 ---------- */
 html[data-ui='graphite'] .bg-header {
-  background-color: hsl(var(--background));
-  border-bottom: 1px solid hsl(var(--border));
+  background: rgb(255 255 255 / 78%);
+  border-bottom: 1px solid var(--line);
   -webkit-app-region: drag;
+  backdrop-filter: saturate(180%) blur(14px);
+}
+
+html.dark[data-ui='graphite'] .bg-header {
+  background: rgb(17 22 31 / 78%);
 }
 
 html[data-ui='graphite'] .bg-header button,
@@ -186,8 +242,12 @@ html[data-ui='graphite'] .bg-header .app-status {
   -webkit-app-region: no-drag;
 }
 
+html[data-ui='graphite'] .bg-header button {
+  border-radius: 9px;
+}
+
 html[data-ui='graphite'] .bg-header button:hover {
-  background-color: hsl(var(--muted));
+  background-color: var(--surface-3);
 }
 
 /* 顶栏状态胶囊 */
@@ -195,12 +255,13 @@ html[data-ui='graphite'] .app-status {
   display: inline-flex;
   align-items: center;
   gap: 14px;
+  height: 28px;
   margin-right: 6px;
-  padding: 0 10px;
-  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
+  background: var(--surface-2);
+  color: var(--ink-3);
   font-size: 11.5px;
   user-select: none;
   -webkit-app-region: no-drag;
@@ -208,7 +269,7 @@ html[data-ui='graphite'] .app-status {
 
 html[data-ui='graphite'] .app-status,
 html[data-ui='graphite'] .app-status * {
-  color: hsl(var(--muted-foreground));
+  color: var(--ink-3);
 }
 
 html[data-ui='graphite'] .app-status__item {
@@ -239,7 +300,12 @@ html[data-ui='graphite'] .app-status__dot.is-bad {
   box-shadow: 0 0 0 3px rgb(239 68 68 / 18%);
 }
 
-/* ---------- 标签栏：去掉胶囊，改成下划线选中 ---------- */
+/* 面包屑在 48px 顶栏里被挤成两行还被裁掉：标签页已经表达位置，桌面端直接隐藏 */
+html[data-ui='graphite'] .vben-breadcrumb {
+  display: none;
+}
+
+/* ---------- 标签栏：下划线选中 ---------- */
 html[data-ui='graphite'] .tabs-chrome__background,
 html[data-ui='graphite'] .tabs-chrome__background-before,
 html[data-ui='graphite'] .tabs-chrome__background-after,
@@ -254,27 +320,27 @@ html[data-ui='graphite'] .tabs-chrome__item {
   border-radius: 0;
   border-bottom: 2px solid transparent;
   background: transparent !important;
-  color: hsl(var(--muted-foreground));
-  transition: color 0.14s ease, border-color 0.14s ease;
+  color: var(--ink-3);
+  transition:
+    color 0.14s ease,
+    border-color 0.14s ease;
 }
 
 html[data-ui='graphite'] .tabs-chrome__item:hover {
   background: transparent !important;
-  color: hsl(var(--foreground));
+  color: var(--ink);
 }
 
 html[data-ui='graphite'] .tabs-chrome__item.is-active {
-  color: hsl(var(--primary));
+  color: var(--brand);
   font-weight: 600;
-  border-bottom-color: hsl(var(--primary));
+  border-bottom-color: var(--brand);
 }
 
-html[data-ui='graphite'] .tabs-chrome__item.is-active *,
-html[data-ui='graphite'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
-  color: hsl(var(--primary));
-}
-
-html[data-ui='graphite'] .tabs-chrome__item.is-active .tabs-chrome__background-content {
+html[data-ui='graphite']
+  .tabs-chrome__item.is-active
+  .tabs-chrome__background-content {
+  color: var(--brand);
   background: transparent !important;
 }
 
@@ -282,51 +348,146 @@ html[data-ui='graphite'] .tab-item.is-active {
   background-color: transparent !important;
 }
 
-/* ---------- 内容画布 ---------- */
+/* ---------- 内容画布：轻渐变，让白色卡片浮起来 ---------- */
 html[data-ui='graphite'] main {
-  background-color: hsl(var(--background-deep));
+  background: var(--canvas);
 }
 
 html[data-ui='graphite'] .bg-background-deep {
-  background-color: hsl(var(--background-deep));
+  background: var(--canvas);
 }
 
-/* 卡片：白底 + 发丝线，不要阴影 */
+/* ---------- 卡片 ---------- */
 html[data-ui='graphite'] .el-card {
-  border: 1px solid hsl(var(--border));
-  border-radius: 10px;
-  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
 }
 
 html[data-ui='graphite'] .el-card__header {
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--line);
   font-weight: 600;
 }
 
-/* ---------- 按钮 / 表单：小圆角、克制的背景 ---------- */
+/* ---------- 按钮：9px 圆角，主按钮青绿渐变 + 低强度投影 ---------- */
 html[data-ui='graphite'] .el-button {
-  border-radius: 6px;
+  border-radius: var(--radius-ctl);
   font-weight: 500;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease,
+    filter 0.14s ease;
 }
 
-html[data-ui='graphite'] .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+html[data-ui='graphite']
+  .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  /* element-overrides.css 用 !important 给主按钮铺了实心底色，这里必须同级覆盖才用得上渐变 */
+  background-color: transparent !important;
+  background-image: linear-gradient(135deg, #0f766e, #14b8a6) !important;
+  border-color: transparent !important;
+  box-shadow: 0 6px 16px -10px rgb(15 118 110 / 70%);
+}
+
+html[data-ui='graphite']
+  .el-button--primary:not(.is-link):not(.is-text):not(.is-plain):hover {
+  filter: brightness(1.05);
+}
+
+/* 默认按钮（Element 的 type=default 不会加 el-button--default 类，只能按「无类型」匹配）：
+   浅色白底、深色卡片底，否则暗色下会冒出白底黑字 */
+html[data-ui='graphite']
+  .el-button:not(.el-button--primary):not(.el-button--success):not(
+    .el-button--warning
+  ):not(.el-button--danger):not(.el-button--info):not(.is-link):not(.is-text):not(
+    .is-plain
+  ) {
+  color: var(--ink-2);
+  background-color: var(--surface);
+  border-color: var(--line-strong);
+}
+
+html[data-ui='graphite']
+  .el-button:not(.el-button--primary):not(.el-button--success):not(
+    .el-button--warning
+  ):not(.el-button--danger):not(.el-button--info):not(.is-link):not(.is-text):not(
+    .is-plain
+  ):hover {
+  color: var(--brand);
+  background-color: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+}
+
+/* 次要主按钮：淡青绿底 + 主色文字，和实心主按钮拉开层级。
+   layout-unified.css 里 plain 被强制成实心并用 !important，这里必须同级覆盖 */
+html[data-ui='graphite']
+  .el-button--primary.is-plain:not(.is-link):not(.is-text) {
+  color: var(--brand) !important;
+  background-color: var(--brand-soft) !important;
+  background-image: none !important;
+  border-color: color-mix(in srgb, var(--brand) 26%, transparent) !important;
   box-shadow: none;
 }
 
-html[data-ui='graphite'] .el-button--default:not(.is-link):not(.is-text) {
-  background-color: hsl(var(--card));
-  border-color: hsl(var(--input));
+html[data-ui='graphite']
+  .el-button--primary.is-plain:not(.is-link):not(.is-text):hover {
+  color: #fff !important;
+  background-color: transparent !important;
+  background-image: linear-gradient(135deg, #0f766e, #14b8a6) !important;
+  border-color: transparent !important;
 }
 
+/* 危险按钮（描边款）：淡红底，不再大块实心红 */
+html[data-ui='graphite']
+  .el-button--danger.is-plain:not(.is-link):not(.is-text) {
+  color: hsl(0 70% 42%);
+  background: hsl(0 72% 51% / 8%);
+  border-color: hsl(0 72% 51% / 22%);
+  box-shadow: none;
+}
+
+html[data-ui='graphite']
+  .el-button--danger.is-plain:not(.is-link):not(.is-text):hover {
+  color: #fff;
+  background: hsl(0 72% 51%);
+  border-color: transparent;
+}
+
+/* 查询表单里的「重置」：中性描边，避免灰色实心看起来像禁用 */
+html[data-ui='graphite']
+  .el-button--info:not(.is-link):not(.is-text):not(.is-plain) {
+  color: var(--ink-2);
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+html[data-ui='graphite']
+  .el-button--info:not(.is-link):not(.is-text):not(.is-plain):hover {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+}
+
+/* ---------- 输入类控件 ---------- */
 html[data-ui='graphite'] .el-input__wrapper,
 html[data-ui='graphite'] .el-select__wrapper,
 html[data-ui='graphite'] .el-textarea__inner,
 html[data-ui='graphite'] .el-date-editor.el-input__wrapper,
 html[data-ui='graphite'] .el-input-number .el-input__wrapper {
-  border-radius: 6px;
-  background-color: hsl(var(--card));
-  box-shadow: 0 0 0 1px hsl(var(--input)) inset;
+  border-radius: var(--radius-ctl);
+  background-color: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong) inset;
+  transition:
+    box-shadow 0.14s ease,
+    background-color 0.14s ease;
+}
+
+html[data-ui='graphite'] .el-input__wrapper:hover,
+html[data-ui='graphite'] .el-select__wrapper:hover {
+  box-shadow:
+    0 0 0 1px var(--line-strong) inset,
+    0 1px 2px rgb(15 23 42 / 4%);
 }
 
 html[data-ui='graphite'] .el-input__wrapper:focus-within,
@@ -334,10 +495,12 @@ html[data-ui='graphite'] .el-select__wrapper:focus-within,
 html[data-ui='graphite'] .el-input__wrapper.is-focus,
 html[data-ui='graphite'] .el-select__wrapper.is-focused,
 html[data-ui='graphite'] .el-textarea__inner:focus {
-  box-shadow: 0 0 0 1px hsl(var(--primary)) inset, 0 0 0 3px hsl(var(--primary) / 14%);
+  background-color: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--brand) inset,
+    0 0 0 3px rgb(15 118 110 / 12%);
 }
 
-/* 输入框内层不画轮廓，只由外层包装画一圈 */
 html[data-ui='graphite'] .el-input__inner:focus-visible,
 html[data-ui='graphite'] .el-textarea__inner:focus-visible,
 html[data-ui='graphite'] .el-select__input:focus-visible,
@@ -357,18 +520,18 @@ html[data-ui='graphite'] .el-form-item.is-error .el-select__wrapper {
 
 html[data-ui='graphite'] .el-input.is-disabled .el-input__wrapper,
 html[data-ui='graphite'] .el-textarea.is-disabled .el-textarea__inner {
-  background-color: hsl(var(--muted));
+  background-color: var(--surface-2);
   cursor: not-allowed;
 }
 
 /* ---------- 表格 / 标签 / 分页 ---------- */
 html[data-ui='graphite'] .el-table {
-  --el-table-border-color: hsl(var(--border));
-  --el-table-header-bg-color: hsl(210 20% 98%);
-  --el-table-row-hover-bg-color: hsl(174 60% 97%);
-  --el-table-header-text-color: hsl(var(--muted-foreground));
-  border-radius: 8px;
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: var(--surface-2);
+  --el-table-row-hover-bg-color: rgb(15 118 110 / 5%);
+  --el-table-header-text-color: var(--ink-3);
   overflow: hidden;
+  border-radius: var(--radius-card);
 }
 
 html[data-ui='graphite'] .el-table th.el-table__cell {
@@ -384,8 +547,8 @@ html[data-ui='graphite'] .el-statistic__content {
 }
 
 html[data-ui='graphite'] .el-tag {
-  border-radius: 6px;
   border-color: transparent;
+  border-radius: 999px;
   font-weight: 500;
 }
 
@@ -403,38 +566,302 @@ html[data-ui='graphite'] .el-tag--danger {
 }
 html[data-ui='graphite'] .el-tag--primary,
 html[data-ui='graphite'] .el-tag--info {
-  background-color: hsl(var(--primary) / 10%);
-  color: hsl(var(--primary));
+  background-color: var(--brand-soft);
+  color: var(--brand);
 }
 
 html[data-ui='graphite'] .el-pagination.is-background .el-pager li {
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 /* ---------- 弹层 ---------- */
 html[data-ui='graphite'] .el-dialog,
 html[data-ui='graphite'] .el-message-box {
-  border-radius: 12px;
-  box-shadow: 0 1px 3px hsl(222 47% 11% / 10%), 0 18px 40px -20px hsl(222 47% 11% / 35%);
+  border-radius: 16px;
+  box-shadow: var(--shadow-3);
+}
+
+html[data-ui='graphite'] .el-dialog__header {
+  padding-bottom: 10px;
 }
 
 html[data-ui='graphite'] .el-popper.is-light,
 html[data-ui='graphite'] .el-dropdown__popper.el-popper,
 html[data-ui='graphite'] .el-select__popper.el-popper {
-  border-radius: 8px;
-  border: 1px solid hsl(var(--border));
-  box-shadow: 0 1px 2px hsl(222 47% 11% / 6%), 0 12px 24px -18px hsl(222 47% 11% / 30%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-2);
 }
 
 html[data-ui='graphite'] .el-dropdown-menu__item,
 html[data-ui='graphite'] .el-select-dropdown__item {
-  border-radius: 6px;
+  border-radius: 8px;
   margin: 2px 6px;
 }
 
 html[data-ui='graphite'] .el-tabs__active-bar {
   height: 2px;
   border-radius: 2px;
+}
+
+/* ---------- 页面级容器（投屏矩阵 / 调度中心共用） ---------- */
+html[data-ui='graphite'] .left-panel,
+html[data-ui='graphite'] .main-content {
+  border-radius: var(--radius-card);
+}
+
+html[data-ui='graphite'] .left-panel {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+/* 投屏矩阵的筛选条、工具栏统一成白色卡片，让页面有分区感（只作用于矩阵页，
+   其它页面也有 .toolbar，不做全局改写） */
+html[data-ui='graphite'] .matrix-view .filter-panel,
+html[data-ui='graphite'] .matrix-view .toolbar {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+/* 工具栏按钮紧凑一档，窗口窄时不至于叠成三行 */
+html[data-ui='graphite'] .matrix-view .toolbar .btn-action {
+  height: 30px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: var(--radius-ctl);
+}
+
+/* 除了「搜索」，其余操作按钮一律白底描边：一排七个主色实心按钮太吵 */
+html[data-ui='graphite']
+  .matrix-view
+  .toolbar
+  .el-button--primary:not(.btn-search):not(.is-plain):not(.is-link):not(
+    .is-text
+  ) {
+  /* element-overrides.css 的实心底色带 !important，白底描边必须同级声明 */
+  color: var(--ink-2) !important;
+  background-color: var(--surface) !important;
+  background-image: none !important;
+  border-color: var(--line-strong) !important;
+  box-shadow: none;
+}
+
+html[data-ui='graphite']
+  .matrix-view
+  .toolbar
+  .el-button--primary:not(.btn-search):not(.is-plain):not(.is-link):not(
+    .is-text
+  ):hover {
+  color: var(--brand) !important;
+  background-color: var(--brand-soft) !important;
+  background-image: none !important;
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent) !important;
+}
+
+/* 概览卡片：14px 圆角 + 低强度阴影，数字略收紧 */
+html[data-ui='graphite'] .stats-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+html[data-ui='graphite'] .stats-card .metric .num {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+html[data-ui='graphite'] .refresh-btn {
+  border-color: var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+/* 项目侧栏：条目做成药丸，选中填充青绿淡底 */
+html[data-ui='graphite'] .project-item {
+  border-radius: 10px;
+}
+
+html[data-ui='graphite'] .project-item.active {
+  border-color: rgb(15 118 110 / 22%);
+  background: var(--brand-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+
+/* ---------- 列表页：vben vxe 表格统一为「白卡片 + 淡色查询条 + 发丝线表格」 ---------- */
+html[data-ui='graphite'] .h-full.p-4 > .vben-vxe-grid-root,
+html[data-ui='graphite']
+  .h-full.p-4
+  > *:has(> .vben-vxe-grid-root)
+  > .vben-vxe-grid-root {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-2);
+}
+
+/* 查询区：淡色底 + 发丝线，和表格区分开（保留 vxe 自带的 8px 内边距，
+   它按工具栏/分页的默认高度算表格高度，改高度会让分页被裁） */
+html[data-ui='graphite'] .vben-vxe-grid-root .vxe-grid--form-wrapper {
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+/* 暗色下查询条比卡片略亮一点，别做成黑洞 */
+html.dark[data-ui='graphite'] .vben-vxe-grid-root .vxe-grid--form-wrapper {
+  background: #171d28;
+}
+
+html[data-ui='graphite'] .vben-vxe-grid-root .vxe-grid--form-wrapper > div {
+  padding: 12px 16px 10px !important;
+}
+
+/* 关掉 vxe 根节点自己的滚动（差 7px 会多出一条浏览器原生横向滚动条），
+   表格的滚动由内部 viewport 负责 */
+html[data-ui='graphite'] .vben-vxe-grid-root > .vxe-grid {
+  overflow: hidden;
+}
+
+html[data-ui='graphite'] .vben-vxe-grid-root .vxe-grid--form-wrapper label {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* 工具栏：只加左右留白，高度必须保持 48px（vxe 按它算表格高度） */
+html[data-ui='graphite'] .vben-vxe-grid-root .vxe-toolbar {
+  padding: 0 12px;
+  background: transparent;
+}
+
+/* 工具按钮：圆形青色实心太跳，改成白色描边小方块 */
+html[data-ui='graphite'] .vben-vxe-grid-root .vxe-tools--wrapper .vxe-button,
+html[data-ui='graphite'] .vben-vxe-grid-root .vxe-tools--operate .vxe-button {
+  width: 32px;
+  height: 32px;
+  color: var(--ink-3) !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-ctl) !important;
+  transition:
+    color 0.14s ease,
+    border-color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+html[data-ui='graphite']
+  .vben-vxe-grid-root
+  .vxe-tools--wrapper
+  .vxe-button:hover,
+html[data-ui='graphite']
+  .vben-vxe-grid-root
+  .vxe-tools--operate
+  .vxe-button:hover {
+  color: var(--brand) !important;
+  background: var(--brand-soft) !important;
+  border-color: color-mix(in srgb, var(--brand) 32%, transparent) !important;
+}
+
+/* 表格：去掉彩色表头，表头做浅色小字，正文左对齐、行高略放 */
+html[data-ui='graphite'] .vxe-table {
+  --vxe-ui-table-header-background-color: var(--surface-2);
+  --vxe-ui-table-row-hover-background-color: var(--brand-soft);
+  --vxe-ui-table-border-color: var(--line);
+}
+
+html[data-ui='graphite'] .vxe-table .vxe-header--column {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+html[data-ui='graphite'] .vxe-table .vxe-header--column .vxe-cell {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+html[data-ui='graphite'] .vxe-table .vxe-body--row .vxe-body--column {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+html[data-ui='graphite'] .vxe-table .vxe-body--column .vxe-cell {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+html[data-ui='graphite'] .vxe-table--body .vxe-body--row:hover > td {
+  background-color: var(--brand-soft) !important;
+}
+
+/* 分页：当前页做成主色药丸，其余保持安静；高度固定 36px，只加左右留白 */
+html[data-ui='graphite'] .vxe-pager {
+  padding: 0 12px;
+}
+
+html[data-ui='graphite'] .vxe-pager .vxe-pager--num-btn {
+  border-radius: 8px;
+}
+
+html[data-ui='graphite'] .vxe-pager .vxe-pager--num-btn.is--active {
+  color: #fff;
+  background-color: var(--brand);
+  border-color: var(--brand);
+}
+
+html[data-ui='graphite'] .vxe-pager .vxe-pager--total {
+  color: var(--ink-3);
+}
+
+/* 操作列里的文字按钮：13px，主色统一 */
+html[data-ui='graphite'] .vxe-table .el-button.is-link {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------- 数据中心（矩阵账号数据监控）：外层卡片 + 表格同款质感 ---------- */
+html[data-ui='graphite'] .activity-page {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-2);
+}
+
+html[data-ui='graphite'] .activity-page .filter-section {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+html[data-ui='graphite'] .activity-page .el-table {
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: var(--surface-2);
+  --el-table-header-text-color: var(--ink-3);
+  --el-table-row-hover-bg-color: var(--brand-soft);
+}
+
+html[data-ui='graphite'] .activity-page .el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* 暗色下 el-table 的默认底色是白的，需要跟卡片同色 */
+html.dark[data-ui='graphite'] .el-table {
+  --el-table-bg-color: var(--surface);
+  --el-table-tr-bg-color: var(--surface);
+  --el-table-header-bg-color: var(--surface-2);
+  --el-table-border-color: var(--line);
+  --el-table-text-color: var(--ink-2);
+  --el-table-header-text-color: var(--ink-3);
+  --el-table-row-hover-bg-color: var(--brand-soft);
 }
 
 /* ---------- 滚动条 / 无障碍 ---------- */
@@ -444,14 +871,14 @@ html[data-ui='graphite'] ::-webkit-scrollbar {
 }
 
 html[data-ui='graphite'] ::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 28%);
+  background: rgb(100 116 139 / 30%);
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
 }
 
 html[data-ui='graphite'] ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 55%);
+  background: rgb(100 116 139 / 55%);
   background-clip: content-box;
 }
 
@@ -460,9 +887,9 @@ html[data-ui='graphite'] ::-webkit-scrollbar-track {
 }
 
 html[data-ui='graphite'] :focus-visible {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

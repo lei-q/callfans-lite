@@ -104,7 +104,24 @@
   gap: 20px;
 }
 
+/* 标题不许被右侧控件挤成竖排（窄窗口下曾被压到 16px 宽，一个字一行） */
+.left_wrap {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 卡片很窄时缩放滑杆和标题放不下一行：让右侧控件整体换行，而不是互相压住 */
+.header_wrap {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
 .right_wrap {
+  flex-wrap: wrap;
+  row-gap: 6px;
+
   :deep(.el-button) {
     & + .el-button {
       margin-left: 0;

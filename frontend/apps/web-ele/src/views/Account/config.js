@@ -9,7 +9,8 @@ export function getFormOptions(
   return {
     collapsed: false,
     commonConfig: {
-      labelWidth: 140,
+      // 中文标签两到四个字，140px 会把输入框推得很散，收紧到 84px
+      labelWidth: 84,
     },
     schema: [
       {
@@ -83,7 +84,7 @@ export function getFormOptions(
 }
 
 export function useColumns() {
-  return [
+  const columns = [
     { type: 'checkbox', width: 50, align: 'center' },
     {
       field: 'appName',
@@ -244,4 +245,12 @@ export function useColumns() {
       title: $t('account.table.operation'),
     },
   ];
+
+  // 文本列统一左对齐（适配器默认整表居中，居中会让宽表读起来很散）；
+  // 复选框列与「操作」列保持居中。
+  return columns.map((column) =>
+    column.type === 'checkbox' || column.field === 'action'
+      ? column
+      : { ...column, align: 'left', headerAlign: 'left' },
+  );
 }

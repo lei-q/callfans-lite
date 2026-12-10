@@ -332,12 +332,25 @@ async function handleDelete(project: Project) {
   gap: 8px;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   margin-bottom: 14px;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: 0.2px;
   line-height: 1.4;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--line, var(--el-border-color-lighter));
+
+  /* 标题前的小青绿点，给侧栏一个视觉锚点 */
+  > span::before {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 8px;
+    vertical-align: 2px;
+    content: '';
+    background: var(--brand, var(--el-color-primary));
+    border-radius: 50%;
+  }
 
   .add-project-btn {
     display: inline-flex;
@@ -367,10 +380,15 @@ async function handleDelete(project: Project) {
 
   .search-label {
     flex-shrink: 0;
-    color: var(--el-text-color-regular);
-    font-size: 13px;
+    color: var(--ink-3, var(--el-text-color-secondary));
+    font-size: 12px;
     line-height: 1.4;
     white-space: nowrap;
+  }
+
+  :deep(.el-input__wrapper) {
+    background: var(--surface-2, var(--el-fill-color-light));
+    box-shadow: 0 0 0 1px var(--line, var(--el-border-color-lighter)) inset;
   }
 
   .search-input {

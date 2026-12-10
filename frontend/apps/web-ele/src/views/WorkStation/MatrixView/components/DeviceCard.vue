@@ -537,29 +537,34 @@ function handleClick(e: MouseEvent) {
   overflow: hidden;
   cursor: pointer;
   user-select: none;
-  /* 格子色块：托盘边边更深，格子略亮 */
-  background: #fff;
-  border: 2px solid transparent;
-  border-radius: var(--el-border-radius-base);
-  box-shadow: none;
+  /* 卡片：白底 + 发丝线 + 悬停轻浮起 */
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #e7ebf0);
+  border-radius: 12px;
+  box-shadow: var(--shadow-1, 0 1px 2px rgb(15 23 42 / 5%));
   transition:
     border-color 0.15s,
     box-shadow 0.15s,
+    transform 0.15s,
     opacity 0.15s;
 
   &:hover {
-    border-color: transparent;
+    border-color: var(--line-strong, #dce3ec);
+    box-shadow: var(--shadow-2, 0 10px 24px -16px rgb(15 23 42 / 18%));
+    transform: translateY(-1px);
   }
 
-  /* 选中：2px 主题色，避免过粗 */
+  /* 选中：主题色描边 + 外圈光晕 */
   &.selected {
-    border-color: var(--el-color-primary);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 25%, transparent);
+    border-color: var(--brand, var(--el-color-primary));
+    box-shadow:
+      0 0 0 2px rgb(15 118 110 / 16%),
+      var(--shadow-2, 0 10px 24px -16px rgb(15 23 42 / 18%));
   }
 
   /* 关机：略灰于在线白底，只做轻微区分（选中/悬停也保持） */
   &.is-offline {
-    background: #f7f8fa;
+    background: var(--surface-2, #f7f8fa);
   }
 
   &.is-offline.selected {
@@ -645,32 +650,36 @@ function handleClick(e: MouseEvent) {
   }
 }
 
-/* 暗色：格子亮于行托盘边边，空卡也能看出块 */
+/* 暗色：卡片亮于画布，描边和阴影跟随主题变量 */
 html.dark .device-card {
-  background: #1c1f27;
-  border-color: transparent;
-  box-shadow: none;
+  background: var(--surface, #151a23);
+  border-color: var(--line, #232a36);
+  box-shadow: var(--shadow-1, 0 1px 2px rgb(0 0 0 / 30%));
 
   .card-op-loading {
     background: rgb(0 0 0 / 45%);
   }
 
-  /* 暗色下须重新声明，否则会被上面的 transparent 盖掉 */
-  &.selected {
-    border-color: var(--el-color-primary);
-    box-shadow: 0 0 0 1px
-      color-mix(in srgb, var(--el-color-primary) 40%, transparent);
+  &:hover {
+    border-color: var(--line-strong, #2c3542);
+    box-shadow: var(--shadow-2, 0 10px 24px -16px rgb(0 0 0 / 55%));
   }
 
-  /* 关机：暗色下略浅于在线卡，选中/悬停也保持 */
+  &.selected {
+    border-color: var(--brand, var(--el-color-primary));
+    box-shadow:
+      0 0 0 2px rgb(45 212 191 / 22%),
+      var(--shadow-2, 0 10px 24px -16px rgb(0 0 0 / 55%));
+  }
+
+  /* 关机：暗色下略亮于在线卡，选中/悬停也保持 */
   &.is-offline {
-    background: #242832;
+    background: var(--surface-2, #11161f);
   }
 
   &.is-offline.selected {
-    border-color: var(--el-color-primary);
-    box-shadow: 0 0 0 1px
-      color-mix(in srgb, var(--el-color-primary) 40%, transparent);
+    border-color: var(--brand, var(--el-color-primary));
+    box-shadow: 0 0 0 2px rgb(45 212 191 / 22%);
   }
 
   &.project-highlight,
