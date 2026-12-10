@@ -57,6 +57,47 @@ const maskedTo = ref('');
 const cooldown = ref(0);
 let timer: ReturnType<typeof setInterval> | undefined;
 
+/** 「记住账号」：只记手机号/邮箱和账号类型，密码永远不会写进本地存储 */
+const REMEMBER_KEY = 'callfans.lite.login.remember';
+const rememberAccount = ref(true);
+
+function loadRemembered(): null | { identifier: string; realm: CloudRealm } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REMEMBER_KEY) || 'null');
+    if (raw && typeof raw.identifier === 'string' && raw.identifier) {
+      return { identifier: raw.identifier, realm: raw.realm === 'business' ? 'business' : 'consumer' };
+    }
+  } catch {
+    /* 存储不可用就当没记住 */
+  }
+  return null;
+}
+
+/** 登录成功后写入（取消勾选则清除）；只存账号，不存密码 */
+function saveRemembered() {
+  try {
+    if (!rememberAccount.value) {
+      localStorage.removeItem(REMEMBER_KEY);
+      return;
+    }
+    const id = identifier.value.trim();
+    if (!id) return;
+    localStorage.setItem(REMEMBER_KEY, JSON.stringify({ identifier: id, realm: realm.value }));
+  } catch {
+    /* 存储不可用就算了 */
+  }
+}
+
+/** 取消勾选时立刻删掉已记住的账号，不等下次登录 */
+function onRememberChange(value: boolean | number | string) {
+  if (value) return;
+  try {
+    localStorage.removeItem(REMEMBER_KEY);
+  } catch {
+    /* 存储不可用就算了 */
+  }
+}
+
 function startCooldown(sec: number) {
   cooldown.value = Math.max(sec, 60); // 未知账号会回 0，界面统一按 60 秒，避免暴露账号是否存在
   clearInterval(timer);
@@ -80,6 +121,13 @@ function resetForm(next: Mode) {
 }
 
 onMounted(async () => {
+  // 先填上次登录的账号，再按本机绑定信息校正账号类型
+  const remembered = loadRemembered();
+  if (remembered) {
+    identifier.value = remembered.identifier;
+    realm.value = remembered.realm;
+    rememberAccount.value = true;
+  }
   const err = route.query.cloudError;
   if (err) {
     ElMessage.error(String(err));
@@ -88,13 +136,19 @@ onMounted(async () => {
   const r = await cloudIdentityApi();
   if (r.ok && r.data?.bound) {
     boundAccount.value = String(r.data.account || '');
-    if (r.data.realm) { realm.value = r.data.realm; realmLocked.value = true; }
+    if (r.data.realm) {
+      // 记住的账号类型和本机绑定的一致才保留，否则清掉，避免拿错类型的账号去登录
+      if (r.data.realm !== realm.value) identifier.value = '';
+      realm.value = r.data.realm;
+      realmLocked.value = true;
+    }
   }
 });
 onBeforeUnmount(() => clearInterval(timer));
 
 /** 登录成功：带着本机会话令牌走原有的登录收尾（取用户信息、菜单、跳首页） */
 async function finishLogin(token: string) {
+  saveRemembered(); // 账号已在平台验证通过，可以放心记住（密码不记）
   loginPassword.value = '';
   otpCode.value = '';
   otpSession.value = '';
@@ -151,6 +205,7 @@ async function browserLogin() {
     ElMessage.error(cloudErrorText(r));
     return;
   }
+  saveRemembered(); // 去浏览器登录前先记住账号，回来时登录页能自动填好
   location.href = r.data.url; // 当前窗口跳到平台登录页，登录后回到本机 /auth/cloud/callback
 }
 
@@ -281,6 +336,7 @@ async function resetPassword() {
           autocomplete="current-password"
           @keyup.enter="passwordLogin"
         />
+        <el-checkbox v-model="rememberAccount" class="cloud-login__terms" @change="onRememberChange">记住账号，下次打开自动填好</el-checkbox>
         <el-checkbox v-model="loginConsent" class="cloud-login__terms">我已阅读并同意服务条款和隐私政策</el-checkbox>
         <el-button class="cloud-login__go" type="primary" size="large" :loading="busy" @click="passwordLogin">登录</el-button>
       </template>

@@ -166,6 +166,15 @@ const SPLASH = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype h
 @keyframes r{to{transform:rotate(360deg)}}p{margin:4px;opacity:.7;font-size:13px}</style>
 <div class="b">${SPLASH_ICON ? `<img class="i" src="${SPLASH_ICON}" alt="CallFans Lite">` : ''}<h2 style="margin:0">CallFans Lite</h2><p>正在启动本机服务…</p><div class="s"></div></div>`);
 
+/**
+ * 页面地址：带上应用版本号。
+ * index.html 的内容随版本变，但地址不变；不带版本号时 Chromium 会按启发式缓存直接复用，
+ * 升级后渲染进程曾拿到旧版 index.html（引用已不存在的旧 chunk），界面还是上一个版本。
+ */
+function appUrl() {
+  return `${origin}/?v=${encodeURIComponent(app.getVersion())}`;
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700, show: false, title: 'CallFans Lite',
@@ -301,7 +310,7 @@ async function restartBackendForConfig() {
     if (rolledBack) pendingNotices.add('config-rolled-back');
     if (port !== prevPort) pendingNotices.add('port-changed');
     if (win && !win.isDestroyed()) {
-      if (port !== prevPort) await win.loadURL(origin + '/');    // origin 变了，只能整页换地址
+      if (port !== prevPort) await win.loadURL(appUrl());    // origin 变了，只能整页换地址
       else win.webContents.reload();
     }
   } catch (e) {
@@ -395,7 +404,7 @@ async function boot() {
   const ok = await waitReady();
   if (!ok) { if (!quitting && backend) fail('内置后端在 150 秒内没有就绪。'); return; }
   backendReady = true;
-  if (win) await win.loadURL(origin + '/');
+  if (win) await win.loadURL(appUrl());
 }
 
 if (app.isReady() || !app.hasSingleInstanceLock()) { /* 第二实例会在上面退出 */ }
