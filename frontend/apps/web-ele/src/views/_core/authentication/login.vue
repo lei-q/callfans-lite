@@ -41,7 +41,6 @@ const realmLocked = ref(false);
 /** 二次验证（MFA）步骤：后端返回会话号后，等用户输入验证码 */
 const otpSession = ref('');
 const otpCode = ref('');
-const boundAccount = ref('');
 
 // ---- 注册 / 找回共用的两步状态
 const step = ref<1 | 2>(1);
@@ -135,7 +134,6 @@ onMounted(async () => {
   }
   const r = await cloudIdentityApi();
   if (r.ok && r.data?.bound) {
-    boundAccount.value = String(r.data.account || '');
     if (r.data.realm) {
       // 记住的账号类型和本机绑定的一致才保留，否则清掉，避免拿错类型的账号去登录
       if (r.data.realm !== realm.value) identifier.value = '';
@@ -340,7 +338,6 @@ async function resetPassword() {
         <el-checkbox v-model="loginConsent" class="cloud-login__terms">我已阅读并同意服务条款和隐私政策</el-checkbox>
         <el-button class="cloud-login__go" type="primary" size="large" :loading="busy" @click="passwordLogin">登录</el-button>
       </template>
-      <p v-if="boundAccount" class="cloud-login__hint">这台电脑已绑定账号 {{ boundAccount }}，请用同一个账号登录。</p>
       <div class="cloud-login__links">
         <template v-if="realm === 'consumer'">
           <el-button link type="primary" @click="openRegister">注册账号</el-button>

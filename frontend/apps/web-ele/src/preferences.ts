@@ -17,6 +17,8 @@ export const overridesPreferences = defineOverridesPreferences({
     contentCompact: 'wide',
     /** 登录过期直接回登录页：平台账号登录要跳转到平台页面，不能嵌在弹窗里 */
     loginExpiredMode: 'page',
+    /** 桌面版不提供偏好设置面板（见 main.ts 里的强制关闭） */
+    enablePreferences: false,
   },
   theme: {
     mode: 'light',

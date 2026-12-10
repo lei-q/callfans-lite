@@ -20,7 +20,6 @@ import { preferences } from '@vben/preferences';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import TaskForm from '#/components/TaskForm/index.vue';
-import TimeZone from '#/components/TimeZone/index.vue';
 import {
   cancelDetachSystemScheduleOccurrenceApi,
   detachSystemScheduleOccurrenceApi,
@@ -75,7 +74,6 @@ const props = withDefaults(
     lockDataCollection?: boolean;
     /** 板卡负载：按时间格统计的任务数（来自 /system-schedule/board-load） */
     boardSlotStates?: { locked: number[]; occupied: number[] };
-    timeZoneLabel?: string;
   }>(),
   {
     accountIds: () => [],
@@ -92,7 +90,6 @@ const props = withDefaults(
     showAccountInTooltip: true,
     showPlanScheduleSign: true,
     lockDataCollection: false,
-    timeZoneLabel: '',
   },
 );
 
@@ -140,15 +137,6 @@ function formatTaskStatusText(val: unknown) {
   return item?.content ?? s;
 }
 
-const resolvedTimeZoneLabel = computed(() => {
-  const area = fcTimeZoneRef.value;
-  if (!area) return props.timeZoneLabel || '';
-  const key = `fullcalendar.timeZone.${area.abbr}`;
-  const tx = $t(key as any);
-  if (area.abbr && tx !== key) return tx;
-  return area.label || props.timeZoneLabel || '';
-});
-
 function resolveFullCalendarLocale(): CalendarOptions['locale'] {
   switch (preferences.app.locale) {
     case 'zh-CN':
@@ -168,7 +156,6 @@ function resolveFullCalendarLocale(): CalendarOptions['locale'] {
 const wrapperRef = ref<HTMLElement>();
 const fullCalendarRef = ref<any>();
 const taskFormRef = ref<InstanceType<typeof TaskForm> | null>(null);
-const timeZoneRef = ref<InstanceType<typeof TimeZone> | null>(null);
 
 const calendarRecords = ref<PlainEvent[]>([]);
 
@@ -1339,14 +1326,10 @@ function onTaskFormSubmit(taskSchedules: Record<string, any>): void {
   }
 }
 
-/** 时区弹窗确认后：store 变更已由下方 watch 统一处理 */
-function onTimeZoneAfterSuccess() {
-  hideContextMenu();
-}
-
 /**
- * 时区来源既可能是本组件内的弹窗，也可能是顶部工具栏的时区时钟（CloudPhoneLink），
- * 统一在 store 变化处响应：同步日历时区、滚动到今天、通知父组件刷新小日历。
+ * 时区跟系统走、界面上没有切换入口，但 store 变化处仍统一响应一遍
+ * （系统时区若在运行期被改，store 重建后日历要跟着走）：同步日历时区、滚动到今天、
+ * 通知父组件刷新小日历。
  */
 watch(
   () => fcTimeZoneRef.value?.value,
@@ -1916,11 +1899,6 @@ function initDraggable() {
   });
 }
 
-function handleCurrentTimeZoneButtonClick() {
-  hideContextMenu();
-  timeZoneRef.value?.open?.();
-}
-
 /**
  * FC 的 dayMaxEvents 只能是全局数字，无法实现「同一天 ≤2 条全展示，>2 条只展示 1 条」。
  * 月视图不设 dayMaxEvents（全部渲染进 DOM），再在下一帧按格子折叠并挂上自定义「+N more」（点击跳转当日视图）。
@@ -1999,10 +1977,6 @@ const calendarOptions = reactive<CalendarOptions>({
     week: $t('fullcalendar.btnWeek'),
   },
   customButtons: {
-    currentTimeZone: {
-      click: handleCurrentTimeZoneButtonClick,
-      text: resolvedTimeZoneLabel.value,
-    },
     foldTime: {
       click: handleFoldTimeClick,
       text: $t('fullcalendar.expandTime'),
@@ -2069,7 +2043,7 @@ const calendarOptions = reactive<CalendarOptions>({
   firstDay: 1,
   headerToolbar: {
     center: 'title',
-    left: 'prev,next today currentTimeZone foldTime',
+    left: 'prev,next today foldTime',
     right: 'dayGridMonth,timeGridWeek,timeGridDay',
   },
   initialView: 'timeGridWeek',
@@ -2115,14 +2089,9 @@ const calendarOptions = reactive<CalendarOptions>({
   timeZone: fcTimeZoneRef.value.value,
 });
 
-function patchToolbarTimeZoneLabel() {
-  const label = resolvedTimeZoneLabel.value;
-  /** setOption 后需保留 today/foldTime 的 click，避免「今天」按钮无响应 */
+/** setOption 后需保留 today/foldTime 的 click，避免「今天」按钮无响应 */
+function refreshToolbarButtons() {
   calendarOptions.customButtons = {
-    currentTimeZone: {
-      click: handleCurrentTimeZoneButtonClick,
-      text: label,
-    },
     foldTime: {
       click: handleFoldTimeClick,
       text: foldTimeSchedule.value
@@ -2157,7 +2126,7 @@ function applyCalendarLocaleOptions() {
   if (todayBtn) {
     todayBtn.text = $t('fullcalendar.btnToday');
   }
-  patchToolbarTimeZoneLabel();
+  refreshToolbarButtons();
 
   const api = fullCalendarRef.value?.getApi?.();
   if (api) {
@@ -2244,8 +2213,6 @@ watch(
   },
   { immediate: true },
 );
-
-watch(resolvedTimeZoneLabel, () => patchToolbarTimeZoneLabel());
 
 watch(
   () => preferences.app.locale,
@@ -2557,7 +2524,6 @@ defineExpose({
     </Teleport>
 
     <TaskForm ref="taskFormRef" @submit-success="onTaskFormSubmit" />
-    <TimeZone ref="timeZoneRef" @after-success="onTimeZoneAfterSuccess" />
   </div>
 </template>
 

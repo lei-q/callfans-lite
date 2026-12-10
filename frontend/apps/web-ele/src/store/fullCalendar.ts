@@ -14,6 +14,16 @@ export type CalendarTimeZoneArea = {
 
 const STORAGE_KEY = 'timeZone';
 
+/**
+ * 旧版本允许手动选时区并把选择存进 localStorage；现在界面上的时间一律跟系统时区走，
+ * 遗留的那份选择直接清掉，免得升级后仍按旧时区显示。
+ */
+try {
+  localStorage.removeItem(STORAGE_KEY);
+} catch {
+  /* noop */
+}
+
 /** 从 TimeZoneGroups 扁平化构建 value → { label, flag, abbr } 的查找表 */
 const timeZoneLabelMap: Record<string, Pick<CalendarTimeZoneArea, 'abbr' | 'flag' | 'label'>> =
   (() => {
@@ -32,16 +42,8 @@ const timeZoneLabelMap: Record<string, Pick<CalendarTimeZoneArea, 'abbr' | 'flag
     return map;
   })();
 
-function loadFromStorage(): CalendarTimeZoneArea {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as CalendarTimeZoneArea;
-      if (parsed?.value) return parsed;
-    }
-  } catch {
-    /* noop */
-  }
+/** 系统时区（Intl 取到的本机时区）：界面上不再有手动切换入口，只认这一个来源 */
+function systemTimeZoneArea(): CalendarTimeZoneArea {
   const matched = timeZoneLabelMap[LOCAL_TIMEZONE];
   return matched
     ? { label: matched.label, value: LOCAL_TIMEZONE, flag: matched.flag, abbr: matched.abbr }
@@ -49,19 +51,15 @@ function loadFromStorage(): CalendarTimeZoneArea {
 }
 
 export const useFullCalendarStore = defineStore('fullCalendar', () => {
-  const timeZone = ref<CalendarTimeZoneArea>(loadFromStorage());
+  const timeZone = ref<CalendarTimeZoneArea>(systemTimeZoneArea());
 
+  /** 仅内存生效，不落盘：时区统一由系统决定 */
   function setTimeZone(area: CalendarTimeZoneArea) {
     timeZone.value = area;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(area));
-    } catch {
-      /* noop */
-    }
   }
 
   function $reset() {
-    timeZone.value = loadFromStorage();
+    timeZone.value = systemTimeZoneArea();
   }
 
   return {

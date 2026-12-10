@@ -1,4 +1,9 @@
 <script lang="ts" setup>
+/**
+ * 顶栏时钟：只显示本机系统时区下的当前时间。
+ * - 时区跟系统走（Intl 解析出的时区），桌面端不提供手动切换；
+ * - 因此这里只是展示，不响应点击，也不再挂时区选择弹窗。
+ */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -8,7 +13,6 @@ import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
 import { storeToRefs } from 'pinia';
 
-import TimeZone from '#/components/TimeZone/index.vue';
 import { useFullCalendarStore } from '#/store/fullCalendar';
 
 dayjs.extend(utc);
@@ -17,11 +21,10 @@ dayjs.extend(timezone);
 const fullCalendarStore = useFullCalendarStore();
 const { timeZone: fcTimeZoneRef } = storeToRefs(fullCalendarStore);
 
-const timeZoneRef = ref<InstanceType<typeof TimeZone> | null>(null);
 const nowTick = ref(dayjs());
 let clockTimer: ReturnType<typeof setInterval> | undefined;
 
-/** 和 Fullcalendar 工具栏保持同一文案 */
+/** 系统时区的本地化名称（如「中国 • 上海」），和日历工具栏口径一致 */
 const resolvedTimeZoneLabel = computed(() => {
   const area = fcTimeZoneRef.value;
   if (!area) return '';
@@ -37,10 +40,6 @@ const currentTimeText = computed(() => {
   if (!tzValue) return '';
   return nowTick.value.tz(tzValue).format('HH:mm:ss');
 });
-
-function openTimeZone() {
-  timeZoneRef.value?.open?.();
-}
 
 function startClock() {
   if (clockTimer) return;
@@ -62,22 +61,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <el-button
-    v-if="resolvedTimeZoneLabel"
-    class="time-zone-info"
-    link
-    type="primary"
-    :title="$t('timeZone.title')"
-    @click="openTimeZone"
-  >
+  <div v-if="resolvedTimeZoneLabel" class="time-zone-info">
     <span class="time-zone-name">{{ resolvedTimeZoneLabel }}</span>
     <span class="time-zone-sep">：</span>
     <span class="time-zone-time">{{ currentTimeText }}</span>
-  </el-button>
-  <TimeZone ref="timeZoneRef" />
+  </div>
 </template>
 
 <style scoped>
+.time-zone-info {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  margin-right: 4px;
+  color: hsl(var(--foreground));
+  white-space: nowrap;
+}
 .time-zone-name {
   white-space: nowrap;
 }

@@ -7,6 +7,12 @@ import { applyUiTheme, getUiTheme } from '#/utils/ui-theme';
 import { overridesPreferences } from './preferences';
 
 const unifiedLayoutPreferences = {
+  /**
+   * 桌面版不提供偏好设置面板（主题/语言/布局都随系统与产品定好，改错还得清缓存），
+   * 右下角那个悬浮按钮一起去掉。本地缓存优先级高于 overrides，如果只在 preferences.ts
+   * 里关，老用户缓存里留着的 true 还会把按钮带回来，所以这里再强制一次。
+   */
+  app: { enablePreferences: false },
   logo: {
     enable: true,
     fit: 'contain' as const,
