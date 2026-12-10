@@ -457,8 +457,24 @@ async function launch(pkg: string) {
     </div>
     <div class="dt__group">
       <span class="dt__label">{{ $t('live.entry') }}</span>
-      <button type="button" @click="liveOpen = true">
-        {{ $t('live.entryButton') }}
+      <!-- 直播入口做成强调卡片：右侧栏其它组都是普通按钮，这里需要一眼能注意到 -->
+      <button
+        class="dt__live"
+        type="button"
+        :title="$t('live.sideEntryDesc')"
+        @click="liveOpen = true"
+      >
+        <span class="dt__live-mark">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              d="M4.5 7.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z"
+            />
+            <path d="m17.5 9.8 3-1.8v8l-3-1.8" />
+          </svg>
+        </span>
+        <span class="dt__live-text">
+          <b>{{ $t('live.entryButton') }}</b>
+        </span>
       </button>
     </div>
     <LivePanel v-model="liveOpen" :device-id="id" :title="String(title)" />
@@ -660,6 +676,64 @@ async function launch(pkg: string) {
 .dt button:focus-visible {
   outline: 2px solid var(--el-color-primary, #409eff);
   outline-offset: 1px;
+}
+/* 直播入口卡片（比普通按钮更醒目，但不抢设备操作的注意力） */
+.dt .dt__live {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid rgb(15 118 110 / 22%);
+  border-radius: 10px;
+  background: linear-gradient(
+    135deg,
+    rgb(15 118 110 / 6%),
+    rgb(20 184 166 / 3%)
+  );
+  text-align: left;
+}
+.dt .dt__live:hover:not(:disabled) {
+  border-color: rgb(15 118 110 / 45%);
+  background: linear-gradient(
+    135deg,
+    rgb(15 118 110 / 10%),
+    rgb(20 184 166 / 5%)
+  );
+  color: inherit;
+}
+.dt__live-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #0f766e, #14b8a6);
+}
+.dt__live-mark svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.dt__live-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.dt__live-text b {
+  overflow: hidden;
+  color: var(--el-text-color-primary, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .dt__hint {
   margin: 8px 0 0;
