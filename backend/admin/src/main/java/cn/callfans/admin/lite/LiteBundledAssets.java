@@ -21,8 +21,10 @@ import java.util.Arrays;
  * 把随安装包提供的资源释放到数据目录：
  * <ul>
  *   <li>应用图标：{@code classpath:lite/applogo/*} → {@code <home>/storage/social-media/}（已存在则不覆盖；V21 迁移把应用的 logo_path 指向这些文件）；</li>
- *   <li>自动化脚本：{@code classpath:lite/scripts/script/**} → {@code <home>/runtime/scripts/script/}（内容不同才覆盖，脚本随版本更新；
- *       正是 {@link LiteScriptRunner} 在未配置 callfans.lite.script.home 时的查找位置）。</li>
+ *   <li>自动化脚本：{@code classpath:lite/scripts/by-id/<脚本id>.py} → {@code <home>/runtime/scripts/by-id/}
+ *       （一个脚本一个文件，文件名就是 rpa_process 的 id；内容不同才覆盖，随版本更新）。
+ *       旧的按平台/名称分目录的脚本库（{@code <home>/runtime/scripts/script/}）已作废，启动时清掉；
+ *       该目录正是 {@link LiteScriptRunner} 在未配置 callfans.lite.script.home 时的脚本来源。</li>
  * </ul>
  * 释放失败只记日志，不影响启动。
  */
@@ -31,7 +33,8 @@ import java.util.Arrays;
 public class LiteBundledAssets implements ApplicationRunner {
     private static final Log log = LogFactory.getLog(LiteBundledAssets.class);
     private static final String LOGO_ROOT = "classpath*:lite/applogo/";
-    private static final String SCRIPT_ROOT = "classpath*:lite/scripts/script/";
+    private static final String SCRIPT_ROOT = "classpath*:lite/scripts/by-id/";
+    private static final String SCRIPT_MARK = "lite/scripts/by-id/";
 
     private final Path home;
 
@@ -59,13 +62,15 @@ public class LiteBundledAssets implements ApplicationRunner {
     }
 
     private void scripts() throws IOException {
-        Path root = home.resolve("runtime/scripts/script").normalize();
+        Path root = home.resolve("runtime/scripts/by-id").normalize();
+        Files.createDirectories(root);
+        cleanupLegacy(home.resolve("runtime/scripts/script"));
         int n = 0;
         for (Resource r : new PathMatchingResourcePatternResolver().getResources(SCRIPT_ROOT + "**/*.py")) {
             String url = r.getURL().toString();
-            int i = url.lastIndexOf("lite/scripts/script/");
+            int i = url.lastIndexOf(SCRIPT_MARK);
             if (i < 0) continue;
-            Path f = root.resolve(url.substring(i + "lite/scripts/script/".length())).normalize();
+            Path f = root.resolve(url.substring(i + SCRIPT_MARK.length())).normalize();
             if (!f.startsWith(root)) continue;            // 防路径穿越
             byte[] bytes;
             try (InputStream in = r.getInputStream()) { bytes = in.readAllBytes(); }
@@ -77,5 +82,17 @@ public class LiteBundledAssets implements ApplicationRunner {
             n++;
         }
         if (n > 0) log.info("已释放/更新自动化脚本 " + n + " 个 → " + root);
+    }
+
+    /** 删除旧版释放出来的「按脚本名分目录」脚本库；失败不影响启动 */
+    private void cleanupLegacy(Path dir) {
+        Path legacy = dir.toAbsolutePath().normalize();
+        if (!Files.isDirectory(legacy)) return;
+        try (var walk = Files.walk(legacy)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (IOException ignored) { }
+            });
+            log.info("已清理旧脚本库：" + legacy);
+        } catch (IOException e) { log.warn("清理旧脚本库失败（" + legacy + "）：" + e.getMessage()); }
     }
 }

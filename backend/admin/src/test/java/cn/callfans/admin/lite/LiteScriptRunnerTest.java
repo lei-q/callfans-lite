@@ -1,0 +1,38 @@
+package cn.callfans.admin.lite;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 脚本定位：安装包里按「脚本 id = 文件名」查找，带不带连字符都认 */
+class LiteScriptRunnerTest {
+    private static final String ID = "02e2ace0cebf11f18f2a0000054c5638";
+
+    private LiteScriptRunner runner(Path home) {
+        // 没有 DataSource 的 JdbcTemplate：查库会抛异常并被 resolveScript 吞掉，正好只验证随包文件分支
+        return new LiteScriptRunner(new JdbcTemplate(), null, home.toString(), "",
+                "python3", "http://127.0.0.1:4723/wd/hub", 1, 1, 13200,
+                "http://127.0.0.1:13200/rpa-local", "127.0.0.1", "6379", "");
+    }
+
+    @Test
+    void resolvesBundledScriptByProcessId(@TempDir Path home) throws Exception {
+        Path dir = home.resolve("runtime/scripts/by-id");
+        Files.createDirectories(dir);
+        Path script = dir.resolve(ID + ".py");
+        Files.writeString(script, "print('ok')\n");
+
+        assertEquals(script.toAbsolutePath().normalize(), runner(home).resolveScript(ID));
+        assertEquals(script.toAbsolutePath().normalize(), runner(home).resolveScript("02e2ace0-cebf-11f1-8f2a-0000054c5638"));
+    }
+
+    @Test
+    void returnsNullWhenScriptMissing(@TempDir Path home) {
+        assertNull(runner(home).resolveScript("ffffffffffffffffffffffffffffffff"));
+    }
+}

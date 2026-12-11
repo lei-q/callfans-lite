@@ -23,7 +23,9 @@ import java.util.stream.Stream;
  * Lite 本地脚本执行器（阶段 3 的第一刀）：取代已废弃的 RPA 服务（Django/Celery），只负责「起 Python 子进程、记日志、取消、给出终态」。
  * 排队/准入/超时兜底/账号联动仍由 Java 现有链路负责；Java 通过 {@link LiteScriptController} 里与旧 RPA 同形的接口调用本类。
  * <ul>
- *   <li>脚本来源：{@code callfans.lite.script.home}（sma_autoui 检出目录）下 {@code script/**}/&lt;name&gt;.py；{@code process_id}（UUID）经 {@code social_rpa_process.rpa_id → name} 映射。</li>
+ *   <li>脚本来源：随包发布的「一个脚本一个文件」脚本库 {@code <home>/runtime/scripts/by-id/<脚本id>.py}
+ *       （{@link LiteBundledAssets} 从 classpath 释放，文件名即 {@code social_rpa_process.rpa_id}）；
+ *       开发时配置了 {@code callfans.lite.script.home}（sma_autoui 检出目录）的，仍可先按 {@code script/**}/&lt;name&gt;.py 取最新代码。</li>
  *   <li>同一设备同时只跑一个脚本；全局并发上限 {@code max-concurrency}；硬超时 {@code timeout-hours}。</li>
  *   <li>日志写 {@code <home>/task-logs/<job>-<n>.log}，名称含 password/token/secret/key 等的变量值不进命令行日志。</li>
  * </ul>
@@ -119,9 +121,28 @@ public class LiteScriptRunner {
         return "";
     }
 
-    /** 仓库（master）里的脚本目录：优先用显式配置的 script-home/script，否则 ~/.callfans/runtime/scripts/script（由安装/同步步骤放入 sma_autoui 仓库 master 的 script/） */
+    /** 随包脚本库目录：<home>/runtime/scripts/by-id（LiteBundledAssets 释放）；配置了 script-home 时也算上它的 by-id */
+    private List<Path> byIdRoots() {
+        List<Path> roots = new ArrayList<>();
+        roots.add(home.resolve("runtime/scripts/by-id").toAbsolutePath().normalize());
+        if (scriptHome != null) roots.add(scriptHome.resolve("by-id").toAbsolutePath().normalize());
+        return roots;
+    }
+
+    /** 按脚本 id 找随包文件；id 统一成 32 位小写十六进制 */
+    private Path findById(String norm) {
+        if (norm == null || !norm.matches("[0-9a-f]{32}")) return null;
+        for (Path root : byIdRoots()) {
+            Path f = root.resolve(norm + ".py").normalize();
+            if (f.startsWith(root) && Files.isRegularFile(f)) return f;
+        }
+        return null;
+    }
+
+    /** 开发用：显式配置的 script-home/script 下按脚本名找（sma_autoui 检出目录）；旧版释放目录已废弃 */
     private Path repoScriptRoot() {
-        Path r = scriptHome != null ? scriptHome.resolve("script") : home.resolve("runtime/scripts/script");
+        if (scriptHome == null) return null;              // 安装包内的脚本只走 by-id，旧的 script/ 目录已作废
+        Path r = scriptHome.resolve("script");
         return Files.isDirectory(r) ? r : null;
     }
 
@@ -138,17 +159,22 @@ public class LiteScriptRunner {
 
     /**
      * process_id（rpa_process 的 UUID，带不带连字符都行）→ 脚本文件。
-     * 同名脚本以仓库 master 的文件为准（sma-autoui 最新代码在 master）；仓库里没有的（只在平台库里维护的）用 social_rpa_process.code 写成 {@code <home>/scripts/<id>.py}。
+     * 优先随包的 {@code runtime/scripts/by-id/<id>.py}（文件名就是 id，和应用功能里配置的 script_id 一一对应）；
+     * 开发态配置了 script-home 的先按名称取 sma-autoui 检出目录里的最新代码；
+     * 都没有时才退回 social_rpa_process.code，写成 {@code <home>/scripts/<id>.py}（兼容旧库）。
      */
     Path resolveScript(String processId) {
         if (processId == null || processId.isBlank()) return null;
         String norm = processId.replace("-", "").toLowerCase();
+        Path byId = findById(norm);
         String name = null, code = null;
         try {
             List<Map<String, Object>> r = jdbc.queryForList(
                     "SELECT name, code FROM social_rpa_process WHERE replace(lower(rpa_id),'-','') = ? AND deleted = 0 AND type = 'PYTHON' LIMIT 1", norm);
             if (!r.isEmpty()) { name = (String) r.get(0).get("name"); code = (String) r.get(0).get("code"); }
         } catch (Exception e) { log.warn("读取 social_rpa_process 失败：{}", e.getMessage()); }
+        if (scriptHome != null && name != null) { Path f = findRepoScript(name); if (f != null) return f; }
+        if (byId != null) return byId;
         if (name != null) { Path f = findRepoScript(name); if (f != null) return f; }
         if (code != null && !code.isBlank() && norm.matches("[0-9a-f]{32}")) {
             try {
@@ -229,7 +255,7 @@ public class LiteScriptRunner {
         String prob = problem();
         if (!prob.isEmpty()) throw new IllegalArgumentException(prob);
         Path script = resolveScript(processId);
-        if (script == null) throw new IllegalArgumentException("找不到脚本：process_id=" + processId + "（需要在「脚本」里配置它对应的脚本，或脚本目录里没有同名 .py）");
+        if (script == null) throw new IllegalArgumentException("找不到脚本：process_id=" + processId + "（安装包内没有 by-id/" + processId + ".py，也没有同名脚本）");
         if (phones == null || phones.isEmpty()) throw new IllegalArgumentException("没有指定设备");
         for (String p : phones) if (p == null || !SAFE_DEVICE.matcher(p).matches()) throw new IllegalArgumentException("设备地址不合法");
         for (String[] v : variables) if (v[0] == null || !SAFE_NAME.matcher(v[0]).matches()) throw new IllegalArgumentException("变量名不合法：" + v[0]);
