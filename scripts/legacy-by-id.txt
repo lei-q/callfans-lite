@@ -1,0 +1,8 @@
+# 补录脚本 id（不在 2026-12-11 的 rpa_process.csv 导出里，但仍被未删除的应用功能引用）。
+# 文件内容来自生产库导出 /Users/leo/sql/social_rpa_process_202611271105.csv，
+# 已逐个用 ~/.callfans/runtime/py/bin/python + lite_run.py --help 验证可运行，且表单字段与脚本参数对应。
+# export_rpa_scripts.py --prune 会保留这些 id 对应的 .py 文件。
+3f0d7f42a89a11efbdc30000054c5638   # 新版tiktok发帖（应用功能：发帖 / 123）
+5829f2f6772711f09ece0000054c5638   # 应用权限设置（应用功能：修改App应用权限）
+62e56b3e735211f083020000054c5638   # Weibo_基础互动评论（应用功能：信息同步-新浪微博）
+e0a0f068c69311ef955b0000054c5638   # tiktok养号清理内存（应用功能：养号 / 23）

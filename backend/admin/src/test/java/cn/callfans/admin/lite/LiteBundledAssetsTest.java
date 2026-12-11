@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class LiteBundledAssetsTest {
     /** 随包脚本之一：文件名就是 rpa_process 的 id */
     private static final String SCRIPT_ID = "02e2ace0cebf11f18f2a0000054c5638";
+    /** 补录的旧脚本（不在 CSV 导出里，仍被应用功能引用） */
+    private static final String LEGACY_SCRIPT_ID = "62e56b3e735211f083020000054c5638";
 
     @Test
     void releasesLogosAndScripts_andDoesNotOverwriteLogosButUpdatesChangedScripts(@TempDir Path home) throws Exception {
@@ -19,6 +21,7 @@ class LiteBundledAssetsTest {
         assertTrue(Files.size(logo) > 1000, "图标应已释放");
         Path script = home.resolve("runtime/scripts/by-id/" + SCRIPT_ID + ".py");
         assertTrue(Files.size(script) > 1000, "脚本应已释放");
+        assertTrue(Files.size(home.resolve("runtime/scripts/by-id/" + LEGACY_SCRIPT_ID + ".py")) > 1000, "补录脚本应已释放");
 
         Files.writeString(logo, "user");                // 图标已存在：不覆盖
         Files.writeString(script, "old");                // 脚本内容不同：随版本更新
