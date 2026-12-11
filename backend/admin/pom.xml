@@ -157,6 +157,7 @@
                     <!-- 随包脚本与图标走下面不过滤的块：Maven 过滤会替换脚本里的 ${...} / @...@，并损坏二进制 -->
                     <exclude>lite/scripts/**</exclude>
                     <exclude>lite/applogo/**</exclude>
+                    <exclude>lite/functionlogo/**</exclude>
                 </excludes>
                 <filtering>true</filtering>
             </resource>
@@ -165,6 +166,7 @@
                 <includes>
                     <include>lite/scripts/**</include>
                     <include>lite/applogo/**</include>
+                    <include>lite/functionlogo/**</include>
                 </includes>
                 <filtering>false</filtering>
             </resource>

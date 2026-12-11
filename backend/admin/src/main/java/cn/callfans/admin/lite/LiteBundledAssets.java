@@ -21,6 +21,7 @@ import java.util.Arrays;
  * 把随安装包提供的资源释放到数据目录：
  * <ul>
  *   <li>应用图标：{@code classpath:lite/applogo/*} → {@code <home>/storage/social-media/}（已存在则不覆盖；V21 迁移把应用的 logo_path 指向这些文件）；</li>
+ *   <li>应用功能图标：{@code classpath:lite/functionlogo/fn-*.png} → 同一目录（V26 迁移按功能类别把 logo_path 指过去）；</li>
  *   <li>自动化脚本：{@code classpath:lite/scripts/by-id/<脚本id>.py} → {@code <home>/runtime/scripts/by-id/}
  *       （一个脚本一个文件，文件名就是 rpa_process 的 id；内容不同才覆盖，随版本更新）。
  *       旧的按平台/名称分目录的脚本库（{@code <home>/runtime/scripts/script/}）已作废，启动时清掉；
@@ -33,6 +34,7 @@ import java.util.Arrays;
 public class LiteBundledAssets implements ApplicationRunner {
     private static final Log log = LogFactory.getLog(LiteBundledAssets.class);
     private static final String LOGO_ROOT = "classpath*:lite/applogo/";
+    private static final String FUNCTION_LOGO_ROOT = "classpath*:lite/functionlogo/";
     private static final String SCRIPT_ROOT = "classpath*:lite/scripts/by-id/";
     private static final String SCRIPT_MARK = "lite/scripts/by-id/";
 
@@ -50,15 +52,23 @@ public class LiteBundledAssets implements ApplicationRunner {
     private void logos() throws IOException {
         Path dir = home.resolve("storage/social-media");
         Files.createDirectories(dir);
+        int apps = copyLogos(LOGO_ROOT, dir);
+        int functions = copyLogos(FUNCTION_LOGO_ROOT, dir);
+        if (apps > 0) log.info("已释放应用图标 " + apps + " 个 → " + dir);
+        if (functions > 0) log.info("已释放应用功能图标 " + functions + " 个 → " + dir);
+    }
+
+    /** 把 classpath 下的 png 图标释放到数据目录；同名文件已存在时不覆盖（用户上传的图标优先） */
+    private int copyLogos(String root, Path dir) throws IOException {
         int n = 0;
-        for (Resource r : new PathMatchingResourcePatternResolver().getResources(LOGO_ROOT + "*.png")) {
+        for (Resource r : new PathMatchingResourcePatternResolver().getResources(root + "*.png")) {
             String name = r.getFilename();
             if (name == null) continue;
             Path f = dir.resolve(name);
             if (Files.exists(f)) continue;
             try (InputStream in = r.getInputStream()) { Files.copy(in, f); n++; }
         }
-        if (n > 0) log.info("已释放应用图标 " + n + " 个 → " + dir);
+        return n;
     }
 
     private void scripts() throws IOException {

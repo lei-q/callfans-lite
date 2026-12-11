@@ -22,6 +22,7 @@ class LiteBundledAssetsTest {
         Path script = home.resolve("runtime/scripts/by-id/" + SCRIPT_ID + ".py");
         assertTrue(Files.size(script) > 1000, "脚本应已释放");
         assertTrue(Files.size(home.resolve("runtime/scripts/by-id/" + LEGACY_SCRIPT_ID + ".py")) > 1000, "补录脚本应已释放");
+        assertTrue(Files.size(home.resolve("storage/social-media/fn-publish.png")) > 1000, "应用功能图标应已释放");
 
         Files.writeString(logo, "user");                // 图标已存在：不覆盖
         Files.writeString(script, "old");                // 脚本内容不同：随版本更新

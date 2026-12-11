@@ -5,6 +5,8 @@ import cn.callfans.commons.core.domain.BaseProfile;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -22,8 +24,11 @@ public class ApplicationProgram extends BaseProfile {
 
     /**
      * 主键id
+     * <p>雪花 id 有 19 位，超过 JS 的 Number 安全整数范围（2^53）；序列化成字符串，避免前端四舍五入后
+     * 再按 id 查询时出现「应用功能不存在」。</p>
      */
     @TableId(type = IdType.AUTO, value = "id")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
 
     /**
