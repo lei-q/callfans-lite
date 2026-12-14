@@ -1,3 +1,5 @@
+"""TikTok 精准养号脚本 - 按关键词浏览内容并执行点赞、评论等互动"""
+
 import sys
 import os
 import time
@@ -628,20 +630,20 @@ class TikTokNurturing(NurturingBase):
                                 intent=(f"点击第{index}个视频", f"Click video #{index}"),
                             ).element
 
-                            # video_title = ""
-                            # if video and random.random() < 0.7:
-                            #     try:
-                            #         video_title_ele = video.find_element(AppiumBy.ID,
-                            #                                              'com.zhiliaoapp.musically:id/desc')
-                            #         logger.info("点击视频标题：{}", "Click video title: {}", video_title_ele.text)
-                            #         video_title = video_title_ele.text
-                            #     except Exception:
-                            #         logger.debug("未获取视频标题", "Failed to get video title")
-                            #
-                            #     video.click()
-                            #     self.driver.random_wait(8, 15)
-                            # else:
-                            #     continue
+                            video_title = ""
+                            if video and random.random() < 0.7:
+                                try:
+                                    video_title_ele = video.find_element(AppiumBy.ID,
+                                                                         'com.zhiliaoapp.musically:id/desc')
+                                    logger.info("点击视频标题：{}", "Click video title: {}", video_title_ele.text)
+                                    video_title = video_title_ele.text
+                                except Exception:
+                                    logger.debug("未获取视频标题", "Failed to get video title")
+
+                                video.click()
+                                self.driver.random_wait(8, 15)
+                            else:
+                                continue
 
                             # CES 计算
                             if self.score_threshold > 0:

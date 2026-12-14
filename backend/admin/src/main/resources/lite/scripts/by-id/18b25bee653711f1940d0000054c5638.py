@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+"""酷安动态发布脚本 - 从相册选图发布动态，支持九宫格"""
+
 import sys
 import os
 import re
@@ -36,10 +38,7 @@ class CoolapkPostPublisher:
 
     # 本脚本产出的业务列：框架只管公共列，这些列在脚本里注册一次
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "content", "label": "正文", "type": "text"},
-        {"key": "content_type", "label": "内容类型", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

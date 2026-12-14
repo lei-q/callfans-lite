@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+"""酷安养号脚本 - 随机浏览、搜索、点赞与收藏，模拟真实用户行为"""
+
 import sys
 import os
 import time

@@ -1,3 +1,5 @@
+"""小红书智能养号脚本 - 按人设与目标浏览、评论并可选配图"""
+
 import os
 import random
 import sys

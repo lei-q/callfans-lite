@@ -24,9 +24,11 @@ from sma_autoui.platform.common.post_process import cleanup_media_files
 class DouyinPostPublisherParams(BaseScriptArgs):
     """抖音视频发布脚本业务参数"""
     folder_name: str = field(default="Movies", metadata={"help": "视频文件夹名称"})
-    images_nums: int = field(default=1, metadata={"help": "要发布的视频数量"})
+    images_nums: int = field(default=1, metadata={"help": "要发布的视频数量",
+                                                  "min": 1, "max": 20, "example": 1})
     post_title: str = field(default="", metadata={"help": "视频标题"})
-    text: str = field(default="", metadata={"help": "视频描述文本", "required": True})
+    text: str = field(default="", metadata={"help": "视频描述文本", "required": True,
+                                            "example": "今天的城市夜景 #随手拍"})
     file: Optional[str] = field(default=None, metadata={"help": "视频文件路径"})
 
 
@@ -35,11 +37,8 @@ class DouyinPostPublisher:
 
     # 本脚本产出的业务列：框架只管公共列，这些列在脚本里注册一次
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "title", "label": "标题", "type": "text"},
         {"key": "content", "label": "正文", "type": "text"},
-        {"key": "content_type", "label": "内容类型", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

@@ -1026,3 +1026,9 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - **已移除**：`sso` 模块（api/server）与 admin 的 sso 控制器、`LiteSetupController`/向导页、本机密码登录、App-Key 登录、操作/登录日志、网关路由；平台 license 依赖（`callfans-license-api`）与 `AjaxResult` 里的 license 字段；前端 `licenseState` 类型与 `licenseManage` 文案。业务模块改用 `commons.local.ISysUserService/ISysMenuService`（`framework.local` 的只读实现，直接读 `sys_user`/`sys_menu`）。应用管理的创建/删除/改状态不再往本机写菜单。数据库表保留。
 - **同期**：投屏大窗（层级低于弹窗、切页自动收起）、网络检测等入口改用 LiteScreen；合并 social-media-web-vue3 `test` 分支前端；飞书导出（凭据放 `~/.callfans/config/feishu.json`，权限 600）；删除磁盘挂载检测定时任务。
 - **没验证 / 遗留**：个人账号的邮件验证码是否真能发出（平台侧发信未确认）；企业账号需在控制台把 `social_menu_all` 分配给用户才能看到菜单；飞书导出未用真实凭据跑通；DB 迁移器要求多条语句用 `-- @@` 分隔。
+
+## 随包 RPA 脚本改从生产 RPA 接口同步（2026-12-14）
+- 背景：Lite 不再连 RPA 服务/库，脚本是「一个脚本一个文件」随包发布（`backend/admin/src/main/resources/lite/scripts/by-id/<id>.py`），启动时释放到 `~/.callfans/runtime/scripts/by-id`。之前只能人工从 `rpa_process` 导 CSV 再跑 `export_rpa_scripts.py`；生产 RPA 的 HTTP 接口（`https://10.17.1.51/rpa/v1/processes/` + `/processes/{id}/`）从本机可直连且**不需要 token**，`code` 字段就是脚本源码。
+- 新增 `scripts/fetch_rpa_scripts.py`：分页拉列表 → 并发拉详情取 `code` → 按 32 位 id 写 `by-id/*.py`（去 BOM、统一 LF、保证结尾换行），规则与 `export_rpa_scripts.py` 一致（只收 PYTHON、保留 `legacy-by-id.txt` 补录脚本、`--prune` 清理旧脚本、`--dry-run` 干跑、`--insecure` 支持自签证书）。
+- 本次同步（1.0.62）：接口 87 个 PYTHON；更新 62 个文件（60 个真实变更 + 18 个仅 BOM/换行差异）、新增 3 个（`xhs_content_collect`、`xhs_public_opinion`、`doubao_geo_search`），保留 4 个补录脚本，共 91 个。
+- 顺带确认：测试环境 `172.25.1.214:8001` 的脚本比生产旧（共同 id 全部更旧），不能当来源；生产接口未鉴权，仅内网可访问。

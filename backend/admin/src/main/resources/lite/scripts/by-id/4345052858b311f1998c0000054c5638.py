@@ -38,10 +38,8 @@ class TikTokIntentCommentScraper:
     """Business class: TikTok intent comment collector"""
 
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "nickname", "label": "昵称", "type": "text"},
         {"key": "comment_text", "label": "评论内容", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

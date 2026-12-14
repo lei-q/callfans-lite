@@ -8,6 +8,7 @@ import random
 from dataclasses import dataclass, field
 
 from appium.webdriver.common.appiumby import AppiumBy
+from appium.webdriver.extensions.android.nativekey import AndroidKey
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -23,15 +24,18 @@ from sma_autoui.platform.tiktok import TikTokLoginChecker
 class TikTokArticleSearchParams(BaseScriptArgs):
     """TikTok 文章搜索脚本业务参数"""
     search_keywords: str = field(default="", metadata={"help": "搜索关键词（换行分隔）", })
-    content_match_keyword: str = field(default="", metadata={"help": "内容过滤关键词（换行分隔）",})
-    target_url_list: str = field(default="", metadata={"help": "目标链接列表（换行分隔）",})
-    action: int = field(default=1, metadata={"help": "操作类型（0=停留, 1=点赞, 2=收藏, 4=随机）"})
+    content_match_keyword: str = field(default="", metadata={"help": "内容过滤关键词（换行分隔）", })
+    target_url_list: str = field(default="", metadata={"help": "目标链接列表（换行分隔）", })
+    action: int = field(default=1, metadata={
+        "help": "操作类型",
+        "choices": {0: "停留", 1: "点赞", 2: "收藏", 4: "随机"},
+    })
 
 
 class TikTokArticleSearch:
     """Business class: TikTok article/video search and interaction"""
 
-    def __init__(self, driver: Driver,  **kwargs):
+    def __init__(self, driver: Driver, **kwargs):
         self.params = build_params(TikTokArticleSearchParams, kwargs)
         self.driver = driver
         self.job_id = self.params.job_id  # 关联外部任务调度系统，用于日志追踪与数据上报
@@ -63,6 +67,7 @@ class TikTokArticleSearch:
             search_btn = self.driver.find_element(
                 locators=[
                     (AppiumBy.XPATH, '//android.widget.ImageView[@resource-id="com.zhiliaoapp.musically:id/irz"]'),
+                    (AppiumBy.XPATH, '//android.widget.ImageView[@resource-id="com.zhiliaoapp.musically:id/jht"]'),
                     (AppiumBy.XPATH, '//android.widget.ImageView[@content-desc="Search"]')
                 ],
                 timeout=5,
@@ -87,18 +92,21 @@ class TikTokArticleSearch:
             self.driver.random_wait(2)
 
             # Click search confirm
-            search_confirm = self.driver.find_element(
-                locators=[
-                    (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.zhiliaoapp.musically:id/y6g")'),
-                    (AppiumBy.XPATH, '//android.widget.Button[@text="Search"]')
-                ],
-                timeout=5,
-                intent=("确认搜索", "Confirm search"),
-                critical=True
-            ).element
-            search_confirm.click()
-            logger.info("搜索已提交", "Search submitted")
+            self.driver.press_keycode(AndroidKey.ENTER)
             self.driver.random_wait(3)
+            # search_confirm = self.driver.find_element(
+            #     locators=[
+            #         (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.zhiliaoapp.musically:id/y6g")'),
+            #         (AppiumBy.XPATH, '//android.widget.Button[@resource-id="com.zhiliaoapp.musically:id/zpp"]'),
+            #         (AppiumBy.XPATH, '//android.widget.Button[@text="Search"]')
+            #     ],
+            #     timeout=5,
+            #     intent=("确认搜索", "Confirm search"),
+            #     critical=True
+            # ).element
+            # search_confirm.click()
+            # logger.info("搜索已提交", "Search submitted")
+            # self.driver.random_wait(3)
 
             # Switch to Videos tab
             video_tab = self.driver.find_element(
@@ -130,12 +138,12 @@ class TikTokArticleSearch:
                 # Find video descriptions
                 posts = self.driver.find_element(
                     find_all=True,
-                    locators=[( AppiumBy.XPATH,
-                        '//android.widget.Button[@resource-id="com.zhiliaoapp.musically:id/desc"]')
-                    ],
-                    timeout = 5,
-                    intent = ("查询文章描述", "search article description"),
-                    critical = True,
+                    locators=[(AppiumBy.XPATH,
+                               '//android.widget.Button[@resource-id="com.zhiliaoapp.musically:id/desc"]')
+                              ],
+                    timeout=5,
+                    intent=("查询文章描述", "search article description"),
+                    critical=True,
                 ).elements
 
                 logger.info(f"当前屏找到{len(posts)}个视频", f"Found {len(posts)} videos on current screen")
@@ -150,12 +158,12 @@ class TikTokArticleSearch:
                         logger.info(f"视频描述: {text[:30]}...", f"Video description: {text[:30]}...")
                         # Check if contains any content keyword
                         if any(keyword.lower() in text.lower() for keyword in self.content_match_keyword_list):
-                                logger.info(f"找到匹配关键词的视频: {text[:30]}...",
-                                            f"Found matching video: {text[:30]}...")
-                                post.click()
-                                self.driver.random_wait(3)
-                                found_target = True
-                                break
+                            logger.info(f"找到匹配关键词的视频: {text[:30]}...",
+                                        f"Found matching video: {text[:30]}...")
+                            post.click()
+                            self.driver.random_wait(3)
+                            found_target = True
+                            break
 
                         if found_target:
                             break
@@ -248,9 +256,9 @@ class TikTokArticleSearch:
 
         # Process each item
         self.driver.record(("搜索作品", "searching posts"),
-                          subject=(f"{len(search_list)} 个关键词/链接",
-                                   f"{len(search_list)} keywords/links"),
-                          result=("开始搜索并执行互动", "Started searching and interacting"))
+                           subject=(f"{len(search_list)} 个关键词/链接",
+                                    f"{len(search_list)} keywords/links"),
+                           result=("开始搜索并执行互动", "Started searching and interacting"))
         for i, search_value in enumerate(search_list, 1):
             with self.driver.step(f"处理第{i}/{len(search_list)}项",
                                   f"Processing item {i}/{len(search_list)}"):
@@ -272,8 +280,8 @@ class TikTokArticleSearch:
                 except Exception as e:
                     logger.error("处理失败: {}", "Failed: {}", str(e))
                     self.driver.record(("浏览作品", "browsing posts"), subject=search_value,
-                                  result=(f"处理失败已跳过：{str(e)[:40]}",
-                                          f"Failed and skipped: {str(e)[:40]}"))
+                                       result=(f"处理失败已跳过：{str(e)[:40]}",
+                                               f"Failed and skipped: {str(e)[:40]}"))
                     continue
 
         self.driver.record(("完成作品搜索", "finishing post search"),
@@ -281,8 +289,6 @@ class TikTokArticleSearch:
                                    f"Processed {len(search_list)} items in total"))
 
         logger.info("全部任务执行完毕", "All tasks completed")
-
-
 
 
 # ==============================================================
@@ -296,8 +302,6 @@ if __name__ == "__main__":
     add_dataclass_arguments(parser, TikTokArticleSearchParams)
 
     args = parser.parse_args()
-
-    
 
     package_info = (Platform.TIKTOK.package, Platform.TIKTOK.activity)
 
@@ -324,9 +328,10 @@ if __name__ == "__main__":
         "uiautomator2ServerLaunchTimeout": 300000,  # 增加超时时间
     }
 
-    driver = Driver( device=device, appium_url=args.appium_url, job_id=args.job_id,
+    driver = Driver(device=device, appium_url=args.appium_url, job_id=args.job_id,
                     desired_caps=desired_caps,
-                    app_name=Platform.TIKTOK.app_name, app_version="1.0.0", task_name=register_task_name("TikTok 作品搜索", "TikTok Article Search"))
+                    app_name=Platform.TIKTOK.app_name, app_version="1.0.0",
+                    task_name=register_task_name("TikTok 作品搜索", "TikTok Article Search"))
 
     search = TikTokArticleSearch(
         driver=driver,

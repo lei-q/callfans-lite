@@ -27,7 +27,10 @@ class TikTokPostPublisherParams(BaseScriptArgs):
     text: str = field(default="", metadata={"help": "标题"})
     content: str = field(default="", metadata={"help": "正文"})
     ai_generated_tag: int = field(default=0, metadata={"help": "AI 生成内容标识"})
-    is_draft: int = field(default=0, metadata={"help": "是否保存草稿（0=发布, 1=草稿）"})
+    is_draft: int = field(default=0, metadata={
+        "help": "是否保存草稿",
+        "choices": {0: "发布", 1: "草稿"},
+    })
     shop_link_keywords: str = field(default="", metadata={"help": "商品链接关键词"})
     file: str = field(default="", metadata={"help": "素材文件信息（保留参数）"})
 
@@ -37,12 +40,9 @@ class TikTokPostPublisher:
 
     # 本脚本产出的业务列：框架只管公共列，这些列在脚本里注册一次
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "title", "label": "标题", "type": "text"},
         {"key": "content", "label": "正文", "type": "text"},
-        {"key": "content_type", "label": "内容类型", "type": "text"},
         {"key": "source_url", "label": "链接", "type": "url"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

@@ -3,10 +3,8 @@
 
 Features:
     - 两种进入方式：URL 直接打开、作者主页按标题定位
-    - 动作列表：0=停留、1=点赞、2=收藏、3=采集+舆情分析、4=评论
-    - 采集模式会把标题/正文/截图/评论交给 ContentAgent 生成舆情分析，
-      并把关键素材与结论写进「任务关键结果」文档
-    - 支持用户自定义舆情分析要求（sentiment_requirement）
+    - 动作列表：0=停留、1=点赞、2=收藏、3=评论
+    - 采集与舆情分析由独立的小红书文章舆情分析脚本负责
     - 文章数据按 project_id + 动作 + 账号 + 设备 IP 上报 Redis（附时间戳）
 """
 import sys
@@ -24,8 +22,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from sma_autoui.engine import TaskRunner
 from sma_autoui.driver import Driver, Device
 from sma_autoui.common import logger, register_task_name, text_match_score
-from sma_autoui.common.report import register_document, RedisReporter
-from sma_autoui.ai import ContentAgent
+from sma_autoui.common.report import RedisReporter
 from sma_autoui.models import parse_social_number
 from sma_autoui.platform import extract_url, Platform
 from sma_autoui.config.script_args import BaseScriptArgs, add_dataclass_arguments, build_params
@@ -36,25 +33,45 @@ class XHSArticleSearchParams(BaseScriptArgs):
     """小红书文章搜索脚本业务参数"""
     target_url: str = field(default="", metadata={"help": "目标文章链接（单个）", })
     action: int = field(default=0, metadata={
-        "help": "操作类型（0=停留, 1=点赞, 2=收藏, 3=采集+舆情分析, 4=评论）"})
+        "help": "操作类型",
+        "choices": {0: "停留", 1: "点赞", 2: "收藏", 3: "评论"},
+    })
     # author_url: str = field(default="", metadata={"help": "主页进入模式：作者主页链接"})
     author_user_id: str = field(default="", metadata={"help": "主页进入模式：小红书号"})
     article_title: str = field(default="", metadata={"help": "主页进入模式：目标笔记标题"})
     title_match_threshold: int = field(default=30, metadata={"help": "标题相似度阈值（百分比，默认 30）"})
+    # 动作 3（评论）使用的单条评论内容
+    dispatch_content: str = field(default="", metadata={"help": "评论内容（单条），动作 3 使用"})
     project_id: str = field(default="", metadata={
         "help": "项目 ID：文章数据上报 Redis key 的命名空间；为空则只采集不上报", })
-    # 自定义舆情分析要求：追加到 ContentAgent 的 prompt，如「重点关注负面口碑」
-    sentiment_requirement: str = field(default="", metadata={
-        "help": "自定义舆情分析要求（如：重点关注负面口碑/价格讨论），为空则用默认分析框架"})
-    # 动作 4（评论）使用的单条评论内容
-    comment: str = field(default="", metadata={"help": "评论内容（单条），动作 4 使用"})
+    project_name: str = field(default="", metadata={"help": "项目名称"})
+    event_id: str = field(default="", metadata={"help": "事件 ID"})
+    event_name: str = field(default="", metadata={"help": "事件名称"})
+
+
+def parse_like_from_card(text: str) -> int:
+    """从笔记卡片 content-desc 解析点赞数。
+
+    卡片文案形如「笔记,<标题>,来自<作者>,2赞,」，点赞数通常是独立的「…赞」段；
+    解析不到时返回 0。
+    """
+    if not text:
+        return 0
+    for part in text.split(","):
+        part = part.strip()
+        if part.endswith("赞") and len(part) > 1:
+            value = part[:-1].strip().rstrip("+")
+            if value:
+                return parse_social_number(value)
+    matched = re.search(r"([\d.,]+\s*[万wW千kK亿]?)\s*赞", text)
+    return parse_social_number(matched.group(1)) if matched else 0
 
 
 class XHSArticleSearch:
     """业务类：小红书文章搜索与互动"""
 
     # 动作 → Redis key 里的英文动作段（key 统一用 ASCII，便于下游 ETL 解析）
-    ACTION_KEYS = {0: "stay", 1: "like", 2: "collect", 3: "scrape", 4: "comment"}
+    ACTION_KEYS = {0: "stay", 1: "like", 2: "collect", 3: "comment"}
 
     def __init__(self, driver: Driver, **kwargs):
         self.params = build_params(XHSArticleSearchParams, kwargs)
@@ -71,24 +88,18 @@ class XHSArticleSearch:
         self.title_match_threshold = max(1, min(100, self.params.title_match_threshold)) / 100.0
         # 同项目所有文章的基础数据追加到同一个列表（见 _collect_metrics）
         self.project_id = (self.params.project_id or "").strip()
-        # 自定义舆情分析要求
-        self.sentiment_requirement = (self.params.sentiment_requirement or "").strip()
 
         # 文章数据上报：reporter 单例惰性共享
         self.reporter = RedisReporter()
-        # 舆情分析 Agent（模型不可用时 available=False，分析自动跳过）
-        self.content_agent = ContentAgent(requirement=self.sentiment_requirement)
 
         self.action = self.params.action
-        # 单条评论内容（动作 4）
-        self.comment = (self.params.comment or "").strip()
-        # 本篇文章数据（标题/正文/截图/舆情分析），供关键结果使用
-        self.current_url = ""
-        self.current_article = {}
-        # 关键结果业务列是否已注册（只注册一次）
-        self._key_result_registered = False
+        # 单条评论内容（动作 3）
+        self.comment = (self.params.dispatch_content or "").strip()
         # 状态变量（统一统计口径）
         self.view_count = 0
+        # 卡片上的点赞数在首次打开笔记时解析，后续重复打开不覆盖（避免把本次点赞算进去）
+        self.note_like_count = 0
+        self._note_like_captured = False
 
     def _redis_key(self) -> str:
         """``dispatch:clue:convert:xhs_article:{project_id}``
@@ -129,216 +140,11 @@ class XHSArticleSearch:
             except Exception as e:
                 logger.warning("收藏失败: {}", "Collect failed: {}", e)
 
-    def _scrape_content(self):
-        """采集模式：收集标题/正文/截图/评论 → 舆情分析 → 写关键结果文档"""
-        # 每篇笔记独立统计，避免多链接之间评论串在一起
-
-        # 采集标题和内容
-        is_video = self.driver.find_element(
-            locators=[(AppiumBy.XPATH, '//android.view.ViewGroup[@content-desc="暂停"]')],
-            timeout=5,
-            intent=("检查是否是视频", "Check if it's a video"),
-        ).element
-
-        # 截图
-        with self.driver.step("获取文章截图及正文", "get article screenshot and content"):
-            tile_and_content = []
-            note_picture_b64 = self.driver.take_screenshot()
-            if is_video:
-                video_note_content = self.driver.find_element(
-                    locators=[(AppiumBy.XPATH,
-                               '//android.widget.TextView[@resource-id="com.xingin.xhs:id/noteContentText"]')],
-                    timeout=5,
-                    intent=("检查是否是视频", "Check if it's a video"),
-                ).element
-                if video_note_content:
-                    note_content_text = video_note_content.get_attribute("content-desc") or ""
-                    if note_content_text.strip():
-                        tile_and_content.append(note_content_text.strip())
-            else:
-                # 图文则直接截图吧
-                self.driver.smart_swipe(direction='UP', degree='SMALL', duration=400)
-                self.driver.random_wait(2, 4)
-
-                text_views = self.driver.find_element(
-                    find_all=True,
-                    locators=[(AppiumBy.CLASS_NAME, "android.widget.TextView")],
-                    timeout=5,
-                    intent=("查找文本视图", "Find text views"),
-                ).elements
-                for tv in text_views:
-                    text = tv.text
-                    if text and text != "关注" and len(text.encode('utf-8')) > 18:
-                        if text not in tile_and_content:
-                            tile_and_content.append(text)
-                        if len(tile_and_content) >= 2:
-                            break
-
-            # 滚动到评论区
-        with self.driver.step("打开评论区域", "Open comment section"):
-            self.open_comment_section(is_video)
-
-            # 采集评论
-        comments = []
-        with self.driver.step("扫描一级评论、二级评论", "Collect comments and reply"):
-
-            for scroll_count in range(10):
-                try:
-                    recycler = self.driver.find_element(
-                        locators=[(AppiumBy.XPATH, '//androidx.recyclerview.widget.RecyclerView')],
-                        timeout=5,
-                        intent=("查找评论列表", "Find comment list"),
-                    ).element
-                    if not recycler:
-                        logger.warning("评论列表未找到", "Comment list not found")
-                        self.driver.record(action=("查看评论", "find comment list"), result=("未找到", "not found"))
-                        break
-
-                    with self.driver.step("扫描展开回复", "Scan and expand replies"):
-                        # 尝试展开回复
-                        for i in range(3):
-                            expand_btn = self.driver.find_element(
-                                locators=[
-                                    (AppiumBy.XPATH, '//android.widget.TextView[starts-with(@text,"展开")]')
-                                ],
-                                timeout=2,
-                                intent=("查找展开按钮", "Find expand button"),
-                            ).element
-                            if expand_btn:
-                                expand_btn.click()
-                                self.driver.random_wait(1, 2)
-                            else:
-                                break
-                    with self.driver.step("扫描评论", "Scan comments"):
-                        # items = recycler.find_elements(AppiumBy.XPATH, "./*")
-                        text_views = recycler.find_elements(AppiumBy.XPATH,
-                                                            "//androidx.recyclerview.widget.RecyclerView//android.widget.TextView")
-
-                        # for item in items:
-                        #     text_views = item.find_elements(AppiumBy.CLASS_NAME, "android.widget.TextView")
-                        for tv in text_views:
-                            try:
-                                text = tv.text
-                                x1, _, _, _ = self.driver.element_bounds(tv)
-                                left = x1
-
-                                if len(text.encode('utf-8')) > 12:
-                                    entry = None
-                                    if 200 > left > 150:
-                                        entry = f"一级评论 : {text}"
-                                    elif 200 < left < 300:
-                                        entry = f"二级评论 : {text}"
-                                    if entry and entry not in comments:
-                                        comments.append(entry)
-                            except Exception:
-                                continue
-
-                    self.driver.smart_swipe(direction='UP', degree='MIDDLE')
-                    self.driver.random_wait(2, 4)
-
-                    # 检查是否到底
-                    if scroll_count > 3:
-                        bottom = self.driver.find_element(
-                            locators=[
-                                (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textContains("到底")'),
-                                (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textContains("被折叠的评论")'),
-                            ],
-                            timeout=2,
-                            intent=("检查是否到底", "Check if reached bottom"),
-                        ).element
-                        if bottom:
-                            logger.info("已到底", "Reached bottom")
-                            break
-                except Exception:
-                    break
-
-        # 采集完成后：交给内容 Agent 做舆情分析，并写入关键结果文档
-        analysis = self._analyze_sentiment(tile_and_content, note_picture_b64, comments)
-        self._write_key_result(tile_and_content, analysis, note_picture_b64, comments)
-
     # ----------------------------------------------------------------
-    #  舆情分析 + 关键结果
-    # ----------------------------------------------------------------
-    def _analyze_sentiment(self, tile_and_content, note_picture_b64, comments):
-        """把标题、正文、截图、评论交给 ContentAgent，返回分析文本（失败返回空串）。"""
-        with self.driver.step("进行舆情倾向分析", "Analyze sentiment"):
-            # 第一段当标题，其余当正文；图文模式下通常只采到正文，标题留空不影响分析
-            title = (tile_and_content[0] if tile_and_content else "").strip()
-            content = "\n".join(t for t in tile_and_content[1:] if t).strip()
-
-            analysis = ""
-            if self.content_agent.available:
-                analysis = self.content_agent.content_analysis(
-                    title=title,
-                    content=content,
-                    comments=comments,
-                    image_b64=note_picture_b64,
-                    requirement=self.sentiment_requirement,
-                ) or ""
-            else:
-                logger.warning("内容模型不可用，跳过舆情分析",
-                               "Content model unavailable, skip sentiment analysis")
-
-            if analysis:
-                self.driver.record(
-                    ("舆情分析", "sentiment analysis"),
-                    subject=title or "-",
-                    result=(analysis[:60], analysis[:60]),
-                )
-            else:
-                self.driver.record(
-                    ("舆情分析", "sentiment analysis"),
-                    subject=title or "-",
-                    result=("未生成（模型不可用或调用失败）",
-                            "Not generated (model unavailable or failed)"),
-                    count=False,
-                )
-            return analysis
-
-    # 本脚本产出的业务列：框架只管公共列，这些列在脚本里注册一次
-    KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
-        {"key": "title", "label": "文章标题", "type": "text"},
-        {"key": "source_url", "label": "文章链接", "type": "url"},
-        {"key": "content", "label": "正文", "type": "text"},
-        {"key": "comments_text", "label": "评论内容", "type": "text"},
-        {"key": "comment_count_collected", "label": "采集评论数", "type": "number"},
-        {"key": "analysis", "label": "舆情分析", "type": "text"},
-        {"key": "screenshot", "label": "文章截图", "type": "attachment"},
-    ]
-
-    def _write_key_result(self, tile_and_content, analysis, note_picture_b64, comments):
-        """把本篇的截图、标题、评论、舆情结论写成一条结构化关键结果。"""
-        title = (tile_and_content[0] if tile_and_content else "").strip()
-        content = "\n".join(t for t in tile_and_content[1:] if t).strip()
-        try:
-            kr = self.driver.key_result
-            # 业务列只注册一次；公共列由框架自动补齐
-            if not self._key_result_registered:
-                kr.register_fields(self.KEY_RESULT_FIELDS)
-                self._key_result_registered = True
-            kr.configure(account_id=self.account_id,
-                         action=self.ACTION_KEYS.get(self.action, "none"))
-            kr.add(
-                title=title,
-                source_url=self.current_url,
-                content=content,
-                comments_text="\n".join(comments),
-                comment_count_collected=len(comments),
-                analysis=analysis,
-                screenshot=kr.stage_image(note_picture_b64, desc="文章截图"),
-            )
-            logger.info("关键结果已登记: 标题={}，评论={} 条",
-                        "Key result recorded: title={}, comments={}",
-                        title[:30] or "-", len(comments))
-        except Exception as e:
-            logger.warning("写入关键结果失败: {}", "Failed to write key result: {}", e)
-
-    # ----------------------------------------------------------------
-    #  动作 4：发表评论（纯文本，不含点赞/收藏/图片评论）
+    #  动作 3：发表评论（纯文本，不含点赞/收藏/图片评论）
     # ----------------------------------------------------------------
     def _interact_comment(self):
-        """动作 4：在当前笔记上发送一条纯文本评论。"""
+        """动作 3：在当前笔记上发送一条纯文本评论。"""
         with self.driver.step("发表评论", "Post comment"):
             text = self.comment
             if not text:
@@ -467,36 +273,6 @@ class XHSArticleSearch:
                 self.driver.random_wait(2)
                 self.driver.smart_swipe(direction='UP', degree='MIDDLE')
 
-    def open_comment_section(self, is_video):
-        """滚动到评论区域"""
-        # 先检查是否是视频
-        # if is_video:
-        comment_btn = self.driver.find_element(
-            locators=[(AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"评论")]')],
-            timeout=5,
-            intent=("查找评论区域", "Find comment section"),
-            critical=True
-        ).element
-
-        comment_btn.click()
-        self.driver.random_wait(2, 4)
-
-        # else:
-        #     keywords = ["评论", "说出你的想法"]
-        #     keyword_conditions = " or ".join([f"contains(@text, '{kw}')" for kw in keywords])
-        #     for _ in range(10):
-        #         elem = self.driver.find_element(
-        #             locators=[(AppiumBy.XPATH,
-        #                        f'//android.widget.TextView[({keyword_conditions})]')],
-        #             timeout=3,
-        #             intent=("查找评论区域", "Find comment section"),
-        #         ).element
-        #         if elem:
-        #             self.driver.smart_swipe(direction='UP', degree='MIDDLE')
-        #             return
-        #         self.driver.smart_swipe(direction='UP', degree='MIDDLE')
-        #     self.driver.random_wait(1)
-
     # def _save_data(self, tile_and_content, commit_list):
     #     """保存采集数据到 JSON"""
     #     summary = {
@@ -528,8 +304,7 @@ class XHSArticleSearch:
         action_map = {
             1: self._like,
             2: self._collect,
-            3: self._scrape_content,
-            4: self._interact_comment,
+            3: self._interact_comment,
         }
         action_func = action_map.get(self.action)
         if action_func is None:
@@ -537,7 +312,7 @@ class XHSArticleSearch:
             return
         action_func()
         self.driver.random_wait(5)
-        self.driver.press_keycode(AndroidKey.BACK)
+        # self.driver.press_keycode(AndroidKey.BACK)
 
     # def _open_author_profile(self, author_url):
     #     """通过作者主页链接进入主页"""
@@ -591,6 +366,12 @@ class XHSArticleSearch:
                 return False
 
             else:
+                if not self._note_like_captured:
+                    self.note_like_count = parse_like_from_card(best_text)
+                    self._note_like_captured = True
+                    logger.info("卡片解析点赞数: {}（原文：{}）",
+                                "Parsed like count from card: {} (text: {})",
+                                self.note_like_count, best_text)
                 logger.info("标题相似度命中: 「{}」≈「{}」({:.0%})",
                             "Title matched: \"{}\" ≈ \"{}\" ({:.0%})",
                             title, best_text, best_score)
@@ -719,15 +500,16 @@ class XHSArticleSearch:
         返回本次采集的数据字典，便于调用方复用。
         """
         with self.driver.step("采集文章数据", "Collect article metrics"):
-            self.driver.random_wait(2, 4)
-            likes = self._read_stat("点赞", [
-                (AppiumBy.XPATH, '//android.widget.Button[starts-with(@content-desc,"点赞")]'),
-            ])
+            self.driver.random_wait(8)
+            # 点赞数在打开笔记时已从卡片 content-desc 解析
+            likes = self.note_like_count
             collects = self._read_stat("收藏", [
                 (AppiumBy.XPATH, '//android.widget.LinearLayout[contains(@content-desc, "收藏")]'),
                 (AppiumBy.XPATH, '//android.widget.Button[starts-with(@content-desc,"收藏")]'),
+                (AppiumBy.XPATH, '//android.widget.Button[starts-with(@content-desc,"已收藏")]'),
             ])
             comments = self._read_stat("评论", [
+                (AppiumBy.XPATH, '//android.widget.LinearLayout[starts-with(@content-desc,"评论")]'),
                 (AppiumBy.XPATH, '//android.widget.Button[starts-with(@content-desc,"评论")]'),
             ])
 
@@ -735,6 +517,9 @@ class XHSArticleSearch:
                 "account_id": self.account_id,
                 "device_ip": self.driver.device_ip,
                 "action": self.ACTION_KEYS.get(self.action, "none"),
+                "author_user_id": self.author_user_id,
+                "article_title": self.article_title,
+                "comment": self.comment,
                 "like_count": likes,
                 "collect_count": collects,
                 "comment_count": comments,
@@ -742,10 +527,12 @@ class XHSArticleSearch:
             logger.info("文章数据: 点赞={} 收藏={} 评论={}",
                         "Article metrics: likes={} collects={} comments={}",
                         likes, collects, comments)
+            # screenshot = self.driver.screenshot()
             self.driver.record(("采集文章数据", "collect article metrics"),
                                result=("点赞 %d / 收藏 %d / 评论 %d" % (likes, collects, comments),
                                        "%d likes / %d collects / %d comments"
-                                       % (likes, collects, comments)))
+                                       % (likes, collects, comments)),
+                               evidence=("统计作品数据", self.driver.take_screenshot()))
 
             if not self.project_id:
                 logger.debug("未提供 project_id，跳过 Redis 上报",
@@ -796,14 +583,13 @@ class XHSArticleSearch:
                 self.driver.record(("主页进入目标笔记", "open note from profile"),
                                    subject=self.article_title,
                                    result=("已进入笔记详情", "Note opened"))
+                self._collect_metrics()
                 self._execute_action()
-                # 仅点赞/收藏/评论需要「返回列表 → 重新打开 → 采集互动数据」；
-                # 采集动作（3）本身已拿到正文/评论/舆情，不再来回刷新
-                if self.action in (1, 2, 4):
-                    self.driver.press_keycode(AndroidKey.BACK)
+                # 仅点赞/收藏/评论需要「返回列表 → 重新打开 → 采集互动数据」
+                if self.action in (1, 2, 3):
+                    # self.driver.press_keycode(AndroidKey.BACK)
                     self.driver.random_wait(3, 5)
-                    self._click_note_by_title(self.article_title)
-                    self._collect_metrics()
+                    # self._click_note_by_title(self.article_title)
                 self.driver.record(("完成文章搜索", "finishing article search"),
                                    result=("任务结束", "Task finished"))
                 logger.info("文章搜索任务完成", "Article search task completed")
@@ -829,12 +615,12 @@ class XHSArticleSearch:
 
         # 确定进入方式：单个文章链接 或 作者主页 + 笔记标题
         if self.target_url:
-            self.current_url = self.target_url  # 供关键结果记录来源链接
             max_retries = 2
             for attempt in range(max_retries + 1):
                 try:
                     self._process_url(self.target_url)
                     # 文章打开后先采集基础数据，再执行互动，避免把本次点赞/收藏算进去
+                    # self._collect_metrics()
                     self._execute_action()
                     break
                 except Exception as e:

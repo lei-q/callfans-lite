@@ -42,7 +42,7 @@ class TikTokColdStart:
 
     _PKG = "com.zhiliaoapp.musically"
 
-    def __init__(self, driver: Driver,  **kwargs):
+    def __init__(self, driver: Driver, **kwargs):
         self.params = build_params(TikTokColdStartParams, kwargs)
         self.driver = driver
         self.job_id = self.params.job_id  # 关联外部任务调度系统，用于日志追踪与数据上报
@@ -66,17 +66,20 @@ class TikTokColdStart:
         """点击首页搜索按钮进入搜索页"""
         with self.driver.step("点击搜索按钮", "Click search button"):
             search_btn = self.driver.find_element(
-                find_all=True,
+                # find_all=True,
                 locators=[
+                    (AppiumBy.XPATH, '//android.widget.ImageView[@resource-id="com.zhiliaoapp.musically:id/irz"]'),
+                    (AppiumBy.XPATH, '//android.widget.ImageView[@content-desc="Search"]'),
                     (AppiumBy.ID, f'{self._PKG}:id/irz'),
-                    (AppiumBy.ID, f'{self._PKG}:jht'),
+                    (AppiumBy.ID, f'{self._PKG}:id/jht'),
                     (AppiumBy.XPATH, '//android.widget.ImageView[@content-desc="Search"]'),
                 ],
                 timeout=5,
                 intent=("点击搜索按钮", "Click search button"),
-            ).elements
+                critical=True,
+            ).element
             if search_btn:
-                search_btn[-1].click()
+                search_btn.click()
                 self.driver.random_wait(2, 4)
                 logger.info("已点击搜索按钮", "Search button clicked")
                 return True
@@ -148,9 +151,9 @@ class TikTokColdStart:
         """按概率双击点赞"""
         if random.random() < self.like_action_prob:
             with self.driver.step("点赞视频", "Like video"):
-                x = int(self.driver.screen_width // 2 )
-                y = int(self.driver.screen_height // 2 )
-                self.driver.tap_by_adb(x, y, n_clicks=4,jitter=10)
+                x = int(self.driver.screen_width // 2)
+                y = int(self.driver.screen_height // 2)
+                self.driver.tap_by_adb(x, y, n_clicks=4, jitter=10)
                 self.like_count += 1
                 logger.info("已点赞（累计 {}）", "Liked (total {})", self.like_count)
                 self.driver.random_wait(1, 3)
@@ -263,7 +266,7 @@ class TikTokColdStart:
             item = random.choice(trending_items)
             desc = item.get_attribute('content-desc') or ""
             logger.info("点击趋势词：{}", "Click trending item: {}", desc)
-            
+
             self.driver.actions.tap_element(item)
 
             self.driver.random_wait(5, 10)
@@ -271,8 +274,8 @@ class TikTokColdStart:
             # 在搜索结果页浏览
             self._browse_search_results()
             self.driver.record(("浏览搜索结果", "browsing search results"), subject=desc,
-                          result=(f"已完成浏览，累计观看 {self.view_count} 个视频",
-                                  f"Browsing done, {self.view_count} videos viewed in total"))
+                               result=(f"已完成浏览，累计观看 {self.view_count} 个视频",
+                                       f"Browsing done, {self.view_count} videos viewed in total"))
 
             # 返回搜索页
             self.driver.press_keycode(AndroidKey.BACK)
@@ -281,10 +284,10 @@ class TikTokColdStart:
             logger.info("已运行 {}s / {}s", "Elapsed {}s / {}s", int(elapsed), self.duration)
 
         self.driver.record(("完成智能冷启动", "finishing smart cold start"),
-                      result=(f"浏览 {self.view_count} 个视频，点赞 {self.like_count} 次，"
-                              f"收藏 {self.collect_count} 次",
-                              f"Viewed {self.view_count} videos, liked {self.like_count} times, "
-                              f"saved {self.collect_count} times"))
+                           result=(f"浏览 {self.view_count} 个视频，点赞 {self.like_count} 次，"
+                                   f"收藏 {self.collect_count} 次",
+                                   f"Viewed {self.view_count} videos, liked {self.like_count} times, "
+                                   f"saved {self.collect_count} times"))
 
         logger.info("=" * 60)
         logger.info("智能冷启动完成：浏览 {} 个视频，点赞 {} 次，收藏 {} 次",
@@ -328,7 +331,6 @@ if __name__ == "__main__":
         "disableWindowAnimation": True,
         "uiautomator2ServerLaunchTimeout": 300000,
     }
-
 
     # 2. 创建 Driver
     driver = Driver(

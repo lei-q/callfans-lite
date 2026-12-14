@@ -106,12 +106,9 @@ class FacebookPageSearchCollect:
 
     # 关键结果业务列（框架只管公共列，这里注册一次）
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "nickname", "label": "昵称", "type": "text"},
         {"key": "profile_url", "label": "主页链接", "type": "url"},
-        {"key": "keyword", "label": "命中关键词", "type": "text"},
         {"key": "metrics_text", "label": "指标", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

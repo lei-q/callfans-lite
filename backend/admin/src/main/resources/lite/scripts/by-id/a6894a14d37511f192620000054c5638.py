@@ -115,10 +115,7 @@ class FBLeadMining:
     MAX_SCROLL_SCREENS = 8
 
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "comment_text", "label": "评论内容", "type": "text"},
-        {"key": "keyword", "label": "命中关键词", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

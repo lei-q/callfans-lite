@@ -78,9 +78,14 @@ class FacebookReelsSearchCollectParams(BaseScriptArgs):
     """Facebook Reels 采集脚本业务参数"""
     search_keywords: str = field(default="", metadata={"help": "搜索关键词（换行分隔，逐个采集）"})
     max_scrolls: int = field(default=30, metadata={"help": "单个关键词最大滚动次数"})
-    sort_by: int = field(default=0, metadata={"help": "排序 选项序号（0=不修改即默认 Relevance, 1=Most recent）"})
+    sort_by: int = field(default=0, metadata={
+        "help": "排序",
+        "choices": {0: "默认 Relevance", 1: "Most recent"},
+    })
     date_posted: int = field(default=0, metadata={
-        "help": "时间范围  选项序号（0=不修改即默认 Any Date, 1=Today, 2=This week, 3=This month）"})
+        "help": "时间范围",
+        "choices": {0: "默认 Any Date", 1: "Today", 2: "This week", 3: "This month"},
+    })
 
 
 class FacebookReelsSearchCollector:
@@ -88,13 +93,9 @@ class FacebookReelsSearchCollector:
 
     # 关键结果业务列（框架只管公共列，这里注册一次）
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "title", "label": "标题", "type": "text"},
         {"key": "nickname", "label": "昵称", "type": "text"},
-        {"key": "keyword", "label": "命中关键词", "type": "text"},
-        {"key": "content_type", "label": "内容类型", "type": "text"},
         {"key": "metrics_text", "label": "指标", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

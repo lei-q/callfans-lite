@@ -38,9 +38,7 @@ class INSRealPostComment:
 
     # 关键结果业务列（评论类：动作/评论内容/执行结果）
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "comment_text", "label": "评论内容", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, job_id=None, **kwargs):

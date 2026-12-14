@@ -1,3 +1,5 @@
+"""X（推特）智能养号脚本 - 按领域与人设浏览内容并生成评论"""
+
 import sys
 import os
 import time

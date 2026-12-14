@@ -1,3 +1,5 @@
+"""Reddit 智能养号脚本 - 按人设与目标浏览帖子并生成评论或回复"""
+
 import os
 import random
 import sys

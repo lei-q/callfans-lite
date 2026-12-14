@@ -33,7 +33,10 @@ class XHSNestedCommentParams(BaseScriptArgs):
     comment_match_keywords: str = field(default="", metadata={"help": "评论匹配关键词（换行分隔）", })
     comment_max_retries: int = field(default=0, metadata={"help": "评论最大重复次数（0=不限制）", })
     max_reply_count: int = field(default=0, metadata={"help": "最大评论次数（0=无限制）"})
-    enable_like_collect: int = field(default=0, metadata={"help": "是否点赞收藏（0=关闭, 1=开启）", })
+    enable_like_collect: int = field(default=0, metadata={
+        "help": "是否点赞收藏",
+        "choices": {0: "关闭", 1: "开启"},
+    })
 
     # def __post_init__(self):
     #     super().__post_init__()
@@ -45,9 +48,7 @@ class XHSNestedComment:
 
     # 关键结果业务列（评论类：动作/评论内容/执行结果）
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "comment_text", "label": "评论内容", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

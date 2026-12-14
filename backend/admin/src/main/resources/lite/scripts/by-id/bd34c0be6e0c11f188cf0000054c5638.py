@@ -1,3 +1,5 @@
+"""Threads 养号脚本 - 按人设与目标浏览帖子并生成评论"""
+
 import sys
 import os
 import time

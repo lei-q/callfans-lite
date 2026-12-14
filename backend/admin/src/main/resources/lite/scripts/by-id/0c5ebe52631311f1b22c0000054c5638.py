@@ -37,7 +37,10 @@ from sma_autoui.ai.agents import ScreenAgent, method_name
 @dataclass
 class XHSNurturingParams(BaseNurturingParams):
     """小红书养号脚本业务参数"""
-    only_follow_page: int = field(default=0, metadata={"help": "仅关注页模式（0=关闭, 1=开启）"})
+    only_follow_page: int = field(default=0, metadata={
+        "help": "仅关注页模式",
+        "choices": {0: "关闭", 1: "开启"},
+    })
 
     # def __post_init__(self):
     #     super().__post_init__()

@@ -20,7 +20,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from sma_autoui.engine import TaskRunner
 from sma_autoui.driver import Driver, Device
 from sma_autoui.common import (
-    logger, register_task_name, parse_multiline, text_match_score,
+    logger, register_task_name, parse_multiline, text_match_score, normalize_text,
 )
 from sma_autoui.platform import extract_url, Platform
 from sma_autoui.config.script_args import BaseScriptArgs, add_dataclass_arguments, build_params
@@ -42,6 +42,11 @@ class XHSCommentsCheckParams(BaseScriptArgs):
 class XHSCommentsCheck:
     """业务类：小红书口碑查验"""
 
+    # 关键结果：只保留最终匹配上的完整评论内容
+    KEY_RESULT_FIELDS = [
+        {"key": "comment_text", "label": "评论内容", "type": "text"},
+    ]
+
     def __init__(self, driver: Driver, **kwargs):
         self.params = build_params(XHSCommentsCheckParams, kwargs)
         self.driver = driver
@@ -62,6 +67,8 @@ class XHSCommentsCheck:
         self.result = ""
         # 命中评论时的现场截图 {评论: base64截图}，评论还在屏上时立即截取
         self.hit_screenshots = {}
+        # 关键结果业务列是否已注册（只注册一次）
+        self._key_result_registered = False
 
     # ================================================================
     #  入口：打开目标笔记
@@ -157,24 +164,19 @@ class XHSCommentsCheck:
     # ================================================================
     #  评论区：展开折叠 + 查找评论
     # ================================================================
-    def _scroll_to_comment_section(self):
-        """图文笔记：滚动到评论区域"""
-        with self.driver.step("滚动到评论区域", "Scroll to comment section"):
-            keywords = ["评论", "说出你的想法"]
-            keyword_conditions = " or ".join([f"contains(@text, '{kw}')" for kw in keywords])
-
-            for _ in range(10):
-                elem = self.driver.find_element(
-                    locators=[(AppiumBy.XPATH,
-                               f'//android.widget.TextView[({keyword_conditions})]')],
-                    timeout=3,
-                    intent=("查找评论区域", "Find comment section"),
-                ).element
-                if elem:
-                    self.driver.smart_swipe(direction='UP', degree='MIDDLE')
-                    return
-                self.driver.smart_swipe(direction='UP', degree='MIDDLE')
-                self.driver.random_wait(1)
+    def _open_comment_section(self) -> None:
+        """点击评论按钮打开评论区（失败不影响正文采集）。"""
+        comment_btn = self.driver.find_element(
+            locators=[(AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"评论")]')],
+            timeout=5,
+            intent=("查找评论区域", "Find comment section"),
+            critical=True,
+        ).element
+        if not comment_btn:
+            logger.warning("未找到评论入口", "Comment entry not found")
+            return
+        comment_btn.click()
+        self.driver.random_wait(2, 4)
 
     def _enter_comment_area(self):
         """判断视频/图文并进入评论区，返回是否为视频"""
@@ -201,7 +203,7 @@ class XHSCommentsCheck:
             return True
 
         logger.info("检测为图文页面", "Detected as article page")
-        self._scroll_to_comment_section()
+        self._open_comment_section()
         return False
 
     def _expand_folds(self):
@@ -276,6 +278,8 @@ class XHSCommentsCheck:
         """逐屏展开并查找全部评论，返回 {评论: 命中原文或 ''}（'' 表示未命中）"""
         results = {}
         pending = list(self.comment_texts)
+        # 已命中的页面评论原文（归一化后）：同一条评论只算一次，后续扫描到也不再计数
+        matched_texts = set()
         for scroll in range(self.max_scrolls + 1):
             if scroll:
                 logger.info("查验第 {} 屏评论", "Checking comment screen {}", scroll + 1)
@@ -283,16 +287,35 @@ class XHSCommentsCheck:
 
             hits = self._find_comments(pending)
             for t, (matched, score) in hits.items():
+                if t not in pending:
+                    continue
+                key = normalize_text(matched)
+                if key in matched_texts:
+                    logger.info("评论内容已命中过，跳过: {}", "Comment already matched, skip: {}",
+                                matched[:60])
+                    continue
+                matched_texts.add(key)
                 logger.info("评论存在，相似度 {:.0%}，命中内容: {} -> {}",
                             "Comment found (similarity {:.0%}): {} -> {}",
                             score, t[:40], matched[:80])
-                # 发现匹配的评论，立即截图保留现场证据
+                # 发现匹配的评论，立即截图并上报，保证报告时间线 / 大屏实时可见
+                shot = ""
                 try:
-                    self.hit_screenshots[t] = self.driver.take_screenshot()
+                    shot = self.driver.take_screenshot()
                 except Exception as e:
                     logger.warning("截图失败: {}", "Screenshot failed: {}", e)
+                if shot:
+                    self.hit_screenshots[t] = shot
                 results[t] = matched
                 pending.remove(t)
+                self.driver.record(
+                    ("评论命中", "comment matched"),
+                    subject=t[:40],
+                    result=(f"相似度 {score:.0%}：{matched[:60]}",
+                            f"similarity {score:.0%}: {matched[:60]}"),
+                    evidence=(f"评论存在截图：{t[:20]}", shot) if shot else None,
+                    count=False,
+                )
             if not pending:
                 return results
 
@@ -305,12 +328,29 @@ class XHSCommentsCheck:
                 self.driver.scroll_from_to(start_x_ratio=0.5, start_y_ratio=0.8,
                                            end_x_ratio=0.5, end_y_ratio=0.6)
             else:
-                self.driver.smart_swipe(direction='UP', degree='MIDDLE')
+                self.driver.smart_swipe(direction='UP', degree='SMALL')
             self.driver.random_wait(1, 3)
 
         for t in pending:
             results[t] = ""
         return results
+
+    # ================================================================
+    #  关键结果
+    # ================================================================
+    def _write_key_result(self, hit_results):
+        """把最终匹配上的完整评论写入关键结果（未命中的不写）。"""
+        try:
+            kr = self.driver.key_result
+            if not self._key_result_registered:
+                kr.register_fields(self.KEY_RESULT_FIELDS)
+                self._key_result_registered = True
+            kr.configure(account_id=self.account_id, action="check")
+            for matched in hit_results.values():
+                if matched:
+                    kr.add(comment_text=matched)
+        except Exception as e:
+            logger.warning("写入关键结果失败: {}", "Failed to write key result: {}", e)
 
     # ================================================================
     #  主流程
@@ -344,13 +384,19 @@ class XHSCommentsCheck:
             f"{'√' if v else '×'} {t[:40]}" for t, v in hit_results.items())
         logger.info("查验明细:\n{}", "Check detail:\n{}", detail)
 
-        # 命中评论用现场截图；全部未命中则补拍一张「评论不存在」截图
-        screenshot = next(iter(self.hit_screenshots.values()), "")
-        if not screenshot:
+        # 关键结果：写入最终匹配上的完整评论
+        self._write_key_result(hit_results)
+
+        # 命中评论已在命中时逐条 record（含截图）；全部未命中才补拍一张「评论不存在」截图
+        evidence = []
+        if not found_count:
             try:
                 screenshot = self.driver.take_screenshot()
             except Exception as e:
                 logger.warning("截图失败: {}", "Screenshot failed: {}", e)
+                screenshot = ""
+            if screenshot:
+                evidence.append(("评论不存在截图", screenshot))
 
         self.driver.record(("口碑查验完成", "reputation check finished"),
                            subject=subject,
@@ -360,7 +406,7 @@ class XHSCommentsCheck:
                                    "%s: found %d/%d, missing: %s" % (
                                        self.result, found_count, total,
                                        ", ".join(t[:40] for t in missing) or "none")),
-                           evidence=(("评论存在截图" if found_count else "评论不存在截图"), screenshot))
+                           evidence=evidence or None)
 
         logger.info("口碑查验结果: {} | 评论共 {} 条", "Reputation check result: {} | total comments: {}",
                     self.result, total)

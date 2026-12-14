@@ -46,11 +46,9 @@ class FacebookLinkCommentCollect:
 
     # 关键结果业务列（框架只管公共列，这里注册一次）
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "nickname", "label": "昵称", "type": "text"},
         {"key": "source_url", "label": "链接", "type": "url"},
         {"key": "comment_text", "label": "评论内容", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver,  **kwargs):

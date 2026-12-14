@@ -44,12 +44,9 @@ class XHSGroupChatScraper:
 
     # 关键结果业务列（框架只管公共列，这里注册一次）
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "title", "label": "标题", "type": "text"},
         {"key": "content", "label": "内容", "type": "text"},
-        {"key": "content_type", "label": "内容类型", "type": "text"},
         {"key": "metrics_text", "label": "指标", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

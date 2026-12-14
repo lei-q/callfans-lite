@@ -33,13 +33,23 @@ from sma_autoui.platform.common.post_process import cleanup_media_files, fetch_n
 class XHSNotePublisherParams(BaseScriptArgs):
     """小红书发布图文脚本业务参数"""
     folder_name: str = field(default="Movies", metadata={"help": "图片文件夹名"})
-    images_nums: int = field(default=1, metadata={"help": "图片数量", "required": True})
+    images_nums: int = field(default=1, metadata={"help": "图片数量", "required": True,
+                                                  "min": 1, "max": 18, "example": 3})
     group_name: str = field(default="", metadata={"help": "关联的群名称"})
-    text: str = field(default="", metadata={"help": "标题", "required": True})
-    content: str = field(default="", metadata={"help": "正文", "required": True})
+    text: str = field(default="", metadata={"help": "标题", "required": True,
+                                            "required_when": "draft == 0",
+                                            "example": "秋季三套通勤穿搭"})
+    content: str = field(default="", metadata={"help": "正文", "required": True,
+                                               "required_when": "draft == 0"})
     # original: int = field(default=0, metadata={"help": "是否原创声明（0=关闭, 1=开启）"})
-    enable_bgm: int = field(default=0, metadata={"help": "是否启用BGM（0=关闭, 1=开启）"})
-    draft: int = field(default=0, metadata={"help": "是否保存草稿（0=发布, 1=草稿）"})
+    enable_bgm: int = field(default=0, metadata={
+        "help": "是否启用BGM",
+        "choices": {0: "关闭", 1: "开启"},
+    })
+    draft: int = field(default=0, metadata={
+        "help": "是否保存草稿",
+        "choices": {0: "发布", 1: "草稿"},
+    })
     file: Optional[str] = field(default=None, metadata={"help": "素材文件路径（保留参数）"})
 
 
@@ -48,12 +58,9 @@ class XHSNotePublisher:
 
     # 本脚本产出的业务列：框架只管公共列，这些列在脚本里注册一次
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "title", "label": "标题", "type": "text"},
         {"key": "content", "label": "正文", "type": "text"},
-        {"key": "content_type", "label": "内容类型", "type": "text"},
         {"key": "source_url", "label": "链接", "type": "url"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

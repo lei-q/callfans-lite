@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+"""微博养号脚本 - 随机浏览、搜索与点赞，模拟真实用户行为"""
+
 import sys
 import os
 import time

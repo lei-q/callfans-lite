@@ -33,8 +33,15 @@ class TikTokLiveCommentLeadsParams(BaseScriptArgs):
     target_url: str = field(default="", metadata={"help": "直播间链接地址"})
     anchor_id: str = field(default="", metadata={"help": "要搜索的 anchor_id"})
     anchor_name: str = field(default="", metadata={"help": "目标主播昵称（用于进入后校验）"})
-    event_mode: str = field(default="ONE_TIME_TASK", metadata={"help": "事件模式: ONE_TIME_TASK / LONG_STAY"})
-    entry_mode: str = field(default="DIRECT_ENTRY", metadata={"help": "进入模式: NATURAL_ENTRY / DIRECT_ENTRY / SEARCH_ENTRY / SMART_MIXED"})
+    event_mode: str = field(default="ONE_TIME_TASK", metadata={
+        "help": "事件模式",
+        "choices": {"ONE_TIME_TASK": "单次任务", "LONG_STAY": "长时间停留"},
+    })
+    entry_mode: str = field(default="DIRECT_ENTRY", metadata={
+        "help": "进入模式",
+        "choices": {"NATURAL_ENTRY": "自然进入", "DIRECT_ENTRY": "直接进入",
+                    "SEARCH_ENTRY": "搜索进入", "SMART_MIXED": "智能混合"},
+    })
     scan_interval: int = field(default=30, metadata={"help": "每轮扫描间隔秒数（默认30秒）"})
 
 
@@ -59,10 +66,8 @@ class TikTokLiveCommentLeads:
     DEFAULT_DURATION = 60
 
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
         {"key": "nickname", "label": "昵称", "type": "text"},
         {"key": "comment_text", "label": "评论内容", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):

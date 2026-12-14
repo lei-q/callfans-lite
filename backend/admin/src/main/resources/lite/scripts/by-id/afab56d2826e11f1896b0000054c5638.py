@@ -35,8 +35,15 @@ class TikTokLiveCommentParams(BaseScriptArgs):
     anchor_name: str = field(default="", metadata={"help": "目标主播昵称（用于进入后校验）"})
     dispatch_content: str = field(default="", metadata={"help": "评论内容（多条用分隔符分隔）", "required": True})
     dispatch_interval: float = field(default=8.0, metadata={"help": "多条评论发送间隔秒数，默认 8s"})
-    event_mode: str = field(default="LONG_STAY", metadata={"help": "事件模式: ONE_TIME_TASK / LONG_STAY"})
-    entry_mode: str = field(default="DIRECT_ENTRY", metadata={"help": "进入模式: NATURAL_ENTRY / DIRECT_ENTRY / SEARCH_ENTRY / SMART_MIXED"})
+    event_mode: str = field(default="LONG_STAY", metadata={
+        "help": "事件模式",
+        "choices": {"ONE_TIME_TASK": "单次任务", "LONG_STAY": "长时间停留"},
+    })
+    entry_mode: str = field(default="DIRECT_ENTRY", metadata={
+        "help": "进入模式",
+        "choices": {"NATURAL_ENTRY": "自然进入", "DIRECT_ENTRY": "直接进入",
+                    "SEARCH_ENTRY": "搜索进入", "SMART_MIXED": "智能混合"},
+    })
 
 
 class TikTokLiveComment:

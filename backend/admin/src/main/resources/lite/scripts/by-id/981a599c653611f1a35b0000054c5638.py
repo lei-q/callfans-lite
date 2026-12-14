@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+"""酷安热榜采集脚本 - 采集热榜前 50 条内容并写入 MySQL"""
+
 import sys
 import os
 import time
@@ -27,10 +29,8 @@ class CoolapkDataScraper:
     """酷安热点抓取脚本：采集热榜前50条数据并存入MySQL"""
 
     KEY_RESULT_FIELDS = [
-        {"key": "action", "label": "动作", "type": "text"},
-        {"key": "content", "label": "正文", "type": "text"},
         {"key": "nickname", "label": "昵称", "type": "text"},
-        {"key": "result", "label": "执行结果", "type": "text"},
+        {"key": "content", "label": "正文", "type": "text"},
     ]
 
     def __init__(self, driver: Driver, **kwargs):
