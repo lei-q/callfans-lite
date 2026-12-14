@@ -135,7 +135,9 @@
       "tab": "任务录屏",
       "empty": "该任务没有录屏（任务执行时自动录制，设备需支持 screenrecord）",
       "part": "第 {n} 段",
-      "unavailable": "录像地址生成失败，请稍后重试"
+      "unavailable": "录像地址生成失败，请稍后重试",
+      "retentionHint": "录像保留 {days} 天，到期自动删除（每天 04:20 和每次启动应用时清理）",
+      "expireHint": "将于 {time} 自动删除"
     }
   }
 }

@@ -150,6 +150,25 @@
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
       "report": "Report saved: ~/.callfans/migration/{f}"
+    },
+    "recording": {
+      "title": "การบันทึกหน้าจองาน",
+      "desc": "บันทึกหน้าจออัตโนมัติขณะรันงาน (adb screenrecord แบ่งช่วง) ดูได้ที่ จัดการงาน → ดูงาน → การบันทึกหน้าจอ",
+      "enabled": "บันทึกอัตโนมัติ",
+      "enabledHint": "ปิดแล้วงานใหม่จะไม่ถูกบันทึก วิดีโอเดิมเก็บจนหมดอายุ",
+      "retentionDays": "จำนวนวันที่เก็บ",
+      "retentionHint": "เก็บวิดีโอ {days} วัน แล้วลบอัตโนมัติ",
+      "retentionInvalid": "จำนวนวันต้องอยู่ระหว่าง 1~365",
+      "advanced": "ตั้งค่าขั้นสูง",
+      "collapse": "ย่อ",
+      "bitrate": "บิตเรต (Mbps)",
+      "bitrateHint": "ประมาณ {mb} MB ต่อนาที",
+      "segmentSeconds": "ความยาวต่อช่วง (วินาที)",
+      "segmentHint": "screenrecord จำกัด 180 วินาทีต่อช่วง งานที่ยาวกว่าจะแบ่งหลายช่วง",
+      "maxParts": "จำนวนช่วงสูงสุดต่องาน",
+      "maxPartsHint": "เกินแล้วหยุดบันทึก เพื่อไม่ให้ดิสก์เต็ม",
+      "takeEffect": "มีผลทันทีหลังบันทึก (ไม่ต้องรีสตาร์ท)",
+      "saved": "บันทึกการตั้งค่าวิดีโอแล้ว"
     }
   }
 }

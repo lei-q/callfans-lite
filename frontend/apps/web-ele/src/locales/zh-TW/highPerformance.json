@@ -150,6 +150,25 @@
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
       "report": "Report saved: ~/.callfans/migration/{f}"
+    },
+    "recording": {
+      "title": "任務錄屏",
+      "desc": "任務執行時自動錄屏（adb screenrecord 分段錄製），任務管理 · 查看任務 · 任務錄屏裡播放。",
+      "enabled": "自動錄屏",
+      "enabledHint": "關閉後新任務不再錄製，已有錄像保留到過期",
+      "retentionDays": "保留天數",
+      "retentionHint": "錄像保留 {days} 天，到期自動刪除",
+      "retentionInvalid": "保留天數需要在 1~365 之間",
+      "advanced": "進階設定",
+      "collapse": "收起",
+      "bitrate": "碼率（Mbps）",
+      "bitrateHint": "約 {mb} MB/分鐘",
+      "segmentSeconds": "單段時長（秒）",
+      "segmentHint": "screenrecord 單段上限 180 秒，更長的任務會自動分多段",
+      "maxParts": "單任務最多分段",
+      "maxPartsHint": "超出後不再錄製，避免磁碟被佔滿",
+      "takeEffect": "儲存後立即生效（不需要重啟）",
+      "saved": "錄屏設定已儲存"
     }
   }
 }

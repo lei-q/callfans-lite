@@ -133,7 +133,9 @@
       "tab": "Ghi màn hình",
       "empty": "Nhiệm vụ này không có bản ghi (tự động ghi khi chạy; thiết bị phải hỗ trợ screenrecord)",
       "part": "Phần {n}",
-      "unavailable": "Không tạo được địa chỉ video, vui lòng thử lại sau."
+      "unavailable": "Không tạo được địa chỉ video, vui lòng thử lại sau.",
+      "retentionHint": "Bản ghi được giữ {days} ngày và tự động xóa (dọn lúc 04:20 hằng ngày và mỗi lần mở ứng dụng).",
+      "expireHint": "Tự động xóa lúc {time}"
     }
   }
 }

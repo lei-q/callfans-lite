@@ -9,6 +9,9 @@ import { Close } from '@element-plus/icons-vue';
 import dayjs from 'dayjs';
 
 import { getTaskLogPageApi } from '#/api';
+import {
+  getRecordingSettings,
+} from '#/api/core/recording-settings';
 import { listTaskRecordings, type TaskRecording } from '#/api/core/task-recording';
 import { formatProcessUrl } from '#/utils/asset-url';
 
@@ -559,6 +562,8 @@ function selectDevice(item: TaskLogRow) {
 // ---------------- 任务执行录屏 ----------------
 const recordings = ref<TaskRecording[]>([]);
 const recordingsLoading = ref(false);
+/** 当前保留天数（高性能设置里可改），用于页签上的「N 天后自动删除」提示 */
+const recordingRetentionDays = ref(7);
 
 async function loadRecordings() {
   if (!props.task?.id) {
@@ -567,7 +572,14 @@ async function loadRecordings() {
   }
   recordingsLoading.value = true;
   try {
-    recordings.value = await listTaskRecordings(props.task.id);
+    const [list, settings] = await Promise.all([
+      listTaskRecordings(props.task.id),
+      getRecordingSettings().catch(() => null),
+    ]);
+    recordings.value = list;
+    if (settings?.retentionDays) {
+      recordingRetentionDays.value = settings.retentionDays;
+    }
   } catch {
     recordings.value = [];
   } finally {
@@ -1140,6 +1152,18 @@ onBeforeUnmount(stopAutoRefresh);
             <span class="tdd-tab-count">{{ recordings.length }}</span>
           </template>
           <div v-loading="recordingsLoading" class="tdd-body">
+            <el-alert
+              v-if="recordings.length > 0"
+              :closable="false"
+              class="tdd-recording-alert"
+              show-icon
+              type="info"
+              :title="
+                $t('task.recording.retentionHint', {
+                  days: recordingRetentionDays,
+                })
+              "
+            />
             <div v-if="recordings.length === 0 && !recordingsLoading" class="tdd-empty">
               {{ $t('task.recording.empty') }}
             </div>
@@ -1156,6 +1180,9 @@ onBeforeUnmount(stopAutoRefresh);
                   </span>
                   <span class="tdd-recording__meta">
                     {{ item.createTime }} · {{ formatSize(item.bytes) }}
+                  </span>
+                  <span v-if="item.expireAt" class="tdd-recording__expire">
+                    {{ $t('task.recording.expireHint', { time: item.expireAt }) }}
                   </span>
                 </div>
                 <video
@@ -1780,6 +1807,10 @@ onBeforeUnmount(stopAutoRefresh);
   padding: 4px 0 16px;
 }
 
+.tdd-recording-alert {
+  margin-bottom: 12px;
+}
+
 .tdd-recording {
   padding: 10px 12px;
   background: var(--el-fill-color-lighter);
@@ -1810,6 +1841,12 @@ onBeforeUnmount(stopAutoRefresh);
 .tdd-recording__meta {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.tdd-recording__expire {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-color-warning);
 }
 
 .tdd-recording__video {

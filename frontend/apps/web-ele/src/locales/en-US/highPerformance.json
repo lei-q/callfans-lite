@@ -150,6 +150,25 @@
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
       "report": "Report saved: ~/.callfans/migration/{f}"
+    },
+    "recording": {
+      "title": "Task recording",
+      "desc": "Automatically record task execution (adb screenrecord segments), playable under Task management → View task → Recordings.",
+      "enabled": "Auto record",
+      "enabledHint": "When off, new tasks are not recorded; existing recordings stay until they expire",
+      "retentionDays": "Retention (days)",
+      "retentionHint": "Recordings are kept for {days} days, then deleted automatically",
+      "retentionInvalid": "Retention must be between 1 and 365 days",
+      "advanced": "Advanced",
+      "collapse": "Collapse",
+      "bitrate": "Bitrate (Mbps)",
+      "bitrateHint": "About {mb} MB per minute",
+      "segmentSeconds": "Segment length (s)",
+      "segmentHint": "screenrecord is capped at 180 s per segment; longer tasks are split into multiple segments",
+      "maxParts": "Max segments per task",
+      "maxPartsHint": "Recording stops beyond this to protect disk space",
+      "takeEffect": "Takes effect immediately after saving (no restart)",
+      "saved": "Recording settings saved"
     }
   }
 }

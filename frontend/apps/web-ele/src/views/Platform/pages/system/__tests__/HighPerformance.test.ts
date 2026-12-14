@@ -14,6 +14,16 @@ const api = vi.hoisted(() => ({
   testLiteSwitchApi: vi.fn(),
 }));
 vi.mock('#/api/core/lite-switch', () => api);
+vi.mock('#/api/core/recording-settings', () => ({
+  getRecordingSettings: vi.fn().mockResolvedValue({
+    bitrate: 2_000_000,
+    enabled: true,
+    maxParts: 40,
+    retentionDays: 7,
+    segmentSeconds: 180,
+  }),
+  saveRecordingSettings: vi.fn(),
+}));
 vi.mock('@vben/locales', () => ({ $t: (k: string) => k }));
 
 const status = {
@@ -72,6 +82,7 @@ describe('highPerformance 外部模式的地址输入', () => {
           AppUpdateCard: true,
           CloudPlatformCard: true,
           MigrationWizard: true,
+          RecordingCard: true,
         },
       },
     });

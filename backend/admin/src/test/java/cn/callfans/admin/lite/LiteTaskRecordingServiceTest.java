@@ -35,7 +35,8 @@ class LiteTaskRecordingServiceTest {
         jdbc.execute("CREATE TABLE social_system_task_log (id INTEGER PRIMARY KEY, system_task_id BIGINT, rpa_task_id VARCHAR(64), deleted INT DEFAULT 0)");
         jdbc.update("INSERT INTO social_system_task_log (id, system_task_id, rpa_task_id, deleted) VALUES (1, 9001, 'job-1', 0)");
         OssUtil oss = new OssUtil(home.toString());
-        service = new LiteTaskRecordingService(null, oss, jdbc, home.toString(), true, 2_000_000, 180, 7, 40);
+        service = new LiteTaskRecordingService(null, oss, jdbc, home.toString(),
+                new LiteRecordingSettings(home.toString(), true, 7, 2_000_000, 180, 40));
         service.init();
     }
 
@@ -101,7 +102,8 @@ class LiteTaskRecordingServiceTest {
             return "";
         });
         OssUtil oss = new OssUtil(home.toString());
-        LiteTaskRecordingService svc = new LiteTaskRecordingService(adb, oss, jdbc, home.toString(), true, 1_000_000, 30, 7, 5);
+        LiteTaskRecordingService svc = new LiteTaskRecordingService(adb, oss, jdbc, home.toString(),
+                new LiteRecordingSettings(home.toString(), true, 7, 1_000_000, 30, 5));
         svc.init();
 
         svc.start("job-1", "172.25.1.21:5555");

@@ -39,17 +39,12 @@ public class LiteTaskRecordingService {
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     static final String BUCKET = "task-recordings";
 
-    static final int DEFAULT_MAX_PARTS = 40;
-
     private final LiteAdbDeviceService adbService;
     private final OssUtil oss;
     private final JdbcTemplate jdbc;
     private final Path home;
-    private final boolean enabled;
-    private final int bitrate;
-    private final int segmentSeconds;
-    private final int retentionDays;
-    private final int maxParts;
+    /** 录屏设置（高性能设置页可调，立即生效） */
+    private final LiteRecordingSettings settings;
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "lite-recording");
         t.setDaemon(true);
@@ -59,20 +54,12 @@ public class LiteTaskRecordingService {
 
     public LiteTaskRecordingService(LiteAdbDeviceService adbService, OssUtil oss, JdbcTemplate jdbc,
                                     @Value("${callfans.home}") String home,
-                                    @Value("${callfans.lite.recording.enabled:true}") boolean enabled,
-                                    @Value("${callfans.lite.recording.bitrate:2000000}") int bitrate,
-                                    @Value("${callfans.lite.recording.segment-seconds:180}") int segmentSeconds,
-                                    @Value("${callfans.lite.recording.retention-days:7}") int retentionDays,
-                                    @Value("${callfans.lite.recording.max-parts:" + DEFAULT_MAX_PARTS + "}") int maxParts) {
+                                    LiteRecordingSettings settings) {
         this.adbService = adbService;
         this.oss = oss;
         this.jdbc = jdbc;
         this.home = Path.of(home);
-        this.enabled = enabled;
-        this.bitrate = Math.max(200_000, bitrate);
-        this.segmentSeconds = Math.min(180, Math.max(30, segmentSeconds));
-        this.retentionDays = Math.max(1, retentionDays);
-        this.maxParts = Math.min(200, Math.max(1, maxParts));
+        this.settings = settings;
     }
 
     @PostConstruct
@@ -91,14 +78,15 @@ public class LiteTaskRecordingService {
         }
     }
 
-    /** 一条录像（part）：url 是带签名的本机播放地址。 */
-    public record Item(String id, String rpaTaskId, String device, int partNo, long bytes, String createTime, String url) { }
+    /** 一条录像（part）：url 是带签名的本机播放地址，expireAt 是按当前保留天数算出的清理时间。 */
+    public record Item(String id, String rpaTaskId, String device, int partNo, long bytes, String createTime,
+                       String expireAt, String url) { }
 
     // ------------------------------------------------------------------ 录制
 
     /** 任务开始执行时调用（幂等：同一任务只录一次）。 */
     public void start(String rpaTaskId, String device) {
-        if (!enabled) return;
+        if (!settings.get().enabled) return;
         if (rpaTaskId == null || !SAFE_TASK.matcher(rpaTaskId).matches()
                 || device == null || !SAFE_DEVICE.matcher(device).matches()) return;
         sessions.computeIfAbsent(rpaTaskId, k -> new Session(rpaTaskId, device)).start();
@@ -143,10 +131,12 @@ public class LiteTaskRecordingService {
                 Files.createDirectories(dir);
                 String adb = adbService.locateAdb();
                 if (adb == null) { log.warn("录屏跳过（找不到 adb）：task=" + taskId); return; }
-                for (int part = 1; part <= maxParts && !stopping; part++) {
+                // 开始录制时读一次设置（之后改了设置从下一个任务生效）
+                LiteRecordingSettings.Config cfg = settings.get();
+                for (int part = 1; part <= cfg.maxParts && !stopping; part++) {
                     String remote = "/sdcard/lite-rec-" + taskId + "-" + part + ".mp4";
                     List<String> cmd = List.of(adb, "-s", device, "shell", "screenrecord",
-                            "--bit-rate", String.valueOf(bitrate), "--time-limit", String.valueOf(segmentSeconds), remote);
+                            "--bit-rate", String.valueOf(cfg.bitrate), "--time-limit", String.valueOf(cfg.segmentSeconds), remote);
                     ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
                     if (dedicated) pb.environment().put("ANDROID_ADB_SERVER_PORT", String.valueOf(adbService.dedicatedPort()));
                     Process p;
@@ -235,8 +225,13 @@ public class LiteTaskRecordingService {
                         } catch (Exception e) {
                             log.debug("生成录屏地址失败：" + e.getMessage());
                         }
+                        String createTime = rs.getString("create_time");
+                        String expireAt = null;
+                        try {
+                            expireAt = LocalDateTime.parse(createTime, TS).plusDays(settings.get().retentionDays).format(TS);
+                        } catch (Exception ignored) { /* 时间格式不认识就不提示 */ }
                         out.add(new Item(rs.getString("id"), rs.getString("rpa_task_id"), rs.getString("device"),
-                                rs.getInt("part_no"), rs.getLong("bytes"), rs.getString("create_time"), url));
+                                rs.getInt("part_no"), rs.getLong("bytes"), createTime, expireAt, url));
                     }, args.toArray());
         } catch (Exception e) {
             log.warn("查询任务录屏失败：" + e.getMessage());
@@ -256,6 +251,7 @@ public class LiteTaskRecordingService {
     /** 每天清理过期录像（文件 + 记录）。 */
     @Scheduled(cron = "0 20 4 * * ?")
     public void cleanup() {
+        int retentionDays = settings.get().retentionDays;
         String cutoff = LocalDateTime.now().minusDays(retentionDays).format(TS);
         try {
             List<Map<String, Object>> rows = jdbc.queryForList(

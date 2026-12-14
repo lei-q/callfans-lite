@@ -1061,3 +1061,11 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   2. 任务详情抽屉：轮询期间跟着刷新录屏（任务结束后 2 秒再补一次），执行中打开也能看到刚保存的录像。
 - 数据修复：一次性把「execution_time_range 为空、但有带时间日志」的 474 条任务回填（备份 `~/.callfans/db/app.sqlite.before-exec-range-20261214-160223`）。
 - 验证：默认过滤条件下最新任务排第一；任务详情「任务录屏」页签显示 1 条 14MB 录像并可播放（200 / Range 206）。
+
+## 任务录屏：设置页可调 + 录屏页提示（2026-12-14）
+- 高性能设置（Platform · 系统管理 · 高性能设置）新增「任务录屏」卡片：自动录屏开关、保留天数（1~365）、
+  高级（码率 Mbps / 单段秒数 30~180 / 单任务最多分段 1~200）；保存到 `~/.callfans/config/recording.json`，立即生效不需要重启。
+  后端 `LiteRecordingSettings` + `/lite/recording-settings`（GET/PUT，越界值自动收敛）；`LiteTaskRecordingService` 每次开始录制/清理时读设置。
+- 任务详情「任务录屏」页签：顶部提示「录像保留 N 天，到期自动删除（每天 04:20 和每次启动应用时清理）」，
+  每条录像右侧显示「将于 yyyy-MM-dd HH:mm:ss 自动删除」（列表接口新增 `expireAt`）。
+- 验证：后端 40 个单测（含设置默认/保存重载/越界收敛/损坏文件回退）+ 前端 HighPerformance 测试通过。

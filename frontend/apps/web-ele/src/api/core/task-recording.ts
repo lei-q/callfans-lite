@@ -17,6 +17,8 @@ export interface TaskRecording {
   partNo: number;
   bytes: number;
   createTime: string;
+  /** 按当前保留天数算出的自动删除时间；时间格式异常时为 null */
+  expireAt: null | string;
   /** 签名播放地址；生成失败时为 null */
   url: null | string;
 }

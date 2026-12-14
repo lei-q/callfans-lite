@@ -133,7 +133,9 @@
       "tab": "任務錄屏",
       "empty": "該任務沒有錄屏（任務執行時自動錄製，設備需支援 screenrecord）",
       "part": "第 {n} 段",
-      "unavailable": "錄像位址生成失敗，請稍後重試"
+      "unavailable": "錄像位址生成失敗，請稍後重試",
+      "retentionHint": "錄像保留 {days} 天，到期自動刪除（每天 04:20 和每次啟動應用時清理）",
+      "expireHint": "將於 {time} 自動刪除"
     }
   }
 }

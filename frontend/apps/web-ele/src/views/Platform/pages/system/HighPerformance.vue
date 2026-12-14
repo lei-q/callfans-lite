@@ -24,6 +24,7 @@ import AppUpdateCard from './AppUpdateCard.vue';
 import CloudPlatformCard from './CloudPlatformCard.vue';
 import EnvCheckCard from './EnvCheckCard.vue';
 import MigrationWizard from './MigrationWizard.vue';
+import RecordingCard from './RecordingCard.vue';
 
 import {
   applyLiteSwitchApi,
@@ -311,6 +312,8 @@ const modeLabel = (v: string | undefined) => (v === 'redis' ? 'Redis' : v === 'x
     <CloudPlatformCard />
 
     <AiModelCard />
+
+    <RecordingCard />
 
     <div class="hp-grid">
       <!-- 缓存 -->

@@ -150,6 +150,25 @@
       },
       "log": "Log ({n} lines; table names and counts only, no data)",
       "report": "Report saved: ~/.callfans/migration/{f}"
+    },
+    "recording": {
+      "title": "Ghi màn hình nhiệm vụ",
+      "desc": "Tự động ghi màn hình khi chạy nhiệm vụ (adb screenrecord chia đoạn), xem tại Quản lý nhiệm vụ → Xem nhiệm vụ → Ghi màn hình.",
+      "enabled": "Tự động ghi",
+      "enabledHint": "Tắt thì nhiệm vụ mới không được ghi; bản ghi cũ giữ đến khi hết hạn",
+      "retentionDays": "Số ngày lưu",
+      "retentionHint": "Bản ghi được lưu {days} ngày rồi tự động xóa",
+      "retentionInvalid": "Số ngày lưu phải trong khoảng 1~365",
+      "advanced": "Cài đặt nâng cao",
+      "collapse": "Thu gọn",
+      "bitrate": "Tốc độ bit (Mbps)",
+      "bitrateHint": "Khoảng {mb} MB mỗi phút",
+      "segmentSeconds": "Độ dài mỗi đoạn (giây)",
+      "segmentHint": "screenrecord giới hạn 180 giây mỗi đoạn; nhiệm vụ dài hơn sẽ chia nhiều đoạn",
+      "maxParts": "Số đoạn tối đa mỗi nhiệm vụ",
+      "maxPartsHint": "Quá số này sẽ dừng ghi để tránh đầy đĩa",
+      "takeEffect": "Có hiệu lực ngay sau khi lưu (không cần khởi động lại)",
+      "saved": "Đã lưu cài đặt ghi màn hình"
     }
   }
 }
