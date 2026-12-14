@@ -512,7 +512,19 @@ async function refreshLogs() {
   try {
     logs.value = await fetchAllLogs(props.task.id);
     ensureSelection();
-    if (!hasRunningLogs()) stopAutoRefresh();
+    // 录屏在任务结束后才落库：正在看录屏页签或还没有录像时，跟着轮询一起刷新
+    if (activeTab.value === 'recordings' || recordings.value.length === 0) {
+      void loadRecordings();
+    }
+    if (!hasRunningLogs()) {
+      stopAutoRefresh();
+      // 任务刚结束：稍等一会儿再拉一次，接住 finish 之后才保存的录像
+      setTimeout(() => {
+        if (props.modelValue && recordings.value.length === 0) {
+          void loadRecordings();
+        }
+      }, 2000);
+    }
   } catch {
     // 单次刷新失败保留现有数据，等待下一轮
   } finally {

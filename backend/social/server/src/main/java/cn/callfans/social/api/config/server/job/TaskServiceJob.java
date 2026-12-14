@@ -100,6 +100,8 @@ import static com.fhs.common.constant.Constant.SUCCESS_CODE;
 @Slf4j
 public class TaskServiceJob {
     private static final Logger logger = LoggerFactory.getLogger(TaskServiceJob.class);
+    /** 父任务 executionTimeRange 的格式（与前端/回调一致） */
+    private static final java.time.format.DateTimeFormatter EXEC_TIME_FMT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Resource
     private SystemPlanRelRepository systemPlanRelRepository;
@@ -418,6 +420,12 @@ public class TaskServiceJob {
                                     log.setEndTime(LocalDateTime.ofInstant(Instant.ofEpochSecond(rpaTask.getFinishTime()), ZoneId.systemDefault()));
                                 }
                                 log.setRpaTaskId(rpaTask.getId());
+                                // 父任务的执行时间段：标准链路靠 RPA 回调写，Lite 本地执行器下扫描任务常常先于回调把日志置终态，
+                                // 回调被跳过，executionTimeRange 一直是空串，任务管理默认「最近 7 天 + 日常任务」就看不到这条任务。
+                                if (log.getStartTime() != null && log.getEndTime() != null) {
+                                    task.setExecutionTimeRange(EXEC_TIME_FMT.format(log.getStartTime())
+                                            + "-" + EXEC_TIME_FMT.format(log.getEndTime()));
+                                }
                                 if (RunProcessVo.State.SUCCESSFUL.equals(rpaTask.getState())) {
                                     logger.info(rpaTask.getPhoneIp() + " 任务执行成功");
                                     log.setTaskStatus(TaskStatusEnum.SUCCESS);

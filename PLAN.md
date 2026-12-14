@@ -1049,3 +1049,15 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   任务详情「任务录屏」页签显示设备/分段/大小，`<video controls>` 使用签名地址；接口整包 200、`Range` 206 校验通过。
 - 没验证 / 要留意：真实设备上的 screenrecord 没跑（当前 adb 设备都 offline，`adb connect` 被安全策略拦截）；
   长任务按「多段顺序播放」而非拼接成单文件；不支持 screenrecord 的设备/模拟器会记日志后跳过；录像按 2Mbps 约 15MB/分钟，注意磁盘占用。
+
+## 录屏看不到 / 矩阵执行的任务在任务管理里消失（2026-12-14）
+- 现象：矩阵执行的任务（15:50 的「test-录屏」）任务管理默认列表看不到；任务详情里也看不到录屏。
+- 根因：任务管理默认按「执行时间（最近 7 天）」+「日常任务」过滤 `social_system_task.execution_time_range`。
+  Lite 本地执行器下，`TaskServiceJob`（每 5 秒扫描）常常先把子任务日志置终态，RPA 回调随后到达时日志已不是中间态、被跳过，
+  而 `execution_time_range` 只在回调链路（`SyncTaskStatusListen.fillExecutionTimeIfValid`）里写 → 一直是空串，任务被过滤掉。
+  录屏其实已经保存（14MB mp4，`lite_task_recording` 有记录），只是打不开那个任务。
+- 修复：
+  1. `TaskServiceJob` 扫描到日志的开始/结束时间时，同时把父任务的 `executionTimeRange` 写回（格式 `yyyy-MM-dd HH:mm:ss-yyyy-MM-dd HH:mm:ss`）；
+  2. 任务详情抽屉：轮询期间跟着刷新录屏（任务结束后 2 秒再补一次），执行中打开也能看到刚保存的录像。
+- 数据修复：一次性把「execution_time_range 为空、但有带时间日志」的 474 条任务回填（备份 `~/.callfans/db/app.sqlite.before-exec-range-20261214-160223`）。
+- 验证：默认过滤条件下最新任务排第一；任务详情「任务录屏」页签显示 1 条 14MB 录像并可播放（200 / Range 206）。
