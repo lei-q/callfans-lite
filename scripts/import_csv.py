@@ -50,15 +50,20 @@ def main():
     con = sqlite3.connect(db, timeout=30, isolation_level=None)
     con.execute('PRAGMA foreign_keys=OFF')
     con.execute('BEGIN IMMEDIATE')
+    tables = [x.strip() for x in a.tables.split(',') if x.strip()]
     try:
-        # 清掉 Lite 自己建的本机伪数据
-        con.execute("DELETE FROM mobile_device WHERE asset_source IN ('LOCAL_USB','LOCAL_LAN')")
-        con.execute("DELETE FROM social_mobile_suite_org WHERE suite_id IN (SELECT id FROM social_mobile_suite WHERE suite_name='本机设备')")
-        con.execute("DELETE FROM social_mobile_suite WHERE suite_name='本机设备'")
-        con.execute("DELETE FROM mobile_arm_node WHERE arm_id IN (SELECT id FROM mobile_arm_server WHERE arm_name='本机')")
-        con.execute("DELETE FROM mobile_arm_server WHERE arm_name='本机'")
+        # 清掉 Lite 自己建的本机伪数据——只在导入这些表时做：只导 social_app_form 之类的表
+        # 不能顺手把本机设备/分组/节点删掉。
+        if 'mobile_device' in tables:
+            con.execute("DELETE FROM mobile_device WHERE asset_source IN ('LOCAL_USB','LOCAL_LAN')")
+        if 'social_mobile_suite' in tables or 'social_mobile_suite_org' in tables:
+            con.execute("DELETE FROM social_mobile_suite_org WHERE suite_id IN (SELECT id FROM social_mobile_suite WHERE suite_name='本机设备')")
+            con.execute("DELETE FROM social_mobile_suite WHERE suite_name='本机设备'")
+        if 'mobile_arm_server' in tables or 'mobile_arm_node' in tables:
+            con.execute("DELETE FROM mobile_arm_node WHERE arm_id IN (SELECT id FROM mobile_arm_server WHERE arm_name='本机')")
+            con.execute("DELETE FROM mobile_arm_server WHERE arm_name='本机'")
         total = 0
-        for t in [x.strip() for x in a.tables.split(',') if x.strip()]:
+        for t in tables:
             f = find_csv(d, t)
             if not f: print('跳过（没有 CSV）：', t); continue
             info = con.execute('PRAGMA table_info(%s)' % t).fetchall()
@@ -96,7 +101,7 @@ def main():
             if fixed_cells: print('%-26s 已修正 %d 个 Excel 文本公式单元格（="…"）' % (t, fixed_cells))
             print('%-26s %5d 行   来自 %s%s%s' % (t, n, os.path.basename(f), ('   丢弃列：' + ','.join(dropped)) if dropped else '',
                   ('   已清空：' + ','.join(sorted(blank))) if blank else ''))
-        if a.freeze_running:
+        if a.freeze_running and ('social_system_task' in tables or 'social_system_task_log' in tables):
             for t in RUNNING_TABLES:
                 if con.execute('PRAGMA table_info(%s)' % t).fetchall():
                     c = con.execute("UPDATE %s SET task_status='CANCEL' WHERE task_status IN (%s)" % (t, ','.join('?' * len(RUNNING_STATES))), RUNNING_STATES).rowcount

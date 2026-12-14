@@ -1069,3 +1069,11 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 任务详情「任务录屏」页签：顶部提示「录像保留 N 天，到期自动删除（每天 04:20 和每次启动应用时清理）」，
   每条录像右侧显示「将于 yyyy-MM-dd HH:mm:ss 自动删除」（列表接口新增 `expireAt`）。
 - 验证：后端 40 个单测（含设置默认/保存重载/越界收敛/损坏文件回退）+ 前端 HighPerformance 测试通过。
+
+## 导入 social_app_form（2026-12-14，用户提供 ~/Downloads/social_app_form.csv）
+- 现象：TikTok 的「选择任务类型」只有一个（收集内容下的评论用户），本地 social_app_form 里 TikTok（appId 1866687481668411393）一条都没有。
+- 导入：`python3 -I scripts/import_csv.py --db ~/.callfans/db/app.sqlite --csv-dir ~/Downloads --tables social_app_form --replace`
+  → 207 行清空后导入 **236 行**（150 有效 + 86 已删除标记），修正 472 个 Excel `="…"` 单元格；备份 `~/.callfans/db/app.sqlite.before-import-20261214-180305`。
+- 顺手修 `import_csv.py`：清理「本机」伪设备/分组/节点的 DELETE 原来无条件执行，只导入表单表时会把本机设备一起删掉；改为只在导入对应表时执行，冻结执行中任务同理。
+- 验证：`POST /social/dynamic/form/page {appId: TikTok}` 返回 22 条任务类型（养号、发帖、直播互动、评论、采集等）；本机设备/分组未被删除。
+- 遗留：CSV 里有 8 个 appId 在本地 `social_application_management` 不存在（2054084623566364675/676/677/678/679/683/684/685/687/688 等），这些表单在界面里看不到；另有 11 行 application_management_id 为空。需要再导入最新的应用管理表。
