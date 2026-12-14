@@ -2,6 +2,7 @@
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 
 import { computed, onMounted, ref, watch } from 'vue';
+import { useNoticeDeepLinkFilter } from '#/composables/useNoticeDeepLinkFilter';
 
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
@@ -50,6 +51,7 @@ type FormValues = {
   searchValue?: string;
 };
 
+const noticeFilter = useNoticeDeepLinkFilter<{ planId?: number | string }>('planned');
 const dictStore = useDictStore();
 const dictInfo = computed(() => dictStore.dictInfo || {});
 const planScopeOptions = ref<DictOption[]>([]);
@@ -83,8 +85,10 @@ const [Grid, gridApi] = useVbenVxeGrid({
       },
       ajax: {
         query: async ({ page }, formValues: FormValues) => {
+          const deepLinkPlanId = noticeFilter.value?.planId;
           const response: any = await getSystemPlanPageApi({
             ...formValues,
+            id: deepLinkPlanId,
             current: page.currentPage,
             size: page.pageSize,
           });

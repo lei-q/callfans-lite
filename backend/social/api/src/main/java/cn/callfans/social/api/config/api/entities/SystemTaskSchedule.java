@@ -106,6 +106,9 @@ public class SystemTaskSchedule extends BaseProfile {
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime nextTime;
 
+    /** 最近一次实际触发时间，用于 N4 判断某期是否执行 */
+    private LocalDateTime lastTriggerTime;
+
     /**
      * 是否可用  1 不可用 0 可用
      */

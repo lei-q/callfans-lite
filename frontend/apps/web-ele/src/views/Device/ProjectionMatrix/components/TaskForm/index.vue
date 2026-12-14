@@ -10,6 +10,8 @@
       ref="submitFormRef"
       :base-form="submitData"
       :columns="formColumns"
+      :compliance="true"
+      entry="task"
       advanced-grouping
     >
       <template #taskTag>
@@ -18,6 +20,7 @@
     </SubmitForm>
 
     <template #footer>
+      <ComplianceAiButton :controller="submitFormRef?.unifiedAi" />
       <el-button @click="cancelFn">{{ $t('projectionMatrix.taskForm.cancel') }}</el-button>
       <el-button type="primary" :loading="confirmLoading" @click="submitFn">
         {{ $t('projectionMatrix.taskForm.save') }}
@@ -47,6 +50,7 @@ import {
 import { getApplicationManagementPageApi, postApplicationManagementTypeApi, postProjectionTaskSaveApi } from '#/api';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import TagCascader from '#/components/TagCascader/index.vue';
+import ComplianceAiButton from '#/compliance/components/ComplianceAiButton.vue';
 import { useDictStore, useProjectionMatrixStore } from '#/store';
 
 import { columns as baseColumns } from './config.js';
@@ -254,6 +258,8 @@ async function submitFn() {
     setTimeout(() => {
       projectionStore.getCacheQuery();
     }, 3000);
+  } catch {
+    // 提交被拦截（如内容合规校验未通过）或网络错误，提示已由请求层统一处理
   } finally {
     confirmLoading.value = false;
   }

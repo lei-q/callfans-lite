@@ -15,6 +15,35 @@
       "minutesAgo": "{n}m ago",
       "hoursAgo": "{n}h ago",
       "daysAgo": "{n}d ago"
+    },
+    "center": {
+      "title": "Notification Center",
+      "markAllRead": "Mark all read",
+      "tabAll": "All",
+      "tabUnread": "Unread",
+      "tabRead": "Read",
+      "sectionPending": "Action Required",
+      "sectionWatch": "Worth Watching",
+      "sectionAuto": "Auto Resolved",
+      "emptyAll": "No notifications",
+      "emptyUnread": "No unread notifications",
+      "emptyRead": "No read notifications",
+      "loading": "Loading...",
+      "markRead": "Mark as read",
+      "ignore": "Dismiss",
+      "moreItems": "{n} more",
+      "collapse": "Collapse",
+      "showObjects": "Show {n} items",
+      "clearFilter": "Clear notification filter",
+      "licenseContact": "Contact your license administrator to renew or update the license.",
+      "closeDetails": "Close",
+      "openDetails": "View details",
+      "openAccounts": "View accounts",
+      "openTasks": "View failed tasks",
+      "openPlans": "View plans",
+      "openNetwork": "View network settings",
+      "openDevices": "View devices",
+      "occurrenceCount": "{n} times"
     }
   }
 }

@@ -375,6 +375,7 @@ public class SystemPlanRepositoryImpl extends BaseRepositoryImpl<SystemPlan> imp
         String planName = dto.getPlanName();
         dto.setPlanName(null);
         IPage<PlanPageVo> planPageVoIPage = this.pageList(dto, Wrappers.lambdaQuery(dto.toEntity())
+                        .eq(dto.getId() != null, SystemPlan::getId, dto.getId())
                         .like(StrUtil.isNotBlank(planName), SystemPlan::getPlanName, planName)
                         .and(!planIds.isEmpty() || StrUtil.isEmpty(dto.getSearchValue()),
                                 i -> i.in(!planIds.isEmpty(), SystemPlan::getId, planIds).or()

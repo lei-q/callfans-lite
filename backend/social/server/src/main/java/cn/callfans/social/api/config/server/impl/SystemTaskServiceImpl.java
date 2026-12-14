@@ -98,6 +98,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
     private IApplicationManagementService applicationManagementService;
     @Resource
     private SystemTaskProducer systemTaskProducer;
+
+    
     @Resource
     private ISystemTaskLogService systemTaskLogService;
     @Resource
@@ -2003,7 +2005,10 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         history.setPostLink(systemTaskLog.getPostLink());
         history.setTaskPics(systemTaskLog.getTaskPics());
         history.setTaskDocuments(systemTaskLog.getTaskDocuments());
-        history.setAiLog(systemTaskLog.getAiLog());
+        String aiLog = systemTaskLog.getAiLog();
+        // history.ai_log 是 JSON 列；旧数据里的 aiLog 可能是纯文本，需先转成合法 JSON
+        history.setAiLog(StrUtil.isBlank(aiLog) ? null
+                : (JSON.isValid(aiLog) ? aiLog : JSON.toJSONString(aiLog)));
         history.setAiPhotos(systemTaskLog.getAiPhotos());
         history.setCreateTime(LocalDateTime.now());
         systemTaskLogHistoryMapper.insert(history);

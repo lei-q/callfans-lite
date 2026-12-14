@@ -299,7 +299,7 @@ export function createBackendClient(
       Timezone: tz,
       ...overrides?.headers,
     },
-    timeout: overrides?.timeout ?? 100000,
+    timeout: overrides?.timeout ?? 100_000,
   });
 
   // 请求拦截器

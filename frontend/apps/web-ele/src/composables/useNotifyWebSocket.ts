@@ -29,8 +29,9 @@ type ControlFrame = {
 
 function buildNotifyWsUrl(): string {
   const lang = preferences.app.locale?.trim() || 'zh-CN';
-  if (import.meta.env.DEV) {
-    return `wss://test.callfansai.cn/ws/notify/${encodeURIComponent(lang)}`;
+  const explicitBase = import.meta.env.VITE_WS_BASE?.replace(/\/$/, '');
+  if (explicitBase) {
+    return `${explicitBase}/ws/notify/${encodeURIComponent(lang)}`;
   }
   return `${wsOrigin()}/ws/notify/${encodeURIComponent(lang)}`;
 }

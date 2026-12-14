@@ -2,6 +2,10 @@ package cn.callfans.admin.social.controller.admin.schedule;
 
 import cn.callfans.framework.cache.RedisUtil;
 import cn.callfans.commons.core.domain.AjaxResult;
+import cn.callfans.commons.utils.SecurityUtils;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.callfans.social.api.config.api.dto.account.ScheduleAccountListDTO;
 import cn.callfans.social.api.config.api.dto.sechedule.*;
 import cn.callfans.social.api.config.server.listener.excel.model.WorkDesExcelModel;
@@ -52,6 +56,9 @@ public class SystemScheduleController {
     private SystemTaskScheduleRepository scheduleRepository;
     @Resource
     private SystemTaskScheduleAdminService systemTaskScheduleService;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
     @Resource
     private RedisUtil redisUtil;
     @Resource
@@ -222,7 +229,38 @@ public class SystemScheduleController {
     @PostMapping("/batch/operate")
     public AjaxResult<String> batchOperateSchedules(@Validated @RequestBody ScheduleBatchOperateDTO dto) {
         systemTaskScheduleService.batchOperateSchedules(dto);
+        reportBatchDispatch(dto);
         return AjaxResult.success();
+    }
+
+    private void reportBatchDispatch(ScheduleBatchOperateDTO dto) {
+        try {
+            int count = dto.getScheduleParams() != null && !dto.getScheduleParams().isEmpty()
+                    ? dto.getScheduleParams().size()
+                    : (dto.getAccountIds() == null ? 0 : dto.getAccountIds().size());
+            Long loginUserId = SecurityUtils.getUserId();
+            String userId = loginUserId == null ? "1" : String.valueOf(loginUserId);
+            NoticeReportParam param = new NoticeReportParam();
+            String batchId = UUID.randomUUID().toString();
+            param.setEventId("n6-batch-dispatch-" + batchId);
+            param.setNoticeType("N6");
+            param.setPhase("open");
+            param.setStage(2);
+            param.setLevel("NEUTRAL");
+            param.setTitle("批量下发任务完成");
+            param.setImpactText("本次下发 " + count + " 个任务");
+            param.setActionText("查看任务");
+            param.setBizType("batch");
+            param.setBizId(batchId);
+            param.setAggregationKey("N6:batch:BATCH_DISPATCH:" + batchId);
+            param.setReasonCode("BATCH_FINISHED");
+            param.setBizLink("/Task");
+            param.setBadge(false);
+            param.setTargetUserIds(List.of(userId));
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            logger.warn("N6 批量下发完成通知失败", e);
+        }
     }
 
     /**

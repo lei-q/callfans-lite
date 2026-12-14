@@ -1,0 +1,130 @@
+{
+  "compliance": {
+    "title": "Kiểm tra tuân thủ nội dung",
+    "close": "Đóng",
+    "riskCount": "{count} mục",
+    "drawerHint": "Tổng hợp theo trường; chỉ cảnh báo, không chặn gửi",
+    "layer": {
+      "idle": "Chưa kiểm tra",
+      "checking": "Đang kiểm tra",
+      "done": "Hoàn tất",
+      "unavailable": "Từ điển chưa tải",
+      "failed": "Thất bại"
+    },
+    "ai": {
+      "idle": "Chưa duyệt",
+      "checking": "Đang duyệt",
+      "done": "Đã duyệt",
+      "unavailable": "Không khả dụng",
+      "failed": "Duyệt thất bại"
+    },
+    "statusLine": "Từ điển: {lexicon} · AI: {ai}",
+    "stale": "Nội dung đã thay đổi; kết quả duyệt trước có thể không còn hiệu lực",
+    "clear": "Xóa kết quả",
+    "view": "Xem kết quả",
+    "viewCount": "Xem kết quả ({count})",
+    "guide": "Từ điển kiểm tra tự động khi nhập; duyệt ngữ nghĩa bằng AI cần bấm thủ công. AI chỉ đánh giá rủi ro ngữ nghĩa, không đánh giá các giới hạn cứng như dẫn lưu lượng hay thông tin liên hệ.",
+    "gotIt": "Đã hiểu",
+    "review": "Duyệt bằng AI",
+    "reviewAgain": "Duyệt lại bằng AI",
+    "panelTitle": "{label} · Kiểm tra tuân thủ",
+    "panelTitleDefault": "Kiểm tra tuân thủ nội dung",
+    "count": "{count} mục",
+    "feedback": "Gửi phản hồi cải thiện",
+    "feedbackHint": "Khi bật, các thao tác thay thế, xóa, bỏ qua và đánh dấu dương tính giả sẽ được gửi về máy chủ để cải thiện việc phát hiện. Khi tắt sẽ không gửi nữa.",
+    "collapse": "Thu gọn",
+    "expand": "Mở rộng",
+    "aiModel": "Mô hình AI",
+    "notRun": "Chưa chạy",
+    "unableToJudge": "AI không thể xác định nội dung này. Bổ sung thông tin còn thiếu rồi duyệt lại.",
+    "replaceAll": "Thay thế tất cả ({count})",
+    "riskSnippet": "Đoạn rủi ro",
+    "expired": "Đã hết hiệu lực",
+    "category": "Danh mục vi phạm",
+    "level": "Mức rủi ro",
+    "source": "Nguồn",
+    "reason": "Lý do",
+    "basis": "Căn cứ",
+    "legalRisk": "Rủi ro pháp lý",
+    "platformRisk": "Rủi ro nền tảng",
+    "suggestion": "Gợi ý thay thế",
+    "noSafeReplacement": "Không có thay thế an toàn; nên xóa từ này",
+    "alternatives": "Phương án khác",
+    "missingInfo": "Thông tin cần bổ sung",
+    "position": "Vị trí",
+    "positionValue": "Ký tự {start} - {end}",
+    "replace": "Thay thế",
+    "delete": "Xóa",
+    "ignore": "Bỏ qua",
+    "falsePositive": "Đánh dấu sai",
+    "checkingEllipsis": "Đang kiểm tra…",
+    "empty": {
+      "noRisk": "Không phát hiện rủi ro tuân thủ",
+      "lexiconUnavailable": "Từ điển chưa tải; lần này chỉ hiển thị kết quả AI",
+      "lexiconFailed": "Kiểm tra từ điển thất bại; lần này chỉ hiển thị kết quả AI",
+      "aiNotRun": "Từ điển không phát hiện rủi ro; duyệt ngữ nghĩa bằng AI chưa chạy",
+      "none": "Chưa phát hiện rủi ro"
+    },
+    "sourceLabel": {
+      "both": "Từ điển + AI",
+      "lexicon": "Từ điển",
+      "ai": "Duyệt bằng AI"
+    },
+    "levelLabel": {
+      "critical": "Rủi ro cao",
+      "high": "Rủi ro cao",
+      "medium": "Rủi ro trung bình",
+      "low": "Rủi ro thấp",
+      "undetermined": "Không xác định"
+    },
+    "group": {
+      "high": "Rủi ro cao",
+      "medium": "Rủi ro trung bình",
+      "low": "Rủi ro thấp"
+    },
+    "error": {
+      "lexiconUnavailable": "Từ điển không khả dụng",
+      "lexiconNotLoaded": "Từ điển chưa tải",
+      "aiUnavailable": "Duyệt bằng AI không khả dụng",
+      "noneChecked": "{failures}; lần này chưa kiểm tra",
+      "oneLayer": "{failure}; chỉ hiển thị kết quả của lớp còn lại"
+    },
+    "recheck": "Sau khi thay thế vẫn còn rủi ro; hãy thử phương án khác",
+    "msg": {
+      "emptyInput": "Hãy nhập nội dung cần kiểm tra trước",
+      "aiFailed": "Duyệt bằng AI chưa hoàn tất; vui lòng thử lại sau",
+      "expired": "Nội dung đã thay đổi và kết quả này đã hết hiệu lực; hãy duyệt lại",
+      "noSafeReplacement": "Đoạn này không có thay thế an toàn; hãy xóa trực tiếp",
+      "replaced": "Đã thay thế",
+      "deleted": "Đã xóa",
+      "replacedRemain": "Đã thay thế {count} mục; còn {remain} mục cần xử lý thủ công",
+      "replacedAll": "Đã thay thế {count} mục",
+      "ignored": "Đã bỏ qua; sẽ không nhắc lại trong phiên này",
+      "falsePositive": "Đã đánh dấu sai; sẽ không nhắc lại trong phiên này",
+      "unifiedEmpty": "Hãy nhập nội dung cần kiểm tra trước",
+      "unifiedFailed": "Duyệt bằng AI thất bại; vui lòng thử lại sau"
+    },
+    "btn": {
+      "review": "Duyệt bằng AI",
+      "reviewing": "AI đang duyệt",
+      "reviewedAt": "AI đã duyệt lúc {time}",
+      "reviewed": "AI đã duyệt",
+      "failed": "Duyệt bằng AI thất bại; thử lại",
+      "tipTitle": "Duyệt tất cả trường nội dung trong biểu mẫu này",
+      "status": "Trạng thái: {status}",
+      "model": "Mô hình: {model}",
+      "time": "Thời gian duyệt: {time}",
+      "dirty": "Nội dung đã thay đổi; nên duyệt lại",
+      "statusIdle": "Chưa duyệt",
+      "statusChecking": "Đang duyệt",
+      "statusDone": "Đã duyệt",
+      "statusFailed": "Duyệt thất bại"
+    },
+    "guideDialog": {
+      "title": "Hướng dẫn kiểm tra tuân thủ nội dung",
+      "message": "Trước khi gửi, nên kiểm tra tuân thủ nội dung: từ điển sẽ đánh dấu rủi ro cứng theo thời gian thực; chọn \"Duyệt trước\" để AI duyệt ngữ nghĩa theo vùng quy tắc của ứng dụng hiện tại. Kết quả chỉ để tham khảo và không chặn gửi.",
+      "cancel": "Gửi luôn",
+      "confirm": "Duyệt trước"
+    }
+  }
+}

@@ -316,7 +316,7 @@ public class CloudAdbSshGateway implements Closeable {
                 try {
                     created = createSession();
                 } catch (Exception e) {
-                    log.info("ADB 本地转发[{}]预热 SSH 会话失败：{}", bindPort, e.getMessage());
+                    log.debug("ADB 本地转发[{}]预热 SSH 会话失败：{}", bindPort, e.getMessage());
                     return false;
                 }
                 synchronized (lock) {
@@ -454,7 +454,7 @@ public class CloudAdbSshGateway implements Closeable {
             newSession.setServerAliveCountMax(3);
         }
         newSession.connect(connectTimeoutMs);
-        log.info("ADB 网关[{}:{}]连接成功，本地转发[{}:{}] -> {}:{}",
+        log.debug("ADB 网关[{}:{}]连接成功，本地转发[{}:{}] -> {}:{}",
                 host, port, bindHost, bindPort, TARGET_HOST, TARGET_PORT);
         return newSession;
     }
@@ -515,7 +515,7 @@ public class CloudAdbSshGateway implements Closeable {
                 opened = awaitChannelOpen(channel, CHANNEL_OPEN_RETRY_WAIT_MS);
             }
             if (opened) {
-                log.info("ADB 本地转发[{}] SSH 通道已建立，开始向 {}:{} 转发", bindPort, TARGET_HOST, TARGET_PORT);
+                log.debug("ADB 本地转发[{}] SSH 通道已建立，开始向 {}:{} 转发", bindPort, TARGET_HOST, TARGET_PORT);
             } else {
                 log.warn("ADB 本地转发[{}] 重试后通道仍没建立（closed={}），客户端连接会被关闭",
                         bindPort, channel.isClosed());
@@ -544,11 +544,11 @@ public class CloudAdbSshGateway implements Closeable {
             if (opened) {
                 // 上下行字节数是判断问题停在哪一段的直接证据：adb 已经把握手包发出来了、
                 // 下行却一个字节都没有，说明卡在 SSH 通道后面的云机 adbd / 平台目标端
-                log.info("ADB 本地转发[{}] 客户端连接结束：上行 {} 字节，下行 {} 字节，持续 {} 毫秒",
+                log.debug("ADB 本地转发[{}] 客户端连接结束：上行 {} 字节，下行 {} 字节，持续 {} 毫秒",
                         bindPort, fromClient == null ? 0L : fromClient.count(),
                         toClient == null ? 0L : toClient.count(), spent);
             } else {
-                log.info("ADB 本地转发[{}] 客户端连接结束（通道没建立）：上行 {} 字节，持续 {} 毫秒",
+                log.debug("ADB 本地转发[{}] 客户端连接结束（通道没建立）：上行 {} 字节，持续 {} 毫秒",
                         bindPort, fromClient == null ? 0L : fromClient.count(), spent);
             }
         }

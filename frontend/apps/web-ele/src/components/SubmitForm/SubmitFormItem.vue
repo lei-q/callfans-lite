@@ -1,10 +1,11 @@
 <script lang="ts" setup>
-import { computed, getCurrentInstance } from 'vue';
+import { computed, getCurrentInstance, ref } from 'vue';
 
 import { QuestionFilled } from '@element-plus/icons-vue';
 
 import DynamicTextarea from '#/components/Textarea/index.vue';
 import UploadForm from '#/components/upload/uploadForm.vue';
+import ComplianceChecker from '#/compliance/components/ComplianceChecker.vue';
 import { formatProcessUrl } from '#/utils/asset-url';
 
 interface FormItemConfig {
@@ -14,13 +15,25 @@ interface FormItemConfig {
 const props = withDefaults(
   defineProps<{
     baseForm?: Record<string, any>;
+    /** 是否显示合规检测入口，默认关闭，仅内容类表单显式开启 */
+    compliance?: boolean;
+    /** 合规结果面板排序序号，按字段顺序传入 */
+    complianceOrder?: number;
     dateFormat?: string;
+    /** 入口标识，随合规反馈回传 */
+    entry?: string;
     item: FormItemConfig;
+    /** 投放平台名，用于合规检测的规则域路由 */
+    platform?: string;
     valueFormat?: string;
   }>(),
   {
     baseForm: () => ({}),
+    compliance: false,
+    complianceOrder: undefined,
     dateFormat: 'YYYY-MM-DD',
+    entry: '',
+    platform: '',
     valueFormat: 'YYYY-MM-DD',
   },
 );
@@ -101,6 +114,51 @@ function fetchSuggestions(
         .includes(q),
     ),
   );
+}
+/**
+ * 单行输入中也属于内容字段的 prop，避免对 appId/tagId/日期等做合规检测。
+ */
+const COMPLIANCE_INPUT_PROPS = new Set([
+  'body',
+  'caption',
+  'comment',
+  'commentContent',
+  'content',
+  'contentText',
+  'desc',
+  'description',
+  'script',
+  'speakScript',
+  'subtitle',
+  'text',
+  'title',
+  'voiceScript',
+]);
+
+function isComplianceInput(item: FormItemConfig) {
+  return COMPLIANCE_INPUT_PROPS.has(String(item.prop || ''));
+}
+
+/**
+ * 列级配置优先：显式 true 允许自定义 prop，false 关闭；
+ * 未配置时退回默认白名单。
+ */
+function isComplianceField(item: FormItemConfig) {
+  if (item.compliance === true) return true;
+  if (item.compliance === false) return false;
+  return isComplianceInput(item);
+}
+
+const complianceInputRef = ref<any>();
+
+/** 点击风险片段时选中单行输入框内对应区间 */
+function onComplianceLocate(range: { end: number; start: number }) {
+  const input = complianceInputRef.value?.input as
+    | HTMLInputElement
+    | undefined;
+  if (!input) return;
+  input.focus();
+  input.setSelectionRange(range.start, range.end);
 }
 </script>
 
@@ -289,7 +347,9 @@ function fetchSuggestions(
             }
           "
           :disabled="item.disabled || false"
+          :entry="props.entry"
           :file-format="item.fileFormat || '.txt'"
+          :compliance-order="props.complianceOrder"
           :http-methods="item.httpMethods"
           :http-methods-temp="item.httpMethodsTemp"
           :http-url="item.httpUrl"
@@ -298,6 +358,8 @@ function fetchSuggestions(
           :label="item.label"
           :max-length="item.maxLength || 100"
           :placeholder="formatterPlaceholder(item)"
+          :platform="props.platform"
+          :compliance="Boolean(props.compliance) && item.compliance !== false"
           :textarea-upload="!!item.textareaUpload"
           @validate-field="emit('validateField', item.prop)"
         />
@@ -441,6 +503,7 @@ function fetchSuggestions(
           :class="{ 'with-char-counter': item.showCharCounter }"
         >
           <el-input
+            ref="complianceInputRef"
             v-model="baseForm[item.prop]"
             :clearable="item.allowClear === false ? false : true"
             :disabled="item.disabled || false"
@@ -456,6 +519,15 @@ function fetchSuggestions(
             }}{{ item.maxLength ? `/${item.maxLength}` : '' }}
           </span>
         </div>
+        <ComplianceChecker
+          v-if="props.compliance && isComplianceField(item)"
+          v-model="baseForm[item.prop]"
+          :entry="props.entry"
+          :label="item.label || item.prop"
+          :platform="props.platform"
+          :sort-order="props.complianceOrder"
+          @locate="onComplianceLocate"
+        />
       </template>
 
       <template v-else-if="item.type === 'password'">

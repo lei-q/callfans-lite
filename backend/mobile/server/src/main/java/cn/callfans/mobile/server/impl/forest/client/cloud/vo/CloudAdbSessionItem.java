@@ -88,4 +88,24 @@ public class CloudAdbSessionItem {
      * 终态原因整数编码；未终态为 null
      */
     private Integer terminalReason;
+
+    /**
+     * SSH 会话用户名，形如 {@code adb_<会话号>}
+     */
+    private String sshUsername;
+
+    /**
+     * 当前会话的 SSH 密码。
+     * <p>
+     * 文档写的是「密码只在创建 / 重签时返回」，但实测 {@code /open-api/adb-sessions/info}
+     * 会把当前密码一起带回来。有了它，本进程重启后可以直接接管平台上还活着的会话，
+     * 不必依赖重签（从没首连过的会话平台不给重签，那正是「旧的用不了、新的建不了」的来源）。
+     * 只用于内存里拼 SSH 凭据，不落库、不打日志。
+     */
+    private String password;
+
+    /**
+     * SSH 网关（host / port / hostKey）
+     */
+    private CloudAdbGateway gateway;
 }

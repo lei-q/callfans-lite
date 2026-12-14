@@ -18,6 +18,16 @@ import cn.callfans.social.api.config.api.service.IDynamicFormService;
 import cn.callfans.social.api.config.server.event.DispatchCommentRecordEvent;
 import cn.callfans.social.api.config.server.producer.SystemTaskProducer;
 import cn.callfans.mobile.server.impl.device.cloud.CloudDeviceRpaAddressResolver;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
+import cn.callfans.social.api.config.api.dto.network.MobileNetworkTestDTO;
+import cn.callfans.social.api.config.api.entities.Account;
+import cn.callfans.social.api.config.api.entities.MobileNetwork;
+import cn.callfans.social.api.config.api.vo.network.MobileNetworkTestVO;
+import cn.callfans.social.api.config.api.repository.AccountRepository;
+import cn.callfans.social.api.config.api.repository.MobileNetworkRepository;
+import cn.callfans.social.api.config.api.service.network.NetworkService;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.callfans.social.api.config.api.service.IDispatchJobTaskInteractionService;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
@@ -30,6 +40,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -49,6 +60,9 @@ public class RpaExecutionService {
      */
     @Resource
     private SystemTaskDispatchWriter systemTaskWriter;
+
+    @Resource
+    private SystemTaskRepository systemTaskRepository;
 
     @Resource
     private IDynamicFormService dynamicFormService;
@@ -88,6 +102,18 @@ public class RpaExecutionService {
     @Resource
     private CloudDeviceRpaAddressResolver cloudDeviceRpaAddressResolver;
 
+    @Resource
+    private AccountRepository accountRepository;
+
+    @Resource
+    private MobileNetworkRepository mobileNetworkRepository;
+
+    @Resource
+    private NetworkService networkService;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
+
 
     @Resource
     private DispatchEventDeviceRepository dispatchEventDeviceRepository;
@@ -126,6 +152,79 @@ public class RpaExecutionService {
      * @param deviceIp 设备自身 IP
      * @return RPA 侧的设备地址
      */
+    private boolean precheckNetwork(DispatchDevicePool pool, DispatchProject project, String title) {
+        try {
+            if (StrUtil.isBlank(pool.getAccountId())) return true;
+            Account account = accountRepository.getById(Long.valueOf(pool.getAccountId()));
+            if (account == null || StrUtil.isBlank(account.getProxyIp())) return true;
+            MobileNetwork network = mobileNetworkRepository.getOne(
+                    new LambdaQueryWrapper<MobileNetwork>()
+                            .eq(MobileNetwork::getDeleted, false)
+                            .and(w -> w.eq(MobileNetwork::getProxyIp, account.getProxyIp())
+                                    .or().eq(MobileNetwork::getIp, account.getProxyIp()))
+                            .last("LIMIT 1"));
+            if (network == null) return true;
+            Boolean available;
+            try {
+                MobileNetworkTestDTO testDTO = new MobileNetworkTestDTO();
+                testDTO.setIds(List.of(String.valueOf(network.getId())));
+                List<MobileNetworkTestVO> results = networkService.testNetwork(testDTO);
+                available = results == null || results.isEmpty() ? null : results.get(0).getAvailable();
+            } catch (Exception e) {
+                log.warn("N2 实时网络测试失败，回退缓存, networkId={}", network.getId(), e);
+                available = networkService.getCachedAvailable(network.getId());
+            }
+            if (Boolean.FALSE.equals(available)) {
+                NoticeReportParam param = new NoticeReportParam();
+                param.setEventId("n2-precheck-" + pool.getDeviceId() + "-" + network.getId() + "-" + LocalDate.now());
+                param.setNoticeType("N2");
+                param.setPhase("open");
+                param.setStage(3);
+                param.setLevel("RED");
+                param.setTitle("设备网络异常，任务未启动");
+                param.setImpactText("设备 " + StrUtil.blankToDefault(pool.getDeviceIp(), pool.getDeviceId())
+                        + " 代理不可用，任务已拦截");
+                param.setActionText("检查网络");
+                param.setBizType("device");
+                param.setBizId(pool.getDeviceId());
+                param.setAggregationKey("N2:device:" + pool.getDeviceId());
+                param.setReasonCode("PRECHECK_NETWORK_ERROR");
+                param.setBizLink("/Device/MobileManage");
+                param.setBadge(true);
+                noticeCenterServiceProvider.getObject().report(param);
+                saveNotExecutedTask(pool, project, title);
+                return false;
+            }
+        } catch (Exception e) {
+            log.warn("N2 启动前网络预检异常，按可用继续, deviceId={}", pool.getDeviceId(), e);
+        }
+        return true;
+    }
+
+    private void saveNotExecutedTask(DispatchDevicePool pool, DispatchProject project, String title) {
+        try {
+            SystemTask task = new SystemTask();
+            task.setTitle(StrUtil.blankToDefault(title, "因网络未执行"));
+            task.setAppId(String.valueOf(project.getAppId()));
+            task.setAppName(project.getAppName());
+            task.setDeviceId(pool.getDeviceId());
+            task.setDeviceIp(StrUtil.blankToDefault(pool.getDeviceIp(), ""));
+            task.setTaskStatus(TaskStatusEnum.NOT_EXECUTED);
+            task.setDeviceNum("");
+            task.setExecutionTimeRange("");
+            task.setProjectId(project.getId());
+            task.setProjectName(project.getProjectName());
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("reason", "NETWORK_NOT_EXECUTED");
+            data.put("reasonText", "任务启动前网络预检未通过，任务未执行");
+            data.put("accountId", pool.getAccountId());
+            task.setTaskData(data);
+            systemTaskRepository.getService().save(task);
+        } catch (Exception e) {
+            log.warn("N2 保存未执行任务失败, deviceId={}", pool.getDeviceId(), e);
+        }
+    }
+
     private String resolveRpaPhone(String deviceId, String deviceIp) {
         String cloudAddress = cloudDeviceRpaAddressResolver.resolveByDeviceId(deviceId);
         return cloudAddress != null ? cloudAddress : deviceIp + ":" + PORT;
@@ -673,6 +772,11 @@ public class RpaExecutionService {
                             List<String> sentDeviceIds) {
         String deviceId = pool.getDeviceId();
         String deviceIp = pool.getDeviceIp();
+        // N2 任务启动前网络预检：缓存明确不可用则不启动任务
+        if (!precheckNetwork(pool, project, title)) {
+            log.warn("N2 任务启动前网络预检未通过, deviceId={}, accountId={}", deviceId, pool.getAccountId());
+            return;
+        }
         String phone = resolveRpaPhone(deviceId, deviceIp);
 
         TaskDTO taskDTO = new TaskDTO();

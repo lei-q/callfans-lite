@@ -37,6 +37,8 @@ export interface NetworkConfigPageParams {
   isNearExpire?: boolean;
   networkStatus?: string;
   phoneIp?: string;
+  proxyIds?: string[];
+  deviceIds?: string[];
   size?: number;
 }
 

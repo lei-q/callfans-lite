@@ -121,6 +121,11 @@ public class CloudAdbTunnelLogService {
                     .select(CloudAdbTunnelLog::getLocalAddress)
                     .eq(CloudAdbTunnelLog::getPhoneCode, phoneCode)
                     .isNotNull(CloudAdbTunnelLog::getLocalAddress)
+                    // 建立失败的记录也写了地址，但那个端口并没有在监听，交给 RPA 只会是
+                    // Connection refused；adb_usable 为 null 表示还没校验完，可以先用
+                    .and(w -> w.isNull(CloudAdbTunnelLog::getAdbUsable)
+                            .or()
+                            .eq(CloudAdbTunnelLog::getAdbUsable, Boolean.TRUE))
                     .orderByDesc(CloudAdbTunnelLog::getId)
                     .last("limit 1"));
             return latest == null ? null : latest.getLocalAddress();

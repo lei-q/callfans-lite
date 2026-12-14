@@ -1,0 +1,130 @@
+{
+  "compliance": {
+    "title": "內容合規審查",
+    "close": "關閉",
+    "riskCount": "{count} 處",
+    "drawerHint": "按欄位彙總，僅提示，不阻斷提交",
+    "layer": {
+      "idle": "未檢測",
+      "checking": "檢測中",
+      "done": "已完成",
+      "unavailable": "詞庫未載入",
+      "failed": "失敗"
+    },
+    "ai": {
+      "idle": "未複核",
+      "checking": "複核中",
+      "done": "已複核",
+      "unavailable": "不可用",
+      "failed": "複核失敗"
+    },
+    "statusLine": "詞庫：{lexicon} · AI：{ai}",
+    "stale": "內容已修改，上次複核結果可能失效",
+    "clear": "清除結果",
+    "view": "查看結果",
+    "viewCount": "查看結果（{count}）",
+    "guide": "詞庫檢測隨輸入自動進行；AI 語意複核需手動點擊。AI 只判語意類風險，不判導流、聯絡方式等硬紅線。",
+    "gotIt": "知道了",
+    "review": "AI 複核",
+    "reviewAgain": "重新 AI 複核",
+    "panelTitle": "{label} · 合規審查",
+    "panelTitleDefault": "內容合規審查",
+    "count": "{count} 處",
+    "feedback": "回傳改進",
+    "feedbackHint": "開啟後，你在風險項上的替換、刪除、忽略、誤判操作會回傳給後端用於優化檢測；關閉後不再上報。",
+    "collapse": "收起",
+    "expand": "展開",
+    "aiModel": "AI 模型",
+    "notRun": "未執行",
+    "unableToJudge": "AI 無法判定本次內容，請補充缺失資訊後重新複核",
+    "replaceAll": "一鍵替換（{count}）",
+    "riskSnippet": "風險片段",
+    "expired": "已過期",
+    "category": "違規類別",
+    "level": "風險級別",
+    "source": "判定來源",
+    "reason": "判定原因",
+    "basis": "判定依據",
+    "legalRisk": "法律風險",
+    "platformRisk": "平台風險",
+    "suggestion": "替換建議",
+    "noSafeReplacement": "無安全替換，建議刪除該詞",
+    "alternatives": "備選建議",
+    "missingInfo": "需補充資訊",
+    "position": "文字位置",
+    "positionValue": "第 {start} - {end} 字",
+    "replace": "替換",
+    "delete": "刪除",
+    "ignore": "忽略",
+    "falsePositive": "標為誤判",
+    "checkingEllipsis": "檢測中…",
+    "empty": {
+      "noRisk": "未發現合規風險",
+      "lexiconUnavailable": "詞庫未載入，本次未做詞庫檢測，僅展示 AI 結果",
+      "lexiconFailed": "詞庫檢測失敗，本次未做詞庫檢測，僅展示 AI 結果",
+      "aiNotRun": "詞庫未發現風險；AI 語意複核尚未執行",
+      "none": "暫未發現風險"
+    },
+    "sourceLabel": {
+      "both": "詞庫命中 + AI 補充",
+      "lexicon": "詞庫命中",
+      "ai": "AI 複核"
+    },
+    "levelLabel": {
+      "critical": "高風險",
+      "high": "高風險",
+      "medium": "中風險",
+      "low": "低風險",
+      "undetermined": "無法判定"
+    },
+    "group": {
+      "high": "高風險",
+      "medium": "中風險",
+      "low": "低風險"
+    },
+    "error": {
+      "lexiconUnavailable": "詞庫不可用",
+      "lexiconNotLoaded": "詞庫未載入",
+      "aiUnavailable": "AI 複核不可用",
+      "noneChecked": "{failures}，本次未檢測",
+      "oneLayer": "{failure}，僅展示另一層結果"
+    },
+    "recheck": "替換後仍有風險，請換用備選建議",
+    "msg": {
+      "emptyInput": "請先輸入待檢測內容",
+      "aiFailed": "AI 複核未完成，請稍後重試",
+      "expired": "內容已修改，該結果已過期，請重新複核",
+      "noSafeReplacement": "該片段無安全替換，請直接刪除",
+      "replaced": "已替換",
+      "deleted": "已刪除",
+      "replacedRemain": "已替換 {count} 處，剩餘 {remain} 處需手動處理",
+      "replacedAll": "已替換 {count} 處",
+      "ignored": "已忽略，本次不再提示",
+      "falsePositive": "已標記為誤判，本次不再提示",
+      "unifiedEmpty": "請先輸入待檢測內容",
+      "unifiedFailed": "AI 複核失敗，請稍後重試"
+    },
+    "btn": {
+      "review": "AI 複核",
+      "reviewing": "AI 複核中",
+      "reviewedAt": "AI 已複核 {time}",
+      "reviewed": "AI 已複核",
+      "failed": "AI 複核失敗，重試",
+      "tipTitle": "統一複核本表單所有內容欄位",
+      "status": "狀態：{status}",
+      "model": "模型：{model}",
+      "time": "複核時間：{time}",
+      "dirty": "內容已修改，建議重新複核",
+      "statusIdle": "未複核",
+      "statusChecking": "複核中",
+      "statusDone": "已複核",
+      "statusFailed": "複核失敗"
+    },
+    "guideDialog": {
+      "title": "內容合規檢測說明",
+      "message": "提交前建議先做內容合規檢測：詞庫會即時標出硬性風險；點擊「先複核一下」會按目前應用程式的規則域統一做 AI 語意複核。檢測結果僅作提示，不會阻斷提交。",
+      "cancel": "直接提交",
+      "confirm": "先複核一下"
+    }
+  }
+}

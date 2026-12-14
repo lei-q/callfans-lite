@@ -1,2 +1,4 @@
-f6f7c6f0c6795803d7f773b77d730cbae6a57a37
-（2026-12-08 已同步 gitee social-media-web-vue3 test 到上面的提交；上一次基线 38424519）
+a5b0f00da5333471180d493f3d96f4b491f745cb
+（2026-12-14 已同步 gitee social-media-web-vue3 test 到上面的提交；上一次基线 f6f7c6f0，43 个提交：
+站内通知中心铃铛、内容合规审查接入发布表单、iconfont 改 SVG symbol、Textarea 镜像高亮修复、任务状态 NOT_EXECUTED。
+Lite 保留：Electron 下 wsOrigin 同源 WebSocket（并支持 VITE_WS_BASE）、界面主题与品牌名、CallFans Lite 标题。）

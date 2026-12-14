@@ -1,0 +1,130 @@
+{
+  "compliance": {
+    "title": "内容合规审查",
+    "close": "关闭",
+    "riskCount": "{count} 处",
+    "drawerHint": "按字段汇总，仅提示，不阻断提交",
+    "layer": {
+      "idle": "未检测",
+      "checking": "检测中",
+      "done": "已完成",
+      "unavailable": "词库未加载",
+      "failed": "失败"
+    },
+    "ai": {
+      "idle": "未复核",
+      "checking": "复核中",
+      "done": "已复核",
+      "unavailable": "不可用",
+      "failed": "复核失败"
+    },
+    "statusLine": "词库：{lexicon} · AI：{ai}",
+    "stale": "内容已修改，上次复核结果可能失效",
+    "clear": "清除结果",
+    "view": "查看结果",
+    "viewCount": "查看结果（{count}）",
+    "guide": "词库检测随输入自动进行；AI 语义复核需手动点击。AI 只判语义类风险，不判导流、联系方式等硬红线。",
+    "gotIt": "知道了",
+    "review": "AI 复核",
+    "reviewAgain": "重新 AI 复核",
+    "panelTitle": "{label} · 合规审查",
+    "panelTitleDefault": "内容合规审查",
+    "count": "{count} 处",
+    "feedback": "回传改进",
+    "feedbackHint": "开启后，你在风险项上的替换、删除、忽略、误判操作会回传给后端用于优化检测；关闭后不再上报。",
+    "collapse": "收起",
+    "expand": "展开",
+    "aiModel": "AI 模型",
+    "notRun": "未运行",
+    "unableToJudge": "AI 无法判定本次内容，请补充缺失信息后重新复核",
+    "replaceAll": "一键替换（{count}）",
+    "riskSnippet": "风险片段",
+    "expired": "已过期",
+    "category": "违规类别",
+    "level": "风险级别",
+    "source": "判定来源",
+    "reason": "判定原因",
+    "basis": "判定依据",
+    "legalRisk": "法律风险",
+    "platformRisk": "平台风险",
+    "suggestion": "替换建议",
+    "noSafeReplacement": "无安全替换，建议删除该词",
+    "alternatives": "备选建议",
+    "missingInfo": "需补充信息",
+    "position": "文本位置",
+    "positionValue": "第 {start} - {end} 字",
+    "replace": "替换",
+    "delete": "删除",
+    "ignore": "忽略",
+    "falsePositive": "标为误判",
+    "checkingEllipsis": "检测中…",
+    "empty": {
+      "noRisk": "未发现合规风险",
+      "lexiconUnavailable": "词库未加载，本次未做词库检测，仅展示 AI 结果",
+      "lexiconFailed": "词库检测失败，本次未做词库检测，仅展示 AI 结果",
+      "aiNotRun": "词库未发现风险；AI 语义复核尚未运行",
+      "none": "暂未发现风险"
+    },
+    "sourceLabel": {
+      "both": "词库命中 + AI 补充",
+      "lexicon": "词库命中",
+      "ai": "AI 复核"
+    },
+    "levelLabel": {
+      "critical": "高风险",
+      "high": "高风险",
+      "medium": "中风险",
+      "low": "低风险",
+      "undetermined": "无法判定"
+    },
+    "group": {
+      "high": "高风险",
+      "medium": "中风险",
+      "low": "低风险"
+    },
+    "error": {
+      "lexiconUnavailable": "词库不可用",
+      "lexiconNotLoaded": "词库未加载",
+      "aiUnavailable": "AI 复核不可用",
+      "noneChecked": "{failures}，本次未检测",
+      "oneLayer": "{failure}，仅展示另一层结果"
+    },
+    "recheck": "替换后仍有风险，请换用备选建议",
+    "msg": {
+      "emptyInput": "请先输入待检测内容",
+      "aiFailed": "AI 复核未完成，请稍后重试",
+      "expired": "内容已修改，该结果已过期，请重新复核",
+      "noSafeReplacement": "该片段无安全替换，请直接删除",
+      "replaced": "已替换",
+      "deleted": "已删除",
+      "replacedRemain": "已替换 {count} 处，剩余 {remain} 处需手动处理",
+      "replacedAll": "已替换 {count} 处",
+      "ignored": "已忽略，本次不再提示",
+      "falsePositive": "已标记为误判，本次不再提示",
+      "unifiedEmpty": "请先输入待检测内容",
+      "unifiedFailed": "AI 复核失败，请稍后重试"
+    },
+    "btn": {
+      "review": "AI 复核",
+      "reviewing": "AI 复核中",
+      "reviewedAt": "AI 已复核 {time}",
+      "reviewed": "AI 已复核",
+      "failed": "AI 复核失败，重试",
+      "tipTitle": "统一复核本表单所有内容字段",
+      "status": "状态：{status}",
+      "model": "模型：{model}",
+      "time": "复核时间：{time}",
+      "dirty": "内容已修改，建议重新复核",
+      "statusIdle": "未复核",
+      "statusChecking": "复核中",
+      "statusDone": "已复核",
+      "statusFailed": "复核失败"
+    },
+    "guideDialog": {
+      "title": "内容合规检测说明",
+      "message": "提交前建议先做内容合规检测：词库会实时标出硬性风险；点击「先复核一下」会按当前应用的规则域统一做 AI 语义复核。检测结果仅作提示，不会阻断提交。",
+      "cancel": "直接提交",
+      "confirm": "先复核一下"
+    }
+  }
+}

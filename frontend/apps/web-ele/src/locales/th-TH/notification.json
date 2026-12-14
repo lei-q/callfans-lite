@@ -15,6 +15,23 @@
       "minutesAgo": "{n} นาทีที่แล้ว",
       "hoursAgo": "{n} ชั่วโมงที่แล้ว",
       "daysAgo": "{n} วันที่แล้ว"
+    },
+    "center": {
+      "title": "ศูนย์การแจ้งเตือน",
+      "markAllRead": "อ่านทั้งหมด",
+      "tabAll": "ทั้งหมด",
+      "tabUnread": "ยังไม่อ่าน",
+      "tabRead": "อ่านแล้ว",
+      "sectionPending": "ต้องดำเนินการ",
+      "sectionWatch": "น่าสนใจ",
+      "sectionAuto": "จัดการอัตโนมัติ",
+      "emptyAll": "ไม่มีการแจ้งเตือน",
+      "emptyUnread": "ไม่มีการแจ้งเตือนที่ยังไม่อ่าน",
+      "emptyRead": "ไม่มีการแจ้งเตือนที่อ่านแล้ว",
+      "loading": "กำลังโหลด...",
+      "markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
+      "ignore": "ละเว้น",
+      "occurrenceCount": "{n} ครั้ง"
     }
   }
 }

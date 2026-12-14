@@ -5,6 +5,7 @@ import draggable from 'vuedraggable';
 
 import { $t } from '@vben/locales';
 
+import ComplianceChecker from '#/compliance/components/ComplianceChecker.vue';
 import { formatProcessUrl } from '#/utils/asset-url';
 
 export type FieldItem = {
@@ -16,18 +17,50 @@ export type FieldItem = {
 
 const props = withDefaults(
   defineProps<{
+    /** 账号标识，用于合规抽屉里区分同名字段 */
+    accountLabel?: string;
+    /** 账号在当前批次中的序号，用于合规结果排序 */
+    accountIndex?: number;
+    /** 合规反馈回传的入口标识 */
+    entry?: string;
+    /** 执行行序号，用于合规结果排序 */
+    execRowIndex?: number;
     fieldConfig: Record<string, any>;
+    /** 字段（列）序号，用于合规结果排序 */
+    fieldIndex?: number;
     fieldProp: string;
     isSaved?: boolean;
     itemSavedStates?: boolean[];
+    /** 投放平台名，用于合规规则域路由 */
+    platform?: string;
     selected?: boolean;
     value: any;
   }>(),
   {
+    accountLabel: '',
+    accountIndex: 0,
+    entry: '',
+    execRowIndex: 0,
+    fieldIndex: 0,
     isSaved: false,
     itemSavedStates: () => [],
+    platform: '',
     selected: false,
   },
+);
+
+/** 同名列在抽屉里会重复，标题带上账号便于定位 */
+const checkerLabel = computed(() =>
+  [props.fieldConfig.label, props.accountLabel].filter(Boolean).join(' · '),
+);
+
+/** 抽屉内按字段顺序排列，同字段再按账号、执行行排序 */
+const complianceOrder = computed(
+  () =>
+    1000 +
+    (props.fieldIndex ?? 0) * 10_000 +
+    (props.accountIndex ?? 0) * 100 +
+    (props.execRowIndex ?? 0),
 );
 
 const emit = defineEmits<{
@@ -317,6 +350,17 @@ function isVideoFile(file: any) {
                 @update:model-value="(v: string) => syncInputChange(item, v)"
               />
             </template>
+
+            <ComplianceChecker
+              v-if="isTextType"
+              v-model="item.value"
+              :entry="entry"
+              :label="checkerLabel"
+              :platform="platform"
+              :sort-order="complianceOrder"
+              :toolbar="false"
+              @update:model-value="(v) => syncInputChange(item, String(v ?? ''))"
+            />
 
             <div v-if="item.error" class="error-message-tooltip">
               {{ t('account.batchOperation.formatError', '格式错误') }}

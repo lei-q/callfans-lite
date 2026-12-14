@@ -20,3 +20,13 @@
   做法同上（三方合并）：Lite 没改过的直接取上游，改过的合并；UploadFile 合并时保留 Lite 的缺图占位并采用上游的视频 Range 支持；`db/30`（业务场景新增「日常任务」）转成 SQLite 迁移 V25（只改还是旧默认值的行）；`deploy/`、`docs/` 不带。
   没带：上游 revert 掉的「任务记录按账号集合筛选」本来就是净零。
 - 同日对照 callfans-platform `test` 20e1a981e1587abbac8d46e5376eac9eec7e17a6：新增的「模型配置」在 license 模块 + 独立库 plat_form 里，Lite 没有对应模块，上游 platform-web 也没有页面，未合并。
+- 2026-12-14：从 gitee callfans-standard `test` 同步到 88199fb03（基线 efecc873 → 该提交，74 个提交）。
+  新增功能：站内通知中心（N1–N9 扫描、收件人/角标/深链、WebSocket 推送）、内容合规（词库匹配 + AI 复核 + 反馈回传）、云机 ADB 会话冲突接管、设备文案统一、日程 last_trigger_time。`admin/Dockerfile`、`mobile/social.sql` 等随上游更新，`deploy/`、`db/*.sql` 不带。
+  库表变更转成 SQLite 迁移：V27（mobile_notice / mobile_notice_recipient / mobile_notice_event）、V28（social_system_task_schedule.last_trigger_time）、V29（mobile_system_notify.msg_id 回填 + 唯一索引）、V30（social_compliance_feedback + 应用地区/镜像区域枚举化）。
+  Lite 适配：
+  - `NoticeEventMapper` 的 `INSERT IGNORE` 改成 MySQL/SQLite 都支持的 `INSERT ... SELECT ... WHERE NOT EXISTS`（event_id 唯一索引仍兜底并发）。
+  - N5 许可证扫描读平台的 `plat_form` 库，Lite 单库没有这张表，用 `notice.n5-license-scan-enabled: false`（application-lite.yaml）关掉，避免每天一条失败日志。
+  - AI 复核复用 `PlatformConfigClient` 读平台配置中心（`feishu.config.baseUrl`）：离线/未连平台时 AI 复核会给出「连接平台配置中心失败」的业务提示，词库匹配与前端交互不受影响。
+  - 保留 Lite 的改动：Feishu 读本机 feishu.json、UploadFile 缺图占位、JWT 放行 /auth/cloud/、数据中心 SQL 聚合重构、评论记录终态同步收口到 DispatchCommentRecordStateService（含 RC 入场保留）、云机被拒原因兼容 message/reason 老字段。
+- 同日对照 callfans-platform `test` 94cbe56（9dee8912 → 94cbe56，15 个提交）：仍是 license 模块（多供应商模型配置、设备地区本地化）与 platform-management 的自动关联日志，Lite 没有 license 模块，未合并。
+- 同日对照 platformweb = gitee callfans-platform-admin `test` a647d09：平台后台自己的 SPA，Lite 前端来自 social-media-web-vue3，未合并。

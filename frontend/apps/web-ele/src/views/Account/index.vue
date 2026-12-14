@@ -23,6 +23,8 @@ import { formatProcessUrl } from '#/utils/asset-url';
 import { applyDeviceStatusAfterPowerOp } from '#/utils/sync-device-power-status';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { readNoticeQueryIds, useNoticeDeepLinkFilter } from '#/composables/useNoticeDeepLinkFilter';
+
 import {
   accountDeviceOpenApi,
   bindAccountApi,
@@ -96,6 +98,8 @@ type FormValues = {
 
 const route = useRoute();
 const router = useRouter();
+const noticeAccountIds = computed(() => readNoticeQueryIds(route.query.accountIds));
+const noticeFilter = useNoticeDeepLinkFilter<{ accountId?: number | string }>('account');
 const dictStore = useDictStore();
 const { scrcpyStore, scrcpyVisible, setEmbeddedScrcpyRow } =
   useRouteEmbeddedScrcpyVisible();
@@ -233,10 +237,12 @@ const [Grid, gridApi] = useVbenVxeGrid({
       },
       ajax: {
         query: async ({ page }, formValues: FormValues) => {
-          const accountId = matrixSelectAccountId.value ?? formValues.id;
+          const deepAccountId = noticeFilter.value?.accountId;
+          const accountId = deepAccountId ?? matrixSelectAccountId.value ?? formValues.id;
           const requestBody = {
             ...formValues,
-            id: accountId,
+            id: noticeAccountIds.value.length ? undefined : accountId,
+            ...(noticeAccountIds.value.length ? { accountIds: noticeAccountIds.value } : {}),
             ...(selectedAppIds.value.length
               ? { appIds: selectedAppIds.value }
               : {}),
@@ -246,6 +252,10 @@ const [Grid, gridApi] = useVbenVxeGrid({
           const response: any = await getAccountPageApi(requestBody);
           const payload = response?.data || response || {};
           const items = (payload.records || []) as AccountRow[];
+          if (deepAccountId != null && deepAccountId === noticeFilter.value?.accountId) {
+            await gridApi.formApi.setValues({ id: deepAccountId });
+            noticeFilter.value = null;
+          }
           if (matrixSelectAccountId.value != null) {
             const selectId = matrixSelectAccountId.value;
             matrixSelectAccountId.value = undefined;
@@ -271,6 +281,8 @@ const [Grid, gridApi] = useVbenVxeGrid({
     },
   } as VxeTableGridOptions,
 });
+
+
 
 async function handleAccountReset() {
   await gridApi.formApi.resetForm();
@@ -1051,6 +1063,17 @@ function resetAccountPromotionUi() {
 
 onBeforeUnmount(resetAccountPromotionUi);
 onDeactivated(resetAccountPromotionUi);
+
+watch(() => route.query.accountIds, () => {
+  if (route.path === '/Account') void gridApi.query();
+});
+
+function clearNoticeAccountFilter() {
+  const query = { ...route.query };
+  delete query.accountIds;
+  delete query.notice_id;
+  void router.replace({ query });
+}
 </script>
 
 <template>
@@ -1059,6 +1082,9 @@ onDeactivated(resetAccountPromotionUi);
     <Grid :key="getAccountGridStorageId('all')">
       <template #toolbar-actions>
         <div class="toolbar-actions">
+          <el-button v-if="noticeAccountIds.length" text @click="clearNoticeAccountFilter">
+            {{ $t('notification.center.clearFilter') }}
+          </el-button>
           <el-button type="primary" @click="edit()">{{
             $t('common.add')
           }}</el-button>

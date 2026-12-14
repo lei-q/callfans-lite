@@ -109,6 +109,9 @@ public class NetworkServiceImpl implements NetworkService {
     private MobileNetworkRepository mobileNetworkRepository;
 
     @Resource
+    private org.springframework.beans.factory.ObjectProvider<cn.callfans.mobile.api.service.notice.INoticeCenterService> noticeCenterServiceProvider;
+
+    @Resource
     private IMobileDeviceService mobileDeviceService;
 
     @Resource
@@ -1575,6 +1578,19 @@ public class NetworkServiceImpl implements NetworkService {
             mobileNetwork.setNetworkStatus(BINDING);
         }
         mobileNetworkRepository.updateById(mobileNetwork);
+        // 续费成功立即关掉该代理的单卡，并让通知侧从批次成员中剔除
+        try {
+            cn.callfans.mobile.api.service.notice.param.NoticeReportParam param =
+                    new cn.callfans.mobile.api.service.notice.param.NoticeReportParam();
+            param.setEventId("n2-renew-" + mobileNetwork.getId() + "-" + System.currentTimeMillis());
+            param.setNoticeType("N2");
+            param.setPhase("resolve");
+            param.setAggregationKey("N2:proxy:" + mobileNetwork.getId() + ":PROXY_ARREARAGE");
+            param.setBizId(String.valueOf(mobileNetwork.getId()));
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("代理续费后关闭 N2 通知失败, networkId={}", mobileNetwork.getId(), e);
+        }
     }
 
     /**

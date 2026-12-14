@@ -2,7 +2,8 @@ import { computed, ref } from 'vue';
 
 import { defineStore } from 'pinia';
 
-import { useNotifyWebSocket } from '#/composables/useNotifyWebSocket';
+// WS 连接已移至 NoticeCenter.vue 单独管理，避免重复连接
+// import { useNotifyWebSocket } from '#/composables/useNotifyWebSocket';
 
 /** UI Tab（无 Reports；后端 report 域归入 alerts） */
 export type NotifyCategory = 'alerts' | 'devices' | 'tasks';
@@ -163,7 +164,17 @@ export const useNotifyStore = defineStore('app-notify', () => {
   const activeTab = ref<'all' | NotifyCategory>('all');
   const seenIds = new Set<string>();
   const seenQueue: string[] = [];
-  const ws = useNotifyWebSocket();
+  // WS 实例已移至 NoticeCenter.vue；这里保留 noop 避免旧铃铛引用报错
+  const ws = {
+    connect(_handler: (data: unknown) => void) {},
+    disconnect() {},
+    sendAck(_msgId: string) {},
+    sendRead(_msgId: string) {},
+    sendReadAll() {},
+    sendClear(_count?: number) {},
+    isConnected: ref(false),
+    isAuthenticated: ref(false),
+  };
 
   const unreadCount = computed(
     () => items.value.filter((item) => !item.isRead).length,

@@ -14,6 +14,7 @@ import cn.callfans.social.api.config.api.dto.appllication.ApplicationManagementA
 import cn.callfans.social.api.config.api.dto.appllication.ApplicationManagementDTO;
 import cn.callfans.social.api.config.api.dto.forest.body.MenuBody;
 import cn.callfans.social.api.config.api.entities.*;
+import cn.callfans.social.api.config.api.enums.AppAreaEnum;
 import cn.callfans.social.api.config.api.enums.ProjectBusinessEnum;
 import cn.callfans.social.api.config.api.repository.AccountRepository;
 import cn.callfans.social.api.config.api.service.IApplicationManagementService;
@@ -149,7 +150,7 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
             applicationManagement.setOrderNum(20);
         }
         if (StrUtil.isNotBlank(applicationManagementAddOrUpdateDTO.getAppArea())) {
-            applicationManagement.setAppArea(applicationManagementAddOrUpdateDTO.getAppArea());
+            applicationManagement.setAppArea(AppAreaEnum.normalize(applicationManagementAddOrUpdateDTO.getAppArea()));
         }
         // 保存到数据库
         boolean result = this.saveOrUpdate(applicationManagement);
@@ -332,7 +333,7 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
         }
 
         if (StrUtil.isNotBlank(applicationManagementAddOrUpdateDTO.getAppArea())) {
-            app.setAppArea(applicationManagementAddOrUpdateDTO.getAppArea());
+            app.setAppArea(AppAreaEnum.normalize(applicationManagementAddOrUpdateDTO.getAppArea()));
         }
 
         if (EmptyUtil.isNullOrEmpty(app.getActivityName())) {
@@ -431,6 +432,8 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
                                 .map(DynamicForm::getProgramName)
                                 .collect(Collectors.toList());
                         applicationManagementVO.setProgramName(String.join(";", programNames));
+                        // 统一返回枚举编码，兼容未迁移的旧中文数据
+                        applicationManagementVO.setAppArea(AppAreaEnum.normalize(applicationManagement.getAppArea()));
 
                         applicationManagementVO.setOrderNum(applicationManagement.getOrderNum());
                         return applicationManagementVO;
@@ -678,7 +681,10 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
         }
         // 设置应用类型
         applicationManagement.setProgramType(programTypeList);
-        return BeanUtil.toBean(applicationManagement, ApplicationManagementVO.class);
+        ApplicationManagementVO applicationManagementVO = BeanUtil.toBean(applicationManagement, ApplicationManagementVO.class);
+        // 统一返回枚举编码，兼容未迁移的旧中文数据
+        applicationManagementVO.setAppArea(AppAreaEnum.normalize(applicationManagement.getAppArea()));
+        return applicationManagementVO;
     }
 
     /**

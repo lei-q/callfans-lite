@@ -107,10 +107,18 @@ public class TaskTimeoutGuardService {
      * @param systemTaskLogId 任务日志 ID（ZSet member / Hash field，SystemTaskLog.id 为 String）
      */
     public void register(String systemTaskLogId) {
+        register(systemTaskLogId, PROBE_INTERVAL_MS);
+    }
+
+    /**
+     * 注册超时兜底，可指定首次探测延迟。
+     * RPA 未返回 jobId 的任务用更短首次探测，避免立即执行长时间无反馈。
+     */
+    public void register(String systemTaskLogId, long firstProbeDelayMs) {
         if (systemTaskLogId == null || systemTaskLogId.isEmpty()) {
             return;
         }
-        long nextProbeAt = System.currentTimeMillis() + PROBE_INTERVAL_MS;
+        long nextProbeAt = System.currentTimeMillis() + Math.max(1000L, firstProbeDelayMs);
         redisTemplate.opsForZSet().add(
                 RedisKeyUtils.TASK_TIMEOUT_GUARD,
                 systemTaskLogId,
@@ -312,6 +320,12 @@ public class TaskTimeoutGuardService {
         }
 
         String rpaJobId = systemTaskLog.getRpaJobId();
+        // RPA 已注册兜底却没有 jobId：说明任务没有被正常受理，直接判失败并通知
+        if (cn.hutool.core.util.StrUtil.isBlank(rpaJobId)) {
+            log.warn("超时兜底: 任务无 rpaJobId, 判定 RPA 未受理, 强制 FAILED, logId={}", logId);
+            publishTerminalEvent(systemTask, systemTaskLog, RunProcessVo.State.FAILED);
+            return false;
+        }
         String state = queryRpaState(rpaJobId, logId);
 
         // 终态 → 直接推进

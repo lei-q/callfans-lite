@@ -10,6 +10,7 @@ import {
 } from '#/api';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import TagCascader from '#/components/TagCascader/index.vue';
+import ComplianceAiButton from '#/compliance/components/ComplianceAiButton.vue';
 import { useDictStore } from '#/store';
 import { useFullCalendarStore } from '#/store/fullCalendar';
 import { LOCAL_TIMEZONE } from '#/store/modules/Timezone';
@@ -786,6 +787,8 @@ defineExpose({
       ref="submitFormRef"
       :base-form="submitData"
       :columns="formColumns"
+      :compliance="true"
+      entry="task"
       advanced-grouping
       :form-layout="{ labelWidth: '150px' }"
     >
@@ -831,6 +834,7 @@ defineExpose({
     </SubmitForm>
 
     <template #footer>
+      <ComplianceAiButton :controller="submitFormRef?.unifiedAi" />
       <ElButton @click="cancelFn">{{ $t('taskForm.cancel') }}</ElButton>
       <ElButton type="primary" :loading="confirmLoading" @click="submitFn">
         {{

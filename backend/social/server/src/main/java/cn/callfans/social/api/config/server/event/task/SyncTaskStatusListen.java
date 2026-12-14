@@ -4,6 +4,8 @@ import cn.callfans.commons.utils.EmptyUtil;
 import cn.callfans.mobile.api.entities.MobileDevice;
 import cn.callfans.mobile.api.enums.NotifyScene;
 import cn.callfans.mobile.api.service.device.IMobileDeviceService;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
 import cn.callfans.mobile.server.impl.notify.NotifyFacade;
 import cn.callfans.social.api.config.api.dispatch.model.risk.RiskConfig;
 import cn.callfans.social.api.config.api.entities.*;
@@ -35,6 +37,7 @@ import jakarta.annotation.Resource;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -44,6 +47,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
@@ -84,6 +88,12 @@ public class SyncTaskStatusListen {
 
     @Resource
     private LarkBotService larkBotService;
+
+    @Resource
+    private org.springframework.beans.factory.ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
+
+    @Resource
+    private org.springframework.beans.factory.ObjectProvider<cn.callfans.social.api.config.api.repository.SystemTaskScheduleRepository> taskScheduleRepositoryProvider;
 
     @Resource
     private DispatchDevicePoolRepository dispatchDevicePoolRepository;
@@ -293,6 +303,13 @@ public class SyncTaskStatusListen {
             log.debug("task 终态通知跳过：未识别 finalState={}, taskId={}", finalState, systemTask.getId());
             return;
         }
+        // 通知中心 N3 先落库+推送，不能被旧 SystemNotify 落库异常阻断
+        try {
+            reportNoticeCenterTaskState(finalState, systemTask, systemTaskLog, userId);
+        } catch (Exception e) {
+            log.error("通知中心终态上报异常, taskId={}, userId={}, finalState={}",
+                    systemTask.getId(), userId, finalState, e);
+        }
         try {
             String taskTitle = StrUtil.isNotBlank(systemTask.getTitle())
                     ? systemTask.getTitle() : systemTask.getAppName();
@@ -314,8 +331,276 @@ public class SyncTaskStatusListen {
             payload.put("async", true);
             notifyFacade.notify(scene, userId.toString(), title, desc, content, payload);
         } catch (Exception e) {
-            log.error("task 终态通知发送异常, taskId={}, userId={}, finalState={}",
+            log.error("旧 SystemNotify 终态通知发送异常, taskId={}, userId={}, finalState={}",
                     systemTask.getId(), userId, finalState, e);
+        }
+    }
+
+    /**
+     * S3 N3 打样：任务失败进入通知中心，成功时按同一聚合键 resolve。
+     * 目前与既有 SystemNotify 并存，旧铃铛下线后只保留通知中心。
+     */
+    private void reportNoticeCenterTaskState(String finalState, SystemTask systemTask,
+                                             SystemTaskLog systemTaskLog, Long userId) {
+        try {
+            boolean failed = RunProcessVo.State.FAILED.equals(finalState);
+            boolean success = RunProcessVo.State.SUCCESSFUL.equals(finalState);
+            if (!failed && !success) return;
+
+            // 网络类失败归因到 N2，避免误报成 N3
+            if (failed && isNetworkFailure(systemTaskLog)) {
+                reportTaskNetworkFailure(systemTask, systemTaskLog, userId);
+                return;
+            }
+            if (success) {
+                resolveTaskNetworkFailure(systemTaskLog);
+            }
+            // 登录态失效归因到 N1，避免再产生一条 N3 任务失败
+            if (failed && isLoginFailure(systemTaskLog) && systemTaskLog.getAccId() != null) {
+                reportAccountLogout(systemTask, systemTaskLog, userId);
+                return;
+            }
+            if (success && systemTaskLog.getAccId() != null) {
+                reportAccountRecovered(systemTaskLog, userId);
+            }
+
+            reportN3(finalState, systemTask, systemTaskLog, userId);
+        } catch (Exception e) {
+            log.warn("通知中心 N3 上报失败, taskId={}, finalState={}", systemTask.getId(), finalState, e);
+        }
+    }
+
+    /** 从已持久化的失败记录补发 N3，避免重放任务状态变更和旧消息。 */
+    public void backfillFailedTaskNotice(SystemTask task, SystemTaskLog taskLog, Long userId) {
+        if (isNetworkFailure(taskLog) || (taskLog.getAccId() != null && isLoginFailure(taskLog))) {
+            return;
+        }
+        reportN3(RunProcessVo.State.FAILED, task, taskLog, userId);
+    }
+
+    private void reportN3(String state, SystemTask task, SystemTaskLog taskLog, Long userId) {
+        boolean failed = RunProcessVo.State.FAILED.equals(state);
+        NoticeReportParam param = new NoticeReportParam();
+        param.setEventId("task-notice-" + taskLog.getId() + "-" + taskRunKey(taskLog) + "-" + state);
+        param.setNoticeType("N3");
+        param.setPhase(failed ? "open" : "resolve");
+        param.setStage(3);
+        param.setLevel("AMBER");
+        param.setTitle(failed ? "任务执行失败" : "任务执行成功");
+        param.setImpactText(failed ? "任务：" + StrUtil.blankToDefault(task.getTitle(), task.getAppName()) : null);
+        param.setActionText(failed ? "查看失败任务" : null);
+        param.setBizType("task");
+        param.setBizId(String.valueOf(task.getId()));
+        if (taskLog.getAccId() != null) {
+            LocalDate day = failed && taskLog.getEndTime() != null
+                    ? taskLog.getEndTime().toLocalDate() : LocalDate.now();
+            param.setAggregationKey("N3:account:" + taskLog.getAccId()
+                    + ":script:" + StrUtil.blankToDefault(task.getProgramId(), "0") + ":" + day);
+        } else {
+            param.setAggregationKey("N3:task:" + task.getId());
+        }
+        param.setReasonCode("TASK_ERROR");
+        param.setBizLink("/Task");
+        if (userId != null) {
+            param.setTargetUserIds(List.of(userId.toString()));
+        }
+        param.setBadge(failed);
+        Map<String, Object> filter = new HashMap<>();
+        filter.put("taskStatus", failed ? "FAIL" : "SUCCESS");
+        filter.put("taskName", task.getTitle());
+        param.setFilterPayload(filter);
+        noticeCenterServiceProvider.getObject().report(param);
+    }
+
+    /** 账号重新登录并成功执行任务后，关闭对应 N1。 */
+    private void resolveN1Account(String accId, Long userId) {
+        try {
+            NoticeReportParam param = new NoticeReportParam();
+            param.setEventId("n1-account-recovered-" + accId + "-" + userId);
+            param.setNoticeType("N1");
+            param.setPhase("resolve");
+            param.setAggregationKey("N1:account:" + accId);
+            param.setBizType("account");
+            param.setBizId(accId);
+            param.setTargetUserIds(List.of(userId.toString()));
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("N1 账号级 resolve 失败, accId={}", accId, e);
+        }
+    }
+
+    private void reportAccountRecovered(SystemTaskLog systemTaskLog, Long userId) {
+        try {
+            resolveN1Account(String.valueOf(systemTaskLog.getAccId()), userId);
+            Account account = systemTaskLog.getAccId() == null ? null
+                    : accountRepository.getById(systemTaskLog.getAccId());
+            String deviceId = account == null ? null : account.getDeviceId();
+            if (StrUtil.isNotBlank(deviceId) && !"-".equals(deviceId)) {
+                String setKey = "notice:n1:device:" + deviceId + ":accounts";
+                redisTemplate.opsForSet().remove(setKey, String.valueOf(systemTaskLog.getAccId()));
+                redisTemplate.opsForSet().remove(setKey + ":user:" + userId, String.valueOf(systemTaskLog.getAccId()));
+                Long size = redisTemplate.opsForSet().size(setKey);
+                if (size != null) {
+                    NoticeReportParam deviceResolve = new NoticeReportParam();
+                    deviceResolve.setEventId("n1-device-recovered-" + systemTaskLog.getId() + "-" + deviceId);
+                    deviceResolve.setNoticeType("N1");
+                    deviceResolve.setPhase("resolve");
+                    deviceResolve.setAggregationKey("N1:device:" + deviceId);
+                    deviceResolve.setBizType(size < 2 ? "device" : "account");
+                    deviceResolve.setBizId(size < 2 ? deviceId : String.valueOf(systemTaskLog.getAccId()));
+                    deviceResolve.setTargetUserIds(List.of(userId.toString()));
+                    noticeCenterServiceProvider.getObject().report(deviceResolve);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("通知中心 N1 恢复失败, accId={}", systemTaskLog.getAccId(), e);
+        }
+    }
+
+    /**
+     * 暂停账号后续计划：只处理未来时间且当前启用（is_active=0）的日程。
+     * 用户重新登录后可在计划页重新启用，不在通知服务里做不可逆操作。
+     */
+    private long pauseFutureSchedules(Long accountId) {
+        if (accountId == null) return 0;
+        try {
+            LambdaQueryWrapper<cn.callfans.social.api.config.api.entities.SystemTaskSchedule> query =
+                    Wrappers.<cn.callfans.social.api.config.api.entities.SystemTaskSchedule>lambdaQuery()
+                            .eq(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getAccountId, accountId)
+                            .gt(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getNextTime, LocalDateTime.now())
+                            .eq(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getIsActive, 0);
+            long count = taskScheduleRepositoryProvider.getObject().getService().count(query);
+            if (count <= 0) return 0;
+            taskScheduleRepositoryProvider.getObject().getService().update(null,
+                    Wrappers.<cn.callfans.social.api.config.api.entities.SystemTaskSchedule>lambdaUpdate()
+                            .eq(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getAccountId, accountId)
+                            .gt(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getNextTime, LocalDateTime.now())
+                            .eq(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getIsActive, 0)
+                            .set(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getIsActive, 1)
+                            .set(cn.callfans.social.api.config.api.entities.SystemTaskSchedule::getUpdateTime, LocalDateTime.now()));
+            return count;
+        } catch (Exception e) {
+            log.warn("N1 暂停账号计划失败, accountId={}", accountId, e);
+            return 0;
+        }
+    }
+
+    /**
+     * 任务执行时的网络类失败归因：网络不可用 / 代理不通 / 连接失败。
+     */
+    private boolean isNetworkFailure(SystemTaskLog systemTaskLog) {
+        String reason = systemTaskLog == null ? null : systemTaskLog.getFailReason();
+        if (StrUtil.isBlank(reason)) return false;
+        String lower = reason.toLowerCase();
+        return reason.contains("网络") || reason.contains("断网") || reason.contains("代理")
+                || reason.contains("连接失败") || lower.contains("network")
+                || lower.contains("connect refused") || lower.contains("timeout");
+    }
+
+    private void reportTaskNetworkFailure(SystemTask systemTask, SystemTaskLog systemTaskLog, Long userId) {
+        try {
+            String deviceId = StrUtil.blankToDefault(systemTaskLog.getDeviceId(), systemTaskLog.getDeviceIp());
+            NoticeReportParam param = new NoticeReportParam();
+            param.setEventId("n2-task-" + systemTaskLog.getId());
+            param.setNoticeType("N2");
+            param.setPhase("open");
+            param.setStage(3);
+            param.setLevel("RED");
+            param.setTitle("设备网络异常，任务未执行");
+            param.setImpactText("设备：" + StrUtil.blankToDefault(deviceId, "-")
+                    + "，任务：" + StrUtil.blankToDefault(systemTask.getTitle(), systemTask.getAppName()));
+            param.setActionText("检查网络");
+            param.setBizType("device");
+            param.setBizId(deviceId);
+            param.setAggregationKey("N2:device:" + deviceId);
+            param.setReasonCode("TASK_NETWORK_ERROR");
+            param.setBizLink("/Device/MobileManage");
+            param.setBadge(true);
+            if (userId != null) param.setTargetUserIds(List.of(userId.toString()));
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("通知中心 N2 任务网络归因失败, taskId={}", systemTask.getId(), e);
+        }
+    }
+
+    private void resolveTaskNetworkFailure(SystemTaskLog systemTaskLog) {
+        try {
+            String deviceId = StrUtil.blankToDefault(systemTaskLog.getDeviceId(), systemTaskLog.getDeviceIp());
+            NoticeReportParam param = new NoticeReportParam();
+            param.setEventId("n2-task-resolve-" + systemTaskLog.getId());
+            param.setNoticeType("N2");
+            param.setPhase("resolve");
+            param.setAggregationKey("N2:device:" + deviceId);
+            param.setBizId(deviceId);
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("通知中心 N2 任务网络恢复 resolve 失败, taskId={}", systemTaskLog.getId(), e);
+        }
+    }
+
+    private boolean isLoginFailure(SystemTaskLog systemTaskLog) {
+        String reason = systemTaskLog == null ? null : systemTaskLog.getFailReason();
+        if (StrUtil.isBlank(reason)) return false;
+        String lower = reason.toLowerCase();
+        return reason.contains("未登录") || reason.contains("退登")
+                || reason.contains("登录失效") || reason.contains("登录状态")
+                || lower.contains("logged_out") || lower.contains("not login");
+    }
+
+    /** N1 账号退登：先接入任务执行时的归因通知，自动暂停后续任务待账号计划服务接入。 */
+    private void reportAccountLogout(SystemTask systemTask, SystemTaskLog systemTaskLog, Long userId) {
+        try {
+            long paused = pauseFutureSchedules(systemTaskLog.getAccId());
+            Account account = systemTaskLog.getAccId() == null ? null
+                    : accountRepository.getById(systemTaskLog.getAccId());
+            String deviceId = account == null ? null : account.getDeviceId();
+            String aggKey = "N1:account:" + systemTaskLog.getAccId();
+            String title = "账号退登，任务未执行";
+            String bizType = "account";
+            String bizId = String.valueOf(systemTaskLog.getAccId());
+            List<String> affectedAccounts = List.of(bizId);
+            String impactText = "账号 ID：" + systemTaskLog.getAccId()
+                    + "，任务：" + StrUtil.blankToDefault(systemTask.getTitle(), systemTask.getAppName())
+                    + (paused > 0 ? "，已暂停 " + paused + " 个待执行计划" : "");
+            if (StrUtil.isNotBlank(deviceId) && !"-".equals(deviceId)) {
+                String setKey = "notice:n1:device:" + deviceId + ":accounts";
+                String userSetKey = setKey + ":user:" + userId;
+                redisTemplate.opsForSet().add(setKey, bizId);
+                redisTemplate.opsForSet().add(userSetKey, bizId);
+                // 与设备级卡的存活周期对齐，避免 24h 后 Set 过期导致重新发单卡
+                redisTemplate.expire(setKey, java.time.Duration.ofDays(7));
+                redisTemplate.expire(userSetKey, java.time.Duration.ofDays(7));
+                Set<Object> userMembers = redisTemplate.opsForSet().members(userSetKey);
+                if (userMembers != null && userMembers.size() >= 2) {
+                    aggKey = "N1:device:" + deviceId;
+                    affectedAccounts = userMembers.stream().map(String::valueOf).toList();
+                    title = "设备 " + deviceId + " 下 " + affectedAccounts.size() + " 个账号退登";
+                    affectedAccounts.forEach(accId -> resolveN1Account(accId, userId));
+                    impactText = "请重新登录受影响的账号"
+                            + (paused > 0 ? "，已暂停 " + paused + " 个待执行计划" : "");
+                }
+            }
+            NoticeReportParam param = new NoticeReportParam();
+            param.setEventId("account-logout-" + systemTaskLog.getId() + "-" + systemTaskLog.getAccId());
+            param.setNoticeType("N1");
+            param.setPhase("open");
+            param.setStage(3);
+            param.setLevel("RED");
+            param.setTitle(title);
+            param.setImpactText(impactText);
+            param.setActionText("重新登录");
+            param.setBizType(bizType);
+            param.setBizId(bizId);
+            param.setBizIds(affectedAccounts);
+            param.setAggregationKey(aggKey);
+            param.setReasonCode("LOGGED_OUT");
+            param.setBizLink("/Account");
+            param.setTargetUserIds(List.of(userId.toString()));
+            param.setBadge(true);
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("通知中心 N1 上报失败, taskId={}, accId={}",
+                    systemTask.getId(), systemTaskLog.getAccId(), e);
         }
     }
 
@@ -1798,6 +2083,30 @@ public class SyncTaskStatusListen {
             log.error("检查事件终态异常, eventId={}", eventId, ex);
             return false;  // 异常时保守返回 false，不修改状态
         }
+    }
+
+    /**
+     * 每轮执行的稳定标识：startTime → endTime → rpaJobId 哈希。
+     * 同一轮回调重发命中同一 eventId；重跑会产生新的时间。
+     */
+    private String taskRunKey(SystemTaskLog systemTaskLog) {
+        if (systemTaskLog == null) return "0";
+        if (systemTaskLog.getStartTime() != null) {
+            // 正常链路 startTime 每轮重跑都会重置；保持毫秒格式，长度 13
+            return String.valueOf(systemTaskLog.getStartTime()
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        }
+        // 同步失败可能只有 endTime，没有 startTime/rpaJobId
+        if (systemTaskLog.getEndTime() != null) {
+            return String.valueOf(systemTaskLog.getEndTime()
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        }
+        if (StrUtil.isNotBlank(systemTaskLog.getRpaJobId())) {
+            // rpaJobId 最长 255，不能直接拼；取 16 位哈希，event_id 总长 59
+            return cn.hutool.crypto.digest.DigestUtil
+                    .sha256Hex(systemTaskLog.getRpaJobId()).substring(0, 16);
+        }
+        return "0";
     }
 
 }

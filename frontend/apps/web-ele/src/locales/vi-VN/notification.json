@@ -15,6 +15,23 @@
       "minutesAgo": "{n} phút trước",
       "hoursAgo": "{n} giờ trước",
       "daysAgo": "{n} ngày trước"
+    },
+    "center": {
+      "title": "Trung tâm thông báo",
+      "markAllRead": "Đọc tất cả",
+      "tabAll": "Tất cả",
+      "tabUnread": "Chưa đọc",
+      "tabRead": "Đã đọc",
+      "sectionPending": "Cần xử lý",
+      "sectionWatch": "Đáng chú ý",
+      "sectionAuto": "Đã tự xử lý",
+      "emptyAll": "Không có thông báo",
+      "emptyUnread": "Không có thông báo chưa đọc",
+      "emptyRead": "Không có thông báo đã đọc",
+      "loading": "Đang tải...",
+      "markRead": "Đánh dấu đã đọc",
+      "ignore": "Bỏ qua",
+      "occurrenceCount": "{n} lần"
     }
   }
 }

@@ -5,6 +5,7 @@ import cn.callfans.admin.mobile.controller.device.resp.*;
 import cn.callfans.admin.mobile.controller.device.resp.GetMobileDeviceBrandResp;
 import cn.callfans.commons.constants.MobilePantJobResult;
 import cn.callfans.commons.core.domain.AjaxResult;
+import cn.callfans.commons.utils.DeviceMessageUtils;
 import cn.callfans.commons.utils.I18nUtils;
 import cn.callfans.commons.utils.bean.PropertyUtils;
 import cn.callfans.mobile.api.entities.ArmServer;
@@ -15,6 +16,9 @@ import cn.callfans.mobile.api.service.device.IDeviceOrgService;
 import cn.callfans.mobile.api.service.device.IMobileDeviceService;
 import cn.callfans.mobile.api.service.device.dto.*;
 import cn.callfans.mobile.api.service.device.param.*;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.callfans.mobile.server.config.uitree.UiTreeNode;
 import cn.callfans.mobile.server.config.uitree.XmlUtil;
 import cn.hutool.core.bean.BeanUtil;
@@ -67,6 +71,9 @@ public class MobileDeviceController {
 
     @Resource
     private IDeviceOrgService deviceOrgService;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
 
 //    @Value("${mobile.websocket.default-url}")
 //    private String webSocketUrl;
@@ -161,6 +168,8 @@ public class MobileDeviceController {
         MobilePantJobResult<List<String>, List<String>, String> serviceResponse = mobileDeviceService.updateMobileDeviceByIds(
                 PropertyUtils.toBean(req, UpdateMobileDeviceParam.class));
         if (!Objects.isNull(serviceResponse)) {
+            // 失败原因里可能带“百度盒子/云机”等内部形态，对前端统一展示为“设备”
+            serviceResponse.setEx(DeviceMessageUtils.sanitize(serviceResponse.getEx()));
             return success(serviceResponse);
         }
         log.info("单条或批量操作更改设备状态结束");
@@ -275,7 +284,42 @@ public class MobileDeviceController {
         log.info("开始更新设备关联关系，req:[{}]", JSON.toJSONString(orgReq));
         deviceOrgService.updateDeviceOrg(PropertyUtils.toBean(orgReq, UpdateDeviceOrgParam.class));
         log.info("开始新增设备关联关系结束");
+        List<String> assignUsers = orgReq.getUserIds() != null && !orgReq.getUserIds().isEmpty()
+                ? orgReq.getUserIds()
+                : (orgReq.getUserId() == null ? List.of() : List.of(orgReq.getUserId()));
+        reportDeviceOwnership(assignUsers,
+                orgReq.getDeviceIds() == null ? 0 : orgReq.getDeviceIds().size(), true);
         return success();
+    }
+
+    private void reportDeviceOwnership(List<String> userIds, int deviceCount, boolean assigned) {
+        if (userIds == null || userIds.isEmpty()) return;
+        String operationId = UUID.randomUUID().toString();
+        for (String userId : userIds) {
+            try {
+                NoticeReportParam param = new NoticeReportParam();
+                param.setEventId("n7-device-" + operationId + "-" + userId);
+                param.setNoticeType("N7");
+                param.setPhase("open");
+                param.setStage(assigned ? 3 : 2);
+                param.setLevel(assigned ? "AMBER" : "NEUTRAL");
+                param.setTitle(assigned ? "收到新分配设备" : "设备已被收回");
+                param.setImpactText(assigned
+                        ? "分配 " + deviceCount + " 台设备"
+                        : "部分设备归属已收回");
+                param.setActionText(assigned ? "查看设备" : "查看变更");
+                param.setBizType("user");
+                param.setBizId(userId);
+                param.setAggregationKey("N7:device:" + operationId + ":" + userId);
+                param.setReasonCode(assigned ? "ASSET_ASSIGNED" : "ASSET_REVOKED");
+                param.setBizLink("/Device/MobileManage");
+                param.setBadge(assigned);
+                param.setTargetUserIds(List.of(userId));
+                noticeCenterServiceProvider.getObject().report(param);
+            } catch (Exception e) {
+                log.warn("N7 设备归属通知失败, userId={}", userId, e);
+            }
+        }
     }
 
     /**
@@ -293,6 +337,7 @@ public class MobileDeviceController {
             log.info("删除设备关联关系成功");
         }
         log.info("删除设备关联关系结束");
+        reportDeviceOwnership(orgReq.getUserIds(), 0, false);
         return success();
     }
 

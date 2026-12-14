@@ -25,6 +25,9 @@ import cn.callfans.social.api.config.server.forest.RpaClient;
 import cn.callfans.social.api.config.server.forest.vo.rpa.AccountInfoVo;
 import cn.callfans.social.api.config.server.forest.vo.rpa.GetTasksVo;
 import cn.callfans.social.api.config.server.forest.vo.rpa.RunProcessVo;
+import cn.callfans.social.api.config.server.impl.task.TaskTimeoutGuardService;
+import cn.callfans.social.api.config.server.event.task.LoopTaskStatusEvent;
+import cn.callfans.social.api.config.server.event.task.TaskStatusEventSource;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -121,6 +124,12 @@ public class TaskExecutorService {
     private RedisTemplate<String, Object> redisTemplate;
     @Resource
     private ApplicationEventPublisher eventPublisher;
+
+    @Resource
+    private com.gy.event.ApplicationDelayEventPublisher applicationDelayEventPublisher;
+
+    @Resource
+    private org.springframework.beans.factory.ObjectProvider<cn.callfans.social.api.config.server.event.task.SyncTaskStatusListen> syncTaskStatusListenProvider;
     @Resource
     private IMobileDeviceService mobileDeviceService;
     @Resource
@@ -265,7 +274,10 @@ public class TaskExecutorService {
         //   ① RPA 回调 → MobileController 发带终态 state 的事件（<1s，正常路径）
         //   ② TimeoutGuardJob 每 60s 扫描 task:timeout:guard 到期探测，中间态续期，15 次无终态强制 FAIL
         if (msg.getSystemTaskLog() != null && msg.getSystemTaskLog().getId() != null) {
-            taskTimeoutGuardService.register(msg.getSystemTaskLog().getId());
+            long firstProbeDelay = StrUtil.isBlank(msg.getSystemTaskLog().getRpaJobId())
+                    ? TimeUnit.MINUTES.toMillis(5)
+                    : TaskTimeoutGuardService.PROBE_INTERVAL_MS;
+            taskTimeoutGuardService.register(msg.getSystemTaskLog().getId(), firstProbeDelay);
         }
 
         log.debug("任务执行完成, deviceId={}, rpaJobId={}", device.getId(), runProcess.getJob_id());
@@ -956,6 +968,7 @@ public class TaskExecutorService {
                 log.warn("{}: 任务日志编号不是数字，未追加失败原因, logId={}", scene, systemTaskLog.getId());
             }
             log.warn("{}: SystemTaskLog → FAIL, logId={}", scene, systemTaskLog.getId());
+            publishTaskFailed(st, systemTaskLog);
         }
 
         // 3) DispatchJobTask → FAIL (走 jobTaskWriter 写门面,带 before 状态做乐观锁防护)
@@ -1023,6 +1036,31 @@ public class TaskExecutorService {
             } catch (Exception ignore) {
                 // best-effort,失败不能阻塞主流程
             }
+        }
+    }
+
+    /**
+     * 日志已落 FAIL 时补发终态事件，让立即执行/RPA 同步失败也走 N3。
+     */
+    private void publishTaskFailed(SystemTask systemTask, SystemTaskLog systemTaskLog) {
+        if (systemTask == null || systemTaskLog == null) return;
+        try {
+            Long userId = null;
+            String creatorId = StrUtil.isNotBlank(systemTaskLog.getCreatorId())
+                    ? systemTaskLog.getCreatorId() : systemTask.getCreatorId();
+            if (StrUtil.isNotBlank(creatorId)) {
+                userId = Long.valueOf(creatorId);
+            }
+            Long endTime = systemTaskLog.getEndTime() == null ? null
+                    : systemTaskLog.getEndTime()
+                        .atZone(java.time.ZoneId.systemDefault()).toEpochSecond();
+            LoopTaskStatusEvent event = new LoopTaskStatusEvent(new TaskStatusEventSource(
+                    systemTask, systemTaskLog, userId, endTime,
+                    RunProcessVo.State.FAILED));
+            // 同步失败没有后续 RPA 回调，直接走监听器，避免事件总线再次丢失
+            syncTaskStatusListenProvider.getObject().listenSyncPostTaskStatusEvent(event);
+        } catch (Exception e) {
+            log.warn("补发任务失败终态事件异常, logId={}", systemTaskLog.getId(), e);
         }
     }
 

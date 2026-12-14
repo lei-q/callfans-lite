@@ -683,6 +683,19 @@ public class CloudAdbTunnelManager implements DisposableBean {
      */
     private final ConcurrentMap<String, Integer> boardQuotas = new ConcurrentHashMap<>();
 
+    /**
+     * 「隧道由另一个实例维护」告警的去重记录：云机编号 → 上次打印时间（毫秒）。
+     * <p>
+     * 保活每轮都会对每台运行中云机调一次 {@link #ensureTunnel}，非归属实例每轮都会
+     * 被拒一次；不去重就是每分钟每台云机一条一模一样的 WARN。
+     */
+    private final ConcurrentMap<String, Long> lastOwnershipLog = new ConcurrentHashMap<>();
+
+    /**
+     * 归属不在本实例时，同一台云机的告警间隔（毫秒）
+     */
+    private static final long OWNERSHIP_LOG_INTERVAL_MS = 600_000L;
+
     @Resource
     private CloudAdbSessionService sessionService;
 
@@ -728,6 +741,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
                 log.info("云机 ADB 下发给 RPA 的地址就用对外公布的地址 {}:端口，不另配执行机 IP",
                         advertisedHost);
             }
+            logPublishPlanProblems(advertisedHost);
             if (autoPublishHost()) {
                 log.warn("云机 ADB 对外地址是自动探测出来的 [{}]：容器重建后会变，"
                                 + "而且它只在这台服务器上可达。想固定下来，把 CALLFANS_CLOUD_ADB_PUBLISH_HOST 设成具体 IP；"
@@ -806,10 +820,19 @@ public class CloudAdbTunnelManager implements DisposableBean {
         // 同一台云机只能由一个实例维护：两个实例同时保活会互相作废对方的会话，
         // 结果是谁的隧道都建不起来。抢不到归属就这一轮不碰这台云机。
         if (!ownsTunnel(phoneCode)) {
-            log.warn("云机[{}]的 ADB 隧道由另一个应用实例[{}]维护，本实例不接管", phoneCode, currentOwner(phoneCode));
+            // 非归属实例每轮都会走到这里，同一台云机 10 分钟内只提醒一次
+            long nowMs = System.currentTimeMillis();
+            Long last = lastOwnershipLog.get(phoneCode);
+            if (last == null || nowMs - last >= OWNERSHIP_LOG_INTERVAL_MS) {
+                lastOwnershipLog.put(phoneCode, nowMs);
+                log.warn("云机[{}]的 ADB 隧道由另一个应用实例[{}]维护，本实例不接管", phoneCode, currentOwner(phoneCode));
+            } else {
+                log.debug("云机[{}]的 ADB 隧道仍由实例[{}]维护，本实例不接管", phoneCode, currentOwner(phoneCode));
+            }
             throw new BusinessException("云机[" + phoneCode + "]的 ADB 隧道由另一个应用实例维护，本实例不接管"
                     + "（同一台云机只能有一个实例建隧道，多实例部署时它们要共用同一个 Redis 才能自动选主）");
         }
+        lastOwnershipLog.remove(phoneCode);
         CloudAdbTunnel tunnel = tunnels.get(phoneCode);
         String addressChangedReason = null;
         if (tunnel != null && addressChanged(tunnel, deviceIp)) {
@@ -1338,7 +1361,8 @@ public class CloudAdbTunnelManager implements DisposableBean {
                 && System.currentTimeMillis() - tunnel.getLastAttemptAt().toEpochMilli() < retryIntervalMs) {
             long waitSeconds = (retryIntervalMs
                     - (System.currentTimeMillis() - tunnel.getLastAttemptAt().toEpochMilli())) / 1000;
-            log.info("云机[{}]的 ADB 隧道上一次建立失败（{}），{} 秒后再试（保活退避）",
+            // 退避期内每轮都会走到这里，失败原因已经在上一次建立失败时打过，这里只留 DEBUG
+            log.debug("云机[{}]的 ADB 隧道上一次建立失败（{}），{} 秒后再试（保活退避）",
                     tunnel.getPhoneCode(), tunnel.getLastError(), waitSeconds);
             return;
         }
@@ -1367,7 +1391,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
             // 会话反复作废、白烧并发额度。本轮先等平台就绪（控制状态 1），再决定重连还是重建。
             if (view != null && view.getControlState() != null
                     && view.getControlState() != 1 && view.getControlState() != 3) {
-                log.info("云机[{}]的 ADB 会话[{}]还在处理中（控制状态={}），本轮不重连也不重建，等平台就绪",
+                log.debug("云机[{}]的 ADB 会话[{}]还在处理中（控制状态={}），本轮不重连也不重建，等平台就绪",
                         tunnel.getPhoneCode(), tunnel.getSessionId(), view.getControlState());
                 return;
             }
@@ -1501,9 +1525,12 @@ public class CloudAdbTunnelManager implements DisposableBean {
             if (connectExpiresAt == null) {
                 return RefreshAction.REBUILD_SESSION;
             }
-            // 首连期限已过，这个会话已经废了
+            // 首连期限已过：平台不一定立刻关掉会话（实测仍然是「可连接」，会话信息里也还带着密码）。
+            // 这时把一条还能用的通道作废重建，只会让本地端口反复关停、RPA 连上一次被打断一次；
+            // 只要 SSH 还连着就继续用，等第一个 ADB 客户端连上，首连状态自然补上。
+            // SSH 已经断了才重建（这时也拿不回凭据了）。
             if (!now.isBefore(connectExpiresAt)) {
-                return RefreshAction.REBUILD_SESSION;
+                return sshConnected ? RefreshAction.NONE : RefreshAction.REBUILD_SESSION;
             }
             // 会话还有效：SSH 断了就重签凭据重连，否则等着 ADB 连上
             return sshConnected ? RefreshAction.NONE : RefreshAction.RENEW_CREDENTIALS;
@@ -1625,7 +1652,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
             // 会话还停在「准备中 / 停止处理中」：网关不认它的密码，重签也没有意义
             //（重签只会把密码换掉，等平台就绪后还要再签一次）。这轮只等，让 openTunnel 去轮询。
             if (view != null && view.getControlState() != null && view.getControlState() != 1) {
-                log.info("云机[{}]的 ADB 会话[{}]还在处理中（控制状态={}），本轮先不重签，等平台就绪",
+                log.debug("云机[{}]的 ADB 会话[{}]还在处理中（控制状态={}），本轮先不重签，等平台就绪",
                         tunnel.getPhoneCode(), tunnel.getSessionId(), view.getControlState());
                 return;
             }
@@ -1678,6 +1705,10 @@ public class CloudAdbTunnelManager implements DisposableBean {
         CloudAdbCredentials credentials;
         try {
             credentials = createSessionWithQuotaRecovery(tunnel, connect, channel);
+        } catch (CloudAdbSessionConflictException conflict) {
+            // 平台说这台云机还有未结束的会话：能接管就接管，接管不了先关掉再建。
+            // 直接判死的话，每个保活周期都会卡在同一条会话上（旧的关不掉、新的建不了）
+            credentials = adoptRejectedSession(tunnel, conflict, connect, channel);
         } catch (BusinessException e) {
             // 平台按租户 ADB 策略限制时长，超范围会返回 400/422，这时降级用配置时长再建一次
             if (!useMaxDuration || !isDurationRejected(e)) {
@@ -1743,6 +1774,8 @@ public class CloudAdbTunnelManager implements DisposableBean {
         if (reusable == null) {
             return false;
         }
+        // 列表接口不保证带密码，补查一次会话信息再决定能不能直接接管
+        reusable = refreshSessionInfo(reusable);
         Instant now = Instant.now();
         if (isSessionOnline(reusable)) {
             // 传输在线：要么是别的实例正用着这条会话，要么是一条 SSH 连上但
@@ -1787,8 +1820,10 @@ public class CloudAdbTunnelManager implements DisposableBean {
             cancelSession(reusable.getId());
             return false;
         }
-        // 复用：密码只在「创建会话」和「重签凭据」这两次响应里返回，这里重签一次取回来
-        CloudAdbCredentials reused;
+        // 优先用会话信息里带的密码直接接管，拿不到才走重签：
+        // 从没首连过的会话平台不给重签，这正是「旧的用不了、新的又建不了」的来源
+        CloudAdbCredentials reused = credentialsFromSession(reusable);
+        if (reused == null) {
         try {
             reused = sessionService.renewCredentials(reusable.getId());
         } catch (Exception e) {
@@ -1811,6 +1846,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
                     phoneCode, reusable.getId(), e.getMessage());
             return false;
         }
+        }
         if (StrUtil.isBlank(reused.getPassword()) || StrUtil.isBlank(reused.getUsername())) {
             log.warn("云机[{}]复用已有的 ADB 会话[{}]没拿到凭据（用户名或密码为空），改为新建一条会话",
                     phoneCode, reusable.getId());
@@ -1832,6 +1868,55 @@ public class CloudAdbTunnelManager implements DisposableBean {
         // 同云机的其它会话一律作废，保证这台云机只占一条并发额度
         cancelOtherSessions(phoneCode, tunnel.getSessionId());
         return true;
+    }
+
+    /**
+     * 补查会话信息：列表接口不保证带密码，只有 {@code /adb-sessions/info} 才有完整凭据。
+     * <p>
+     * 已经有了密码就不再查，避免每次复用都多打一次平台接口。
+     *
+     * @param item 列表里的会话
+     * @return 带密码的会话信息；查不到时返回原对象
+     */
+    private CloudAdbSessionItem refreshSessionInfo(CloudAdbSessionItem item) {
+        if (item == null || StrUtil.isBlank(item.getId()) || StrUtil.isNotBlank(item.getPassword())) {
+            return item;
+        }
+        try {
+            CloudAdbSessionItem info = sessionService.getSession(item.getId());
+            return info == null ? item : info;
+        } catch (Exception e) {
+            log.debug("查询 ADB 会话[{}]信息失败：{}", item.getId(), e.getMessage());
+            return item;
+        }
+    }
+
+    /**
+     * 用会话信息直接拼一份 SSH 凭据。
+     * <p>
+     * 平台在 {@code /open-api/adb-sessions/info} 里返回了当前密码与网关，有了它们就能
+     * 直接接管一条还活着的会话，不必依赖重签 —— 从没首连过的会话平台不给重签，
+     * 那正是「旧的用不了、新的建不了」的死锁来源。
+     *
+     * @param item 会话信息
+     * @return SSH 凭据；会话信息里没有密码时返回 null
+     */
+    private CloudAdbCredentials credentialsFromSession(CloudAdbSessionItem item) {
+        if (item == null || StrUtil.isBlank(item.getId()) || StrUtil.isBlank(item.getPassword())) {
+            return null;
+        }
+        String username = StrUtil.blankToDefault(item.getSshUsername(), "adb_" + item.getId());
+        return CloudAdbCredentials.builder()
+                .id(item.getId())
+                .status(item.getStatus())
+                .username(username)
+                .password(item.getPassword())
+                .gateway(item.getGateway())
+                .created(Boolean.TRUE)
+                .connectExpiresAt(item.getConnectExpiresAt())
+                .channelExpiresAt(item.getChannelExpiresAt())
+                .hardExpiresAt(item.getHardExpiresAt())
+                .build();
     }
 
     /**
@@ -2189,6 +2274,75 @@ public class CloudAdbTunnelManager implements DisposableBean {
             log.info("云机[{}]已回收 [{}] 条残留 ADB 会话，重新申请会话", tunnel.getPhoneCode(), released);
             return createSession(tunnel, connect, channel);
         }
+    }
+
+    /**
+     * 平台提示「云机已有未结束的 ADB 会话」时的兜底处理。
+     * <p>
+     * 平台在拒绝创建任务的同时会把那条已有会话的编号带回来（见
+     * {@link CloudAdbSessionConflictException#getSessionId()}），这里分两种情况：
+     * <ul>
+     *     <li>已经完成过首连、且当前没有客户端在用：平台允许重签凭据，直接重签接手，
+     *     不浪费一条并发额度；</li>
+     *     <li>从没首连过（状态一直「待连接」）：平台不给重签密码，本进程拿不到凭据，
+     *     只能先中断它、等平台确认关闭后再重新创建。</li>
+     * </ul>
+     * 这两种都处理不了的话，这一轮仍然失败，继续走原来的退避重试。
+     *
+     * @param tunnel   隧道
+     * @param conflict 平台返回的冲突信息（带已有会话编号）
+     * @param connect  申请的首连时长（毫秒）
+     * @param channel  申请的通道时长（毫秒）
+     * @return 会话凭据
+     */
+    private CloudAdbCredentials adoptRejectedSession(CloudAdbTunnel tunnel,
+                                                     CloudAdbSessionConflictException conflict,
+                                                     int connect, int channel) {
+        String phoneCode = tunnel.getPhoneCode();
+        String sessionId = conflict.getSessionId();
+        if (StrUtil.isBlank(sessionId)) {
+            // 平台没告诉我们是哪条会话，处理不了，按原样失败
+            throw conflict;
+        }
+        log.warn("云机[{}]平台已有未结束的 ADB 会话[{}]，先尝试直接接管：{}",
+                phoneCode, sessionId, conflict.getMessage());
+        CloudAdbSessionItem existing = null;
+        try {
+            existing = sessionService.getSession(sessionId);
+        } catch (Exception e) {
+            log.debug("查询云机[{}]已有 ADB 会话[{}]失败：{}", phoneCode, sessionId, e.getMessage());
+        }
+        // 只有「已经首连成功 + 当前没有别的客户端在用」的会话才允许重签接手：
+        // 重签会换掉密码，别的实例正用着它的话会被我们一起打断
+        if (existing != null && isLiveSession(existing) && !isSessionOnline(existing)
+                && StrUtil.isBlank(existing.getTerminatedAt())) {
+            // 会话信息里带着密码就能直接接管，重签都不用走
+            CloudAdbCredentials fromSession = credentialsFromSession(existing);
+            if (fromSession != null) {
+                log.info("云机[{}]接管平台已有的 ADB 会话[{}]（会话信息里带了密码），不再新建会话",
+                        phoneCode, sessionId);
+                return fromSession;
+            }
+            try {
+                CloudAdbCredentials credentials = sessionService.renewCredentials(sessionId);
+                log.info("云机[{}]接管平台已有的 ADB 会话[{}]（重签凭据成功），不再新建会话",
+                        phoneCode, sessionId);
+                return credentials;
+            } catch (Exception e) {
+                log.warn("云机[{}]接管已有 ADB 会话[{}]失败（重签凭据：{}），改为先关闭再新建",
+                        phoneCode, sessionId, e.getMessage());
+            }
+        }
+        // 从没首连过 / 签不出密码：这条会话本进程永远用不了，关掉它，等平台确认关闭后再建新的
+        cancelSession(sessionId);
+        if (!awaitSessionTerminated(sessionId)) {
+            throw new BusinessException("云机[" + phoneCode + "]上一条 ADB 会话[" + sessionId
+                    + "]还在关闭中，等平台确认关闭后再建新通道");
+        }
+        // 换一个幂等标识：否则下一次申请会被平台重放成刚作废的那条会话
+        tunnel.nextAttempt();
+        log.info("云机[{}]已关闭无法接管的 ADB 会话[{}]，重新申请一条新会话", phoneCode, sessionId);
+        return createSessionWithQuotaRecovery(tunnel, connect, channel);
     }
 
     /**
@@ -2586,10 +2740,14 @@ public class CloudAdbTunnelManager implements DisposableBean {
             return false;
         }
         if (StrUtil.isBlank(item.getFirstConnectedAt())) {
-            // 还没连上过的会话要看首连期限
+            // 还没连上过的会话要看首连期限。
+            // 期限过了平台并不会立刻关掉会话（实测仍是「可连接」，会话信息里也还带着密码），
+            // 这时作废重建只会让本地端口反复关停、RPA 连上一次被打断一次；
+            // 能不能用交给后面「能不能拿到密码 / SSH 连不连得上」去判断。
             Instant connect = sessionService.parseTime(item.getConnectExpiresAt());
             if (connect != null && !now.isBefore(connect)) {
-                return false;
+                // 会话还活着（上面已校验 status/terminatedAt）就继续用
+                return true;
             }
         }
         return true;
@@ -2839,7 +2997,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
                 return false;
             }
             if (System.currentTimeMillis() >= deadline) {
-                log.info("云机[{}]的 ADB 会话[{}]等待 {}ms 仍是准备中，这轮先不连网关",
+                log.debug("云机[{}]的 ADB 会话[{}]等待 {}ms 仍是准备中，这轮先不连网关",
                         tunnel.getPhoneCode(), sessionId, sessionReadyTimeoutMs);
                 return false;
             }
@@ -2978,7 +3136,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
                         tunnel.getPhoneCode(), tunnel.getSessionId());
                 closePlatformSession(tunnel);
             } else {
-                log.info("云机[{}]的 ADB 会话[{}]还没准备好（控制状态={}，传输状态={}），"
+                log.debug("云机[{}]的 ADB 会话[{}]还没准备好（控制状态={}，传输状态={}），"
                                 + "这轮先不连网关，等平台就绪后再试",
                         tunnel.getPhoneCode(), tunnel.getSessionId(), controlState,
                         view.getTransportState());
@@ -2989,7 +3147,7 @@ public class CloudAdbTunnelManager implements DisposableBean {
         }
         // 连之前把凭据上下文留在日志里（密码只打印摘要），
         // 下次再报 Auth fail 时能直接看出是不是用户名 / 密码 / 网关不对
-        log.info("云机[{}] 连接平台 ADB 网关：会话[{}] 用户[{}] 密码指纹[{}] 网关[{}:{}]"
+        log.debug("云机[{}] 连接平台 ADB 网关：会话[{}] 用户[{}] 密码指纹[{}] 网关[{}:{}]"
                         + " 业务状态[{}] 传输状态[{}] 控制状态[{}]",
                 tunnel.getPhoneCode(), tunnel.getSessionId(), tunnel.getUsername(),
                 passwordFingerprint(tunnel.getPassword()), tunnel.getGatewayHost(), tunnel.getGatewayPort(),
@@ -3572,12 +3730,20 @@ public class CloudAdbTunnelManager implements DisposableBean {
         CloudAdbSshGateway gateway = tunnel.getGateway();
         boolean listening = gateway != null && gateway.isListening();
         if (listening) {
+            // 没完成首连时每轮保活都会校验一次，成功日志只在「恢复可用」时打一条，
+            // 平时降到 DEBUG，否则每台云机每分钟一条一模一样的「校验通过」
+            boolean recovered = !tunnel.isAdbUsable();
             tunnel.setAdbUsable(true);
             tunnel.setLastError(null);
-            log.info("云机[{}] ADB 通道校验通过：本地监听[{}]，对外地址[{}]，SSH 在线={}"
-                            + "（只建通道，不对云机执行 adb 指令）",
-                    tunnel.getPhoneCode(), tunnel.getLocalAddress(), advertisedAddress(tunnel),
-                    gateway != null && gateway.isConnected());
+            if (recovered) {
+                log.info("云机[{}] ADB 通道校验通过：本地监听[{}]，对外地址[{}]，SSH 在线={}"
+                                + "（只建通道，不对云机执行 adb 指令）",
+                        tunnel.getPhoneCode(), tunnel.getLocalAddress(), advertisedAddress(tunnel),
+                        gateway.isConnected());
+            } else {
+                log.debug("云机[{}] ADB 通道校验通过：本地监听[{}]，SSH 在线={}",
+                        tunnel.getPhoneCode(), tunnel.getLocalAddress(), gateway.isConnected());
+            }
             return true;
         }
         tunnel.setAdbUsable(false);
@@ -3633,11 +3799,18 @@ public class CloudAdbTunnelManager implements DisposableBean {
         }
         String state = adbDeviceState(devicesOutput, address);
         if ("device".equals(state)) {
+            // 周期性校验成功没什么信息量，只在「从不可用恢复」时打 INFO，其余降到 DEBUG
+            boolean recovered = !tunnel.isAdbUsable();
             tunnel.setAdbUsable(true);
             tunnel.setLastError(null);
-            log.info("云机[{}] ADB 可用性校验通过：地址={} 状态={} 机型={} 系统=Android {} 会话={} 通道截止={}",
-                    tunnel.getPhoneCode(), address, state, model, android,
-                    tunnel.getSessionId(), tunnel.getChannelExpiresAt());
+            if (recovered) {
+                log.info("云机[{}] ADB 可用性校验通过：地址={} 状态={} 机型={} 系统=Android {} 会话={} 通道截止={}",
+                        tunnel.getPhoneCode(), address, state, model, android,
+                        tunnel.getSessionId(), tunnel.getChannelExpiresAt());
+            } else {
+                log.debug("云机[{}] ADB 可用性校验通过：地址={} 状态={} 机型={}",
+                        tunnel.getPhoneCode(), address, state, model);
+            }
             return true;
         }
         log.error("云机[{}] ADB 不可用：地址={} 状态={} devices=[{}]",
@@ -4047,6 +4220,62 @@ public class CloudAdbTunnelManager implements DisposableBean {
      */
     private boolean wildcardHost(String host) {
         return "0.0.0.0".equals(host) || "::".equals(host) || "0:0:0:0:0:0:0:0".equals(host);
+    }
+
+    /**
+     * 判断是不是回环地址（不做 DNS 解析，避免启动自检时被网络卡住）。
+     *
+     * @param host 地址
+     * @return true 表示只在本机回环上可达
+     */
+    private boolean loopbackHost(String host) {
+        if (StrUtil.isBlank(host)) {
+            return false;
+        }
+        String value = host.trim();
+        return "localhost".equalsIgnoreCase(value) || value.startsWith("127.")
+                || "::1".equals(value) || "0:0:0:0:0:0:0:1".equals(value);
+    }
+
+    /**
+     * 启动自检：对外公布 / 下发给 RPA 的地址，必须真的落在本进程能监听的网卡上。
+     * <p>
+     * 隧道只能监听在当前进程的网络命名空间里。下面两种配置在进程里看一切正常
+     * （本地端口在、日志报「就绪 / 校验通过」），但外面一定连不上：
+     * <ul>
+     *     <li>{@code bind-address} 是回环，而公布出去的是非回环地址 —— 端口只绑了 127.0.0.1，
+     *     外部连 <b>Connection refused</b>；</li>
+     *     <li>公布出去的地址不在本进程网卡上 —— 典型是桥接网络容器里把
+     *     {@code publish-host} 配成了宿主机 IP：容器绑不了这个地址，端口只在容器
+     *     netns 里，宿主机和 RPA 都连不到（宿主机上 {@code ss -lntp} 看不到这个端口）。</li>
+     * </ul>
+     * 这两种情况在这里显式报错，省得再去翻日志猜「通道明明建好了为什么 RPA 连不上」。
+     *
+     * @param advertisedHost 对外公布的地址
+     */
+    private void logPublishPlanProblems(String advertisedHost) {
+        boolean bindLoopback = loopbackHost(bindAddress);
+        boolean advertisedLoopback = loopbackHost(advertisedHost);
+        if (bindLoopback && !advertisedLoopback) {
+            log.error("云机 ADB 配置不一致：监听地址[{}]只覆盖回环，对外公布的却是[{}]，"
+                            + "外部（宿主机 / RPA）连这个端口一定会被拒。"
+                            + "把 CALLFANS_CLOUD_ADB_BIND_ADDRESS 改成 0.0.0.0 或与公布地址一致",
+                    bindAddress, advertisedHost);
+            return;
+        }
+        if (!advertisedLoopback && !wildcardHost(advertisedHost) && !canBindLocal(advertisedHost)) {
+            log.error("云机 ADB 对外公布地址[{}]不在当前进程的网卡上：隧道只能监听在本进程的网络命名空间里，"
+                            + "宿主机和 RPA 都连不到这个端口（在宿主机上 ss -lntp 看不到 {}~{}）。"
+                            + "容器部署请用 network_mode: host；桥接网络必须把端口区间发布到宿主机，"
+                            + "并把 CALLFANS_CLOUD_ADB_PUBLISH_HOST 设成宿主机的地址",
+                    advertisedHost, localPort, localPort + Math.max(1, publishPortCount) - 1);
+            return;
+        }
+        if (StrUtil.isNotBlank(taskExecuteIp) && !loopbackHost(taskExecuteIp) && !canBindLocal(taskExecuteIp)) {
+            log.warn("云机 ADB 下发给 RPA 的执行机 IP[{}] 不在本进程网卡上：隧道大概率建在别的机器 / 别的网络命名空间里，"
+                            + "请确认那台机器上确实监听着隧道端口，否则 RPA 会一直 Connection refused",
+                    taskExecuteIp);
+        }
     }
 
     /**

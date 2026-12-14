@@ -4,6 +4,7 @@ import cn.callfans.admin.websocket.DevicePoolWebSocketHandler;
 import cn.callfans.admin.websocket.DeviceStatusNumWebSocketHandler;
 import cn.callfans.admin.websocket.JobTaskWebSocketHandler;
 import cn.callfans.commons.core.domain.AjaxResult;
+import cn.callfans.commons.utils.DeviceMessageUtils;
 import cn.callfans.commons.utils.I18nUtils;
 import cn.callfans.commons.utils.SecurityUtils;
 import cn.callfans.social.api.config.api.dto.dispatch.*;
@@ -399,7 +400,7 @@ public class DispatchController {
             dispatchCoreService.terminate(dto.getProjectId());
         } catch (Exception e) {
             log.error("紧急终止接口: 终止项目异常, projectId={}", dto.getProjectId(), e);
-            return AjaxResult.error("终止项目失败: " + e.getMessage());
+            return AjaxResult.error("终止项目失败: " + DeviceMessageUtils.sanitize(e.getMessage()));
         }
         // 推送设备池 + 任务 WS 实时刷新（设备状态变 IDLE、任务全部 CANCEL）
         pushAfterProjectLifecycle(dto.getProjectId());
@@ -542,7 +543,7 @@ public class DispatchController {
             return AjaxResult.success(true);
         } catch (Exception e) {
             log.error("直播间结束继续接口: 处理异常, projectId={}", projectId, e);
-            return AjaxResult.error("继续失败: " + e.getMessage());
+            return AjaxResult.error("继续失败: " + DeviceMessageUtils.sanitize(e.getMessage()));
         }
     }
 

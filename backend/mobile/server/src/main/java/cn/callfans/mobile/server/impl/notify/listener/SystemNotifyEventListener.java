@@ -71,13 +71,21 @@ public class SystemNotifyEventListener {
         }
         try {
             SystemNotify notify = event.toSystemNotify();
+            // mobile_system_notify.message_content 是非空列，旧事件可能没设置
+            if (notify.getMessageContent() == null) {
+                notify.setMessageContent(notify.getMessageTitle() == null ? "" : notify.getMessageTitle());
+            }
+            // 先分配主键再落库：msg_id 依赖 notifyId，落库后再赋值会让 DB 里 msg_id 长期为 NULL，
+            // 进而使 ACK、pullUndelivered 补偿、客户端去重三处锚点全部失效。
+            if (notify.getNotifyId() == null) {
+                notify.setNotifyId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getId());
+            }
+            notify.ensureMsgId();
             boolean saved = systemNotifyService.save(notify);
             if (!saved) {
                 log.warn("notify 落库失败（save 返回 false）, scene={}, userId={}", event.getScene(), userId);
                 return;
             }
-            // 落库成功才广播；ensureMsgId 用 notifyId 兜底
-            notify.ensureMsgId();
             notifyPublisher.broadcastOne(notify);
             log.debug("notify 处理成功, scene={}, userId={}, msgId={}",
                     event.getScene(), userId, notify.getMsgId());
@@ -98,19 +106,27 @@ public class SystemNotifyEventListener {
         if (event == null) return;
         try {
             List<SystemNotify> list = event.toList();
+            for (SystemNotify notify : list) {
+                if (notify.getMessageContent() == null) {
+                    notify.setMessageContent(notify.getMessageTitle() == null ? "" : notify.getMessageTitle());
+                }
+            }
             if (list.isEmpty()) {
                 log.debug("notifyBatch 事件跳过：notifyUsers 为空, scene={}", event.getScene());
                 return;
+            }
+            // 同单条：先分配主键并派生 msg_id，再批量落库，避免 DB 里 msg_id 为 NULL
+            for (SystemNotify notify : list) {
+                if (notify.getNotifyId() == null) {
+                    notify.setNotifyId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getId());
+                }
+                notify.ensureMsgId();
             }
             boolean saved = systemNotifyService.saveBatch(list);
             if (!saved) {
                 log.warn("notifyBatch 落库失败（saveBatch 返回 false）, scene={}, count={}",
                         event.getScene(), list.size());
                 return;
-            }
-            // 批量落库后逐条 ensureMsgId（notifyId 由 MyBatis-Plus ASSIGN_ID 回填）
-            for (SystemNotify notify : list) {
-                notify.ensureMsgId();
             }
             notifyPublisher.broadcast(list);
             log.debug("notifyBatch 处理成功, scene={}, count={}", event.getScene(), list.size());

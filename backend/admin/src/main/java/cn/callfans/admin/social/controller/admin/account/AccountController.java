@@ -15,6 +15,9 @@ import cn.callfans.mobile.api.service.device.IMobileDeviceService;
 import cn.callfans.mobile.api.service.device.dto.BindingMobileDTO;
 import cn.callfans.mobile.api.service.device.dto.PageMobileDeviceDTO;
 import cn.callfans.mobile.api.service.device.param.BindingDeviceParam;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.callfans.social.api.config.api.dataobject.BaseDTO;
 import cn.callfans.social.api.config.api.dto.account.*;
 import cn.callfans.social.api.config.api.dto.device.UnOrBindDeviceDTO;
@@ -22,6 +25,7 @@ import cn.callfans.social.api.config.api.dto.forest.body.JobResultBody;
 import cn.callfans.social.api.config.api.dto.forest.body.RunJobBody;
 import cn.callfans.social.api.config.api.dto.plan.PlanPageDTO;
 import cn.callfans.social.api.config.api.entities.*;
+import cn.callfans.social.api.config.api.enums.AppAreaEnum;
 import cn.callfans.social.api.config.api.enums.AppTypeEnum;
 import cn.callfans.social.api.config.api.enums.LoginStatusEnum;
 import cn.callfans.social.api.config.api.enums.MobileTaskCategory;
@@ -95,6 +99,9 @@ public class AccountController {
     private static final Logger log = LoggerFactory.getLogger(AccountController.class);
     @Resource
     private AccountAdminService accountAdminService;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
     @Resource
     private UploadRecordsRepository uploadMangerService;
     @Resource
@@ -364,6 +371,7 @@ public class AccountController {
             });
         }
         List<String> list = resultList.stream().map(ExcelLineResult::getBizError).filter(StrUtil::isNotBlank).toList();
+        reportBatchImport(dtos.size(), list.size());
         if (!list.isEmpty()) {
             log.info("发现错误信息，errorMsg:{}", JSON.toJSONString(list));
             String message = messageSource.getMessage("account.import.ignored.duplicate.count",
@@ -372,6 +380,35 @@ public class AccountController {
             return AjaxResult.success(message, null);
         }
         return AjaxResult.success();
+    }
+
+    private void reportBatchImport(int count, int failCount) {
+        try {
+            Long userId = SecurityUtils.getUserId();
+            String uid = userId == null ? "1" : String.valueOf(userId);
+            boolean partial = failCount > 0;
+            NoticeReportParam param = new NoticeReportParam();
+            String batchId = java.util.UUID.randomUUID().toString();
+            param.setEventId("n6-import-" + batchId);
+            param.setNoticeType("N6");
+            param.setPhase("open");
+            param.setStage(partial ? 3 : 2);
+            param.setLevel(partial ? "AMBER" : "NEUTRAL");
+            param.setTitle(partial ? "账号批量导入完成，" + failCount + " 个失败" : "账号批量导入完成");
+            param.setImpactText("成功导入 " + count + " 个账号"
+                    + (partial ? "，失败 " + failCount + " 个" : ""));
+            param.setActionText(partial ? "查看失败清单" : "查看账号");
+            param.setBizType("batch");
+            param.setBizId(batchId);
+            param.setAggregationKey("N6:batch:BATCH_IMPORT:" + batchId);
+            param.setReasonCode(partial ? "BATCH_PARTIAL_FAILED" : "BATCH_FINISHED");
+            param.setBizLink("/Account");
+            param.setBadge(partial);
+            param.setTargetUserIds(List.of(uid));
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("N6 批量导入完成通知失败", e);
+        }
     }
 
 
@@ -1272,10 +1309,12 @@ public class AccountController {
 
             String deviceIdParam = dto.getDeviceId();
             PageMobileDeviceDTO pageMobileDeviceDTO = mobileDeviceService.selectMobileById(deviceIdParam);
-            String netOperator = "国内";
+            String netOperator = AppAreaEnum.DEFAULT.name();
             if (ObjectUtil.isNotEmpty(pageMobileDeviceDTO)) {
                 netOperator = pageMobileDeviceDTO.getArmArea();
             }
+            // 兼容旧数据中文（国内/国外）与新枚举值（CN/OVERSEAS）
+            String netOperatorArea = normalizeAppArea(netOperator);
 
             if (ObjectUtil.isNotEmpty(dto.getAccountIds())) {
                 // 查询账号
@@ -1290,20 +1329,20 @@ public class AccountController {
                 for (Account account : needCheckAccounts) {
                     ApplicationManagement management = applicationManagementService.getById(account.getAppId());
                     if (ObjectUtil.isNotEmpty(management)) {
-                        if (!management.getAppArea().equals(netOperator)) {
+                        if (!normalizeAppArea(management.getAppArea()).equals(netOperatorArea)) {
                             String currentLang = LocaleContextHolder.getLocale().getLanguage();
                             boolean isEnglish = Locale.ENGLISH.getLanguage().equals(currentLang);
                             boolean isTraditionalChinese = "zh".equals(currentLang)
                                     && "TW".equals(LocaleContextHolder.getLocale().getCountry());
 
                             String appAreaDisplay = messageSource.getMessage(
-                                    "account.area." + management.getAppArea(),
+                                    "account.area." + normalizeAppArea(management.getAppArea()),
                                     new Object[]{},
                                     management.getAppArea(),
                                     LocaleContextHolder.getLocale());
 
                             String netOperatorDisplay = messageSource.getMessage(
-                                    "account.area." + netOperator,
+                                    "account.area." + netOperatorArea,
                                     new Object[]{},
                                     netOperator,
                                     LocaleContextHolder.getLocale());
@@ -1383,14 +1422,14 @@ public class AccountController {
                         String area = network.getArea();
                         Boolean isChina = checkAreaIsChina(area);
 
-                        if (netOperator.contains("国内") && !Boolean.TRUE.equals(isChina)) {
+                        if ("CN".equals(netOperatorArea) && !Boolean.TRUE.equals(isChina)) {
                             String message = messageSource.getMessage("account.check.domestic.proxy.restriction",
                                     new Object[]{pageMobileDeviceDTO.getDeviceIp(), area, network.getIp()},
                                     LocaleContextHolder.getLocale());
                             return AjaxResult.error(BusinessCode.BUSINESS_ERROR, message);
                         }
 
-                        if (netOperator.contains("国外") && Boolean.TRUE.equals(isChina)) {
+                        if ("OVERSEAS".equals(netOperatorArea) && Boolean.TRUE.equals(isChina)) {
                             String message = messageSource.getMessage("account.check.foreign.proxy.restriction",
                                     new Object[]{pageMobileDeviceDTO.getDeviceIp(), area, network.getIp()},
                                     LocaleContextHolder.getLocale());
@@ -1431,6 +1470,13 @@ public class AccountController {
 
 
         return AjaxResult.success();
+    }
+
+    /**
+     * 区域归一化：统一由 {@link AppAreaEnum} 兼容旧数据中文（国内/国外）与枚举值（CN/OVERSEAS）。
+     */
+    private String normalizeAppArea(String area) {
+        return AppAreaEnum.normalize(area);
     }
 
     private Boolean checkAreaIsChina(String area) {

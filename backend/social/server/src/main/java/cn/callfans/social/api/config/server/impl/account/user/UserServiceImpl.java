@@ -27,8 +27,11 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -61,6 +64,9 @@ public class UserServiceImpl implements UserService {
 
     @Resource
     private UserAccountRepository userAccountRepository;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
 
     @Resource
     private MessageSource messageSource;
@@ -411,6 +417,53 @@ public class UserServiceImpl implements UserService {
         if (!newBindings.isEmpty()) {
             userAccountRepository.getService().saveBatch(newBindings);
             log.info("已为用户 {} 添加 {} 个新绑定", userIds, newBindings.size());
+        }
+
+        // N7 分配/收回按人合并通知
+        Map<Long, Integer> addedByUser = newBindings.stream()
+                .collect(Collectors.groupingBy(UserAccount::getUserId,
+                        Collectors.summingInt(x -> 1)));
+        java.util.Set<Long> removedIds = new java.util.HashSet<>(bindingIdsToRemove);
+        Map<Long, Integer> removedByUser = currentBindings.stream()
+                .filter(b -> removedIds.contains(b.getId()))
+                .collect(Collectors.groupingBy(UserAccount::getUserId,
+                        Collectors.summingInt(x -> 1)));
+        reportOwnershipChanges(addedByUser, removedByUser);
+    }
+
+    private void reportOwnershipChanges(Map<Long, Integer> added, Map<Long, Integer> removed) {
+        String operationId = java.util.UUID.randomUUID().toString();
+        java.util.Set<Long> users = new java.util.HashSet<>();
+        users.addAll(added.keySet());
+        users.addAll(removed.keySet());
+        for (Long userId : users) {
+            int add = added.getOrDefault(userId, 0);
+            int del = removed.getOrDefault(userId, 0);
+            if (add == 0 && del == 0) continue;
+            try {
+                NoticeReportParam param = new NoticeReportParam();
+                param.setEventId("n7-user-" + operationId + "-" + userId);
+                param.setNoticeType("N7");
+                param.setPhase("open");
+                boolean gained = add > 0;
+                param.setStage(gained ? 3 : 2);
+                param.setLevel(gained ? "AMBER" : "NEUTRAL");
+                param.setTitle(gained
+                        ? (del > 0 ? "账号归属已变更" : "收到新分配账号")
+                        : "账号已被收回");
+                param.setImpactText("分配 " + add + " 个，收回 " + del + " 个");
+                param.setActionText(gained ? "查看账号" : "查看变更");
+                param.setBizType("user");
+                param.setBizId(String.valueOf(userId));
+                param.setAggregationKey("N7:user:" + operationId + ":" + userId);
+                param.setReasonCode(gained ? "ASSET_ASSIGNED" : "ASSET_REVOKED");
+                param.setBizLink("/Account");
+                param.setBadge(gained);
+                param.setTargetUserIds(List.of(String.valueOf(userId)));
+                noticeCenterServiceProvider.getObject().report(param);
+            } catch (Exception e) {
+                log.warn("N7 归属通知失败, userId={}", userId, e);
+            }
         }
     }
 

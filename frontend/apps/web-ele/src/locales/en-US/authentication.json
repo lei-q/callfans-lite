@@ -1,8 +1,8 @@
 {
   "authentication": {
-    "appName": "Social Media Web",
+    "appName": "Social Media Operations Frontend",
     "brand": {
-      "product": "Social Media Web",
+      "product": "Social Media Operations Frontend",
       "system": "User Portal",
       "subtitle": "Welcome back. Sign in with your account."
     },

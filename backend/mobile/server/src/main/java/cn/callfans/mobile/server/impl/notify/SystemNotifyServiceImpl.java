@@ -2,6 +2,7 @@ package cn.callfans.mobile.server.impl.notify;
 
 
 import cn.callfans.commons.config.DB;
+import cn.callfans.commons.utils.SecurityUtils;
 import com.baomidou.dynamic.datasource.annotation.DS;
 import cn.callfans.mobile.api.service.notify.ISystemNotifyService;
 import com.alibaba.fastjson.JSONObject;
@@ -15,6 +16,7 @@ import cn.callfans.mobile.server.impl.notify.mapper.SystemNotifyMapper;
 import cn.callfans.mobile.api.service.notify.param.SelectUserMsgParam;
 import cn.callfans.framework.cache.RedisUtil;
 import jakarta.annotation.Resource;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * <p>
@@ -39,6 +42,7 @@ import java.util.Objects;
 public class SystemNotifyServiceImpl extends ServiceImpl<SystemNotifyMapper, SystemNotify> implements ISystemNotifyService {
 
     private static final Logger logger = LoggerFactory.getLogger(SystemNotifyServiceImpl.class);
+    private static final Pattern NOTICE_CENTER_FRAME = Pattern.compile("\"frameType\"\\s*:\\s*\"noticeCenter\"");
 
     @Resource
     private RedisUtil redisUtil;
@@ -65,6 +69,7 @@ public class SystemNotifyServiceImpl extends ServiceImpl<SystemNotifyMapper, Sys
             default:
                 break;
         }
+        maskNoticeCenterMessages(userMsgParam.getOperatorUserId(), systemNotifies);
         return systemNotifies;
     }
 
@@ -97,18 +102,32 @@ public class SystemNotifyServiceImpl extends ServiceImpl<SystemNotifyMapper, Sys
     public List<SystemNotify> pullUndelivered(String userId, int limit) {
         if (!StringUtils.hasText(userId) || limit <= 0) return java.util.Collections.emptyList();
         try {
-            // 已读、未读全部拉取：前端每次连接/刷新都能拿到最近的完整消息列表。
-            // 按 push_time DESC 取最近 N 条（最新的在前），推送方反转后按时间升序逐条推送；
-            // 客户端靠 msgId 幂等去重，避免重复展示。
+            // 只补尚未送达的消息：全部拉取会让每次重连都重推上百条历史消息，
+            // 客户端虽然能靠 msgId 去重，但流量和首屏渲染都白白浪费，也掩盖了 ACK 失效的问题。
+            // push_time DESC 取最近 N 条未送达，推送方反转后按时间升序推。
             List<SystemNotify> rows = this.list(new LambdaQueryWrapper<SystemNotify>()
                     .eq(SystemNotify::getNotifyUser, userId)
+                    .and(w -> w.isNull(SystemNotify::getDelivered).or().eq(SystemNotify::getDelivered, 0))
                     .orderByDesc(SystemNotify::getPushTime)
                     .last("LIMIT " + limit));
-            logger.info("拉取最近消息（全量补偿推送）, userId={}, 期望={}, 实际={}", userId, limit, rows.size());
+            maskNoticeCenterMessages(userId, rows);
+            logger.info("拉取未送达消息（补偿推送）, userId={}, 期望={}, 实际={}", userId, limit, rows.size());
             return rows == null ? java.util.Collections.emptyList() : rows;
         } catch (Exception e) {
             logger.warn("pullUndelivered 查询异常, userId={}", userId, e);
             return java.util.Collections.emptyList();
+        }
+    }
+
+    // Older delivery records can outlive the recipient's access to the underlying asset.
+    static void maskNoticeCenterMessages(String userId, List<SystemNotify> rows) {
+        if (rows == null || SecurityUtils.isAdmin(NumberUtils.toLong(userId))) return;
+        for (SystemNotify row : rows) {
+            String payload = row.getPayloadJson();
+            if (payload == null || !NOTICE_CENTER_FRAME.matcher(payload).find()) continue;
+            row.setMessageTitle("通知已更新");
+            row.setMessageDesc(null);
+            row.setMessageContent("请打开通知中心查看");
         }
     }
 

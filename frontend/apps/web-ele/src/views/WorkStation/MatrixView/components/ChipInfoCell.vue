@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { useDictStore } from '#/store';
+
 import type { Chip } from '../data';
 
 const props = defineProps<{
@@ -8,6 +10,18 @@ const props = defineProps<{
   /** 该芯片设备已全选时高亮 */
   selected?: boolean;
 }>();
+
+const dictStore = useDictStore();
+
+/** 后端返回枚举编码（CN/OVERSEAS），展示时按字典转成当前语言文案 */
+const mirrorRegionLabel = computed(() => {
+  const code = props.chip.mirrorRegion;
+  if (!code) return '';
+  const option = dictStore
+    .getDictOptions('MIRROR_REGION')
+    .find((item) => item.name === code);
+  return option?.content ?? code;
+});
 
 const concurrentMax = computed(() => props.chip.maxConcurrency ?? 0);
 const concurrentUsed = computed(() =>
@@ -38,7 +52,7 @@ const androidLabel = computed(() => {
       </div>
       <div class="head-right">
         <span class="ip-pill">{{ chip.nodeIp }}</span>
-        <span class="rom">{{ chip.mirrorRegion }}</span>
+        <span class="rom">{{ mirrorRegionLabel }}</span>
       </div>
     </div>
 

@@ -29,6 +29,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import cn.callfans.commons.core.domain.AjaxResult;
 import cn.callfans.commons.exception.DemoModeException;
 import cn.callfans.commons.exception.ServiceException;
+import cn.callfans.commons.utils.DeviceMessageUtils;
 import cn.callfans.commons.utils.StringUtils;
 
 import java.sql.SQLIntegrityConstraintViolationException;
@@ -75,7 +76,8 @@ public class GlobalExceptionHandler
     {
         log.error(e.getMessage(), e);
         String code = e.getCode();
-        return StringUtils.isNotNull(code) ? AjaxResult.error(code, e.getMessage()) : AjaxResult.error(e.getMessage());
+        String message = DeviceMessageUtils.sanitize(e.getMessage());
+        return StringUtils.isNotNull(code) ? AjaxResult.error(code, message) : AjaxResult.error(message);
     }
 
     /**
@@ -108,7 +110,7 @@ public class GlobalExceptionHandler
     {
         String requestURI = request.getRequestURI();
         log.error("请求地址'{}',发生未知异常.", requestURI, e);
-        return AjaxResult.error(e.getMessage());
+        return AjaxResult.error(DeviceMessageUtils.sanitize(e.getMessage()));
     }
 
     /**
@@ -426,7 +428,7 @@ public class GlobalExceptionHandler
                 new Object[]{businessException.getMessage()},
                 businessException.getMessage(),
                 locale);
-        return AjaxResult.error(BusinessCode.BUSINESS_ERROR, errorMessage);
+        return AjaxResult.error(BusinessCode.BUSINESS_ERROR, DeviceMessageUtils.sanitize(errorMessage));
     }
 
 //    /**

@@ -1,0 +1,130 @@
+{
+  "compliance": {
+    "title": "Content compliance review",
+    "close": "Close",
+    "riskCount": "{count} issue(s)",
+    "drawerHint": "Grouped by field; warnings only, submission is never blocked",
+    "layer": {
+      "idle": "Not checked",
+      "checking": "Checking",
+      "done": "Done",
+      "unavailable": "Lexicon unavailable",
+      "failed": "Failed"
+    },
+    "ai": {
+      "idle": "Not reviewed",
+      "checking": "Reviewing",
+      "done": "Reviewed",
+      "unavailable": "Unavailable",
+      "failed": "Review failed"
+    },
+    "statusLine": "Lexicon: {lexicon} · AI: {ai}",
+    "stale": "Content changed; the previous review may be out of date",
+    "clear": "Clear results",
+    "view": "View results",
+    "viewCount": "View results ({count})",
+    "guide": "Lexicon checks run automatically as you type; AI semantic review is manual. AI only reviews semantic risks, not hard red lines such as off-platform diversion or contact details.",
+    "gotIt": "Got it",
+    "review": "AI review",
+    "reviewAgain": "Re-run AI review",
+    "panelTitle": "{label} · Compliance review",
+    "panelTitleDefault": "Content compliance review",
+    "count": "{count} issue(s)",
+    "feedback": "Share feedback",
+    "feedbackHint": "When enabled, your replace, delete, ignore, and false-positive actions are reported back to improve detection. Turn it off to stop reporting.",
+    "collapse": "Collapse",
+    "expand": "Expand",
+    "aiModel": "AI model",
+    "notRun": "Not run",
+    "unableToJudge": "AI cannot determine this content. Add the missing information and run the review again.",
+    "replaceAll": "Replace all ({count})",
+    "riskSnippet": "Risk snippet",
+    "expired": "Expired",
+    "category": "Category",
+    "level": "Risk level",
+    "source": "Source",
+    "reason": "Reason",
+    "basis": "Basis",
+    "legalRisk": "Legal risk",
+    "platformRisk": "Platform risk",
+    "suggestion": "Suggested replacement",
+    "noSafeReplacement": "No safe replacement; delete this word",
+    "alternatives": "Alternatives",
+    "missingInfo": "Missing information",
+    "position": "Position",
+    "positionValue": "Characters {start} - {end}",
+    "replace": "Replace",
+    "delete": "Delete",
+    "ignore": "Ignore",
+    "falsePositive": "False positive",
+    "checkingEllipsis": "Checking…",
+    "empty": {
+      "noRisk": "No compliance risk found",
+      "lexiconUnavailable": "Lexicon was not loaded; only AI results are shown",
+      "lexiconFailed": "Lexicon check failed; only AI results are shown",
+      "aiNotRun": "Lexicon found no risk; AI semantic review has not run yet",
+      "none": "No risk found yet"
+    },
+    "sourceLabel": {
+      "both": "Lexicon + AI",
+      "lexicon": "Lexicon",
+      "ai": "AI review"
+    },
+    "levelLabel": {
+      "critical": "High risk",
+      "high": "High risk",
+      "medium": "Medium risk",
+      "low": "Low risk",
+      "undetermined": "Undetermined"
+    },
+    "group": {
+      "high": "High risk",
+      "medium": "Medium risk",
+      "low": "Low risk"
+    },
+    "error": {
+      "lexiconUnavailable": "Lexicon unavailable",
+      "lexiconNotLoaded": "Lexicon not loaded",
+      "aiUnavailable": "AI review unavailable",
+      "noneChecked": "{failures}; nothing was checked",
+      "oneLayer": "{failure}; only the other layer is shown"
+    },
+    "recheck": "Risk remains after replacement; try an alternative",
+    "msg": {
+      "emptyInput": "Enter content to check first",
+      "aiFailed": "AI review did not finish; try again later",
+      "expired": "Content changed and this result is expired; run the review again",
+      "noSafeReplacement": "No safe replacement for this snippet; delete it instead",
+      "replaced": "Replaced",
+      "deleted": "Deleted",
+      "replacedRemain": "Replaced {count} item(s); {remain} still need manual handling",
+      "replacedAll": "Replaced {count} item(s)",
+      "ignored": "Ignored; it will not be shown again in this session",
+      "falsePositive": "Marked as a false positive; it will not be shown again in this session",
+      "unifiedEmpty": "Enter content to check first",
+      "unifiedFailed": "AI review failed; try again later"
+    },
+    "btn": {
+      "review": "AI review",
+      "reviewing": "AI reviewing",
+      "reviewedAt": "AI reviewed at {time}",
+      "reviewed": "AI reviewed",
+      "failed": "AI review failed; retry",
+      "tipTitle": "Review all content fields in this form at once",
+      "status": "Status: {status}",
+      "model": "Model: {model}",
+      "time": "Reviewed at: {time}",
+      "dirty": "Content changed; re-run the review",
+      "statusIdle": "Not reviewed",
+      "statusChecking": "Reviewing",
+      "statusDone": "Reviewed",
+      "statusFailed": "Review failed"
+    },
+    "guideDialog": {
+      "title": "Content compliance check",
+      "message": "Run a compliance check before submitting: the lexicon marks hard risks in real time; choose \"Review first\" to run an AI semantic review using the current app's rule domain. Results are advisory and never block submission.",
+      "cancel": "Submit anyway",
+      "confirm": "Review first"
+    }
+  }
+}

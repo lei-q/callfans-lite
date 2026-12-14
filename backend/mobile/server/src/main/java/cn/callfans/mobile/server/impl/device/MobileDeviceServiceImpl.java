@@ -25,6 +25,9 @@ import cn.callfans.mobile.api.service.device.IMobileDeviceService;
 import cn.callfans.mobile.api.service.device.dto.*;
 import cn.callfans.mobile.api.service.device.enums.MobileFunctionEnum;
 import cn.callfans.mobile.api.service.device.param.*;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.callfans.mobile.api.service.image.ImagesService;
 import cn.callfans.mobile.api.service.notify.ISystemNotifyService;
 import cn.callfans.mobile.api.service.operator.IMobileOperatorService;
@@ -132,6 +135,9 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
 
     @Resource
     private DeviceOrgMapper deviceOrgMapper;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
     @Resource
     private DeviceAccountOrgMapper deviceAccountOrgMapper;
     @Resource
@@ -296,9 +302,12 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     private CloudPhoneScriptService cloudPhoneScriptService;
 
     /**
-     * RPA / 外部 adb 访问云机隧道时用的执行机 IP（隧道就建在这台机器上）
+     * RPA / 外部 adb 访问云机隧道时用的执行机 IP（隧道就建在这台机器上）。
+     * <p>
+     * 留空表示直接用隧道对外公布的地址（推荐）：公布给别人的地址就是下发给 RPA 的地址，
+     * 两处不会配串。默认值不写死具体 IP —— 各环境执行机不同，写死会在别的环境连到不存在的机器。
      */
-    @Value("${callfans.cloud.adb.task-execute-ip:172.25.1.213}")
+    @Value("${callfans.cloud.adb.task-execute-ip:}")
     private String cloudAdbTaskExecuteIp;
 
     private static final String LOCK = "_lock";
@@ -3932,7 +3941,36 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                 summary.getTotalCount(), summary.getSuccessCount(), summary.getFailedCount(),
                 summary.getProcessingCount(), maxDuration, summary.getTotalDuration());
 
+        reportBatchNewDevice(summary.getTotalCount(), summary.getFailedCount(), summary.getProcessingCount());
         return summary;
+    }
+
+    private void reportBatchNewDevice(int count, int failed, int processing) {
+        try {
+            boolean partial = failed > 0;
+            NoticeReportParam param = new NoticeReportParam();
+            param.setEventId("n6-new-device-" + java.time.LocalDate.now());
+            param.setNoticeType("N6");
+            param.setPhase("open");
+            param.setStage(partial ? 3 : 2);
+            param.setLevel(partial ? "AMBER" : "NEUTRAL");
+            param.setTitle(partial
+                    ? "批量一键新机完成，" + failed + " 台失败"
+                    : "批量一键新机完成");
+            param.setImpactText("本次处理 " + count + " 台设备"
+                    + (failed > 0 ? "，失败 " + failed + " 台" : "")
+                    + (processing > 0 ? "，" + processing + " 台处理中" : ""));
+            param.setActionText(partial ? "查看失败清单" : "查看设备");
+            param.setBizType("batch");
+            param.setBizId("BATCH_NEW_DEVICE:" + java.time.LocalDate.now());
+            param.setAggregationKey("N6:batch:BATCH_NEW_DEVICE:" + java.time.LocalDate.now());
+            param.setReasonCode(partial ? "BATCH_PARTIAL_FAILED" : "BATCH_FINISHED");
+            param.setBizLink("/Device/MobileManage");
+            param.setBadge(partial);
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("N6 一键新机完成通知失败", e);
+        }
     }
 
     /**
@@ -5289,16 +5327,25 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
      */
     protected AdbEndpoint resolveRealtimeAdbEndpoint(MobileDevice device) {
         if (isCloudPhoneDevice(device)) {
-            String port = parsePort(cloudAdbTunnelLogService.latestLocalAddress(device.getDeviceCode()));
-            if (StrUtil.isBlank(port)) {
+            String address = cloudAdbTunnelLogService.latestLocalAddress(device.getDeviceCode());
+            if (StrUtil.isBlank(parsePort(address))) {
                 // 保活任务没开或还没轮到这台云机时隧道不存在，这里按需建一条
-                port = parsePort(ensureCloudAdbTunnel(device));
+                address = ensureCloudAdbTunnel(device);
             }
+            String port = parsePort(address);
             if (StrUtil.isBlank(port)) {
                 throw new BusinessException(StrUtil.format(
                         "云机[{}]还没有可用的 ADB 隧道，请稍后重试", device.getDeviceCode()));
             }
-            return new AdbEndpoint(cloudAdbTaskExecuteIp, Integer.parseInt(port), true);
+            // 显式配了执行机 IP 就用它（NAT 场景）；没配就用隧道对外公布的地址，
+            // 保证「公布给别人的地址」和「本机 adb 连的地址」是同一个
+            String host = StrUtil.isNotBlank(cloudAdbTaskExecuteIp)
+                    ? cloudAdbTaskExecuteIp : parseHost(address);
+            if (StrUtil.isBlank(host)) {
+                throw new BusinessException(StrUtil.format(
+                        "云机[{}]的 ADB 隧道地址解析不出主机地址：{}", device.getDeviceCode(), address));
+            }
+            return new AdbEndpoint(host, Integer.parseInt(port), true);
         }
         String deviceIp = device.getDeviceIp();
         if (StrUtil.isBlank(deviceIp)) {
@@ -5356,6 +5403,21 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
      * @param localAddress 隧道本地地址
      * @return 端口，解析失败返回 null
      */
+    private static String parseHost(String localAddress) {
+        if (StrUtil.isBlank(localAddress)) {
+            return null;
+        }
+        int index = localAddress.lastIndexOf(':');
+        if (index <= 0) {
+            return null;
+        }
+        String host = localAddress.substring(0, index).trim();
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        return StrUtil.isBlank(host) ? null : host;
+    }
+
     private static String parsePort(String localAddress) {
         if (StrUtil.isBlank(localAddress)) {
             return null;

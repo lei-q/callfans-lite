@@ -42,7 +42,10 @@ type BackendMenu = {
   visible?: string;
 };
 
-/** 与旧项目一致：后端 icon 字段对应 assets/iconfont 的 class（如 device → icon-device） */
+/**
+ * 与旧项目一致：后端 icon 字段对应 assets/iconfont 的 symbol（如 device → icon-device）
+ * VbenIcon 以 SVG symbol 方式渲染，以支持 iconfont 中的多色图标
+ */
 function toIconfontMenuIcon(rawIcon: string) {
   const name = rawIcon.startsWith('icon-') ? rawIcon : `icon-${rawIcon}`;
   return `iconfont:${name}`;

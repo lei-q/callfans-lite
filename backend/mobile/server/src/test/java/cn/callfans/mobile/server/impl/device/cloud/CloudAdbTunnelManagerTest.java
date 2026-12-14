@@ -64,11 +64,19 @@ class CloudAdbTunnelManagerTest {
     }
 
     @Test
-    @DisplayName("首次连接期限内没连上，会话已废，需要重建")
-    void decideRebuildWhenFirstConnectExpired() {
-        assertEquals(RefreshAction.REBUILD_SESSION, decide(
+    @DisplayName("首连期限已过但 SSH 还连着：平台会话仍可用，不重建，避免端口反复关停")
+    void decideKeepSessionWhenFirstConnectExpiredButSshAlive() {
+        assertEquals(RefreshAction.NONE, decide(
                 NOW.minusSeconds(1), NOW.plusSeconds(1800), NOW.plusSeconds(7 * 24 * 3600),
                 false, true, true));
+    }
+
+    @Test
+    @DisplayName("首连期限已过且 SSH 已断：拿不回凭据，只能重建")
+    void decideRebuildWhenFirstConnectExpiredAndSshDown() {
+        assertEquals(RefreshAction.REBUILD_SESSION, decide(
+                NOW.minusSeconds(1), NOW.plusSeconds(1800), NOW.plusSeconds(7 * 24 * 3600),
+                false, true, false));
     }
 
     @Test

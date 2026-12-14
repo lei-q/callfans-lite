@@ -3,6 +3,7 @@ import { socialClient } from '#/api/request';
 export interface PlannedPageParams {
   accountId?: number | string;
   current?: number;
+  id?: number | string;
   planName?: string;
   planScope?: string;
   planState?: string;

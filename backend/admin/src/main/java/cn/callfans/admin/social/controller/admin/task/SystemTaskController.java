@@ -216,7 +216,8 @@ public class SystemTaskController {
             if (cur == cn.callfans.social.api.config.api.enums.TaskStatusEnum.SUCCESS
                     || cur == cn.callfans.social.api.config.api.enums.TaskStatusEnum.FAIL
                     || cur == cn.callfans.social.api.config.api.enums.TaskStatusEnum.CANCEL
-                    || cur == cn.callfans.social.api.config.api.enums.TaskStatusEnum.TIMEOUT) {
+                    || cur == cn.callfans.social.api.config.api.enums.TaskStatusEnum.TIMEOUT
+                    || cur == cn.callfans.social.api.config.api.enums.TaskStatusEnum.NOT_EXECUTED) {
                 return;
             }
             Map<String, Object> data = latest.getTaskData();

@@ -24,6 +24,12 @@ public class PlanPageDTO extends Page<SystemPlan> {
     /**
      * 计划名称
      */
+    /** 计划 id，用于通知中心深链精确定位 */
+    private Long id;
+
+    /**
+     * 计划名称
+     */
     private String planName;
     /**
      * 作用域

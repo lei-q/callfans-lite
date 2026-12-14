@@ -6,6 +6,9 @@ import cn.callfans.commons.config.DB;
 import cn.callfans.commons.exception.BusinessException;
 import cn.callfans.commons.utils.EmptyUtil;
 import cn.callfans.commons.utils.SecurityUtils;
+import cn.callfans.mobile.api.service.notice.INoticeCenterService;
+import cn.callfans.mobile.api.service.notice.param.NoticeReportParam;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.callfans.commons.utils.bean.PropertyUtils;
 import cn.callfans.framework.cache.RedisUtil;
 import cn.callfans.framework.job.CallfansJobService;
@@ -84,6 +87,9 @@ public class AccountAdminServiceImpl implements AccountAdminService {
 
     @Resource
     private AccountRepository accountRepository;
+
+    @Resource
+    private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
     @Resource
     private SmsRepository smsRepository;
     @Resource
@@ -161,6 +167,24 @@ public class AccountAdminServiceImpl implements AccountAdminService {
 
     @Resource
     private DeviceStatusService deviceStatusService;
+
+    /**
+     * 设备地区文案：兼容旧数据中文（国内/国外）与枚举值（CN/OVERSEAS）。
+     */
+    private String localizeDeviceArea(String armArea) {
+        if (StrUtil.isBlank(armArea)) {
+            return armArea;
+        }
+        String value = armArea.trim().toLowerCase();
+        String key = null;
+        if ("cn".equals(value) || value.contains("国内") || value.contains("china")) {
+            key = "device.area.china";
+        } else if ("overseas".equals(value) || value.contains("国外") || value.contains("海外")
+                || value.contains("oversea") || value.contains("abroad")) {
+            key = "device.area.foreign";
+        }
+        return key == null ? armArea : messageSource.getMessage(key, null, armArea, LocaleContextHolder.getLocale());
+    }
 
     @Override
     public String accountUpload(AccountDTO accountDTO) {
@@ -765,7 +789,7 @@ public class AccountAdminServiceImpl implements AccountAdminService {
             if (ObjectUtil.isNotEmpty(pageMobileDeviceDTO)) {
                 deviceVO.setDeviceId(deviceId);
                 deviceVO.setDeviceIp(pageMobileDeviceDTO.getDeviceIp());
-                deviceVO.setDeviceVersion(pageMobileDeviceDTO.getArmArea());
+                deviceVO.setDeviceVersion(localizeDeviceArea(pageMobileDeviceDTO.getArmArea()));
                 deviceVO.setDeviceStatus(pageMobileDeviceDTO.getDeviceStatus());
                 deviceVO.setConnIp(pageMobileDeviceDTO.getConnIp());
                 deviceVO.setConnPort(pageMobileDeviceDTO.getConnPort());
@@ -1052,7 +1076,7 @@ public class AccountAdminServiceImpl implements AccountAdminService {
             if (ObjectUtil.isNotEmpty(pageMobileDeviceDTO)) {
                 deviceVO.setDeviceId(deviceId);
                 deviceVO.setDeviceIp(pageMobileDeviceDTO.getDeviceIp());
-                deviceVO.setDeviceVersion(pageMobileDeviceDTO.getArmArea());
+                deviceVO.setDeviceVersion(localizeDeviceArea(pageMobileDeviceDTO.getArmArea()));
                 deviceVO.setDeviceStatus(pageMobileDeviceDTO.getDeviceStatus());
                 deviceVO.setConnIp(pageMobileDeviceDTO.getConnIp());
                 deviceVO.setConnPort(pageMobileDeviceDTO.getConnPort());
@@ -1759,6 +1783,42 @@ public class AccountAdminServiceImpl implements AccountAdminService {
         }
 
         log.info("批量解绑完成，共处理 {} 个账号", accounts.size());
+        reportBatchFinished("BATCH_UNBIND", accounts.size());
+    }
+
+    private static String operationText(String op) {
+        return switch (op) {
+            case "BATCH_UNBIND" -> "批量解绑账号";
+            case "BATCH_IMPORT" -> "批量导入账号";
+            default -> "批量操作";
+        };
+    }
+
+    private void reportBatchFinished(String operation, int count) {
+        try {
+            Long loginUserId = SecurityUtils.getUserId();
+            String userId = loginUserId == null ? "1" : String.valueOf(loginUserId);
+            NoticeReportParam param = new NoticeReportParam();
+            String batchId = java.util.UUID.randomUUID().toString();
+            param.setEventId("n6-" + operation + "-" + batchId);
+            param.setNoticeType("N6");
+            param.setPhase("open");
+            param.setStage(2);
+            param.setLevel("NEUTRAL");
+            param.setTitle("批量操作已完成");
+            param.setImpactText(operationText(operation) + "，共处理 " + count + " 个账号");
+            param.setActionText("查看结果");
+            param.setBizType("batch");
+            param.setBizId(batchId);
+            param.setAggregationKey("N6:batch:" + operation + ":" + batchId);
+            param.setReasonCode("BATCH_FINISHED");
+            param.setBizLink("/Account");
+            param.setBadge(false);
+            param.setTargetUserIds(List.of(userId));
+            noticeCenterServiceProvider.getObject().report(param);
+        } catch (Exception e) {
+            log.warn("N6 批量操作完成通知失败, operation={}", operation, e);
+        }
     }
 
     /**

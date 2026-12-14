@@ -53,3 +53,13 @@ feishu:
   api-base-url: https://open.feishu.cn/open-apis
   # 需要的权限：bitable:app（多维表格读写）、drive:drive（素材上传）
   scope: bitable:app drive:drive
+
+# 内容合规 AI 复核系统提示词
+# 指向服务器上的外部文件，改文件即生效（无需发版）；留空或文件不存在时
+# 回退 jar 内置的 classpath:compliance/prompts/ai-review-{domestic,overseas}.txt
+# 部署环境可用环境变量 COMPLIANCE_AI_PROMPT_DOMESTIC_PATH /
+# COMPLIANCE_AI_PROMPT_OVERSEAS_PATH 覆盖
+compliance:
+  ai:
+    prompt-domestic-path: ${COMPLIANCE_AI_PROMPT_DOMESTIC_PATH:}
+    prompt-overseas-path: ${COMPLIANCE_AI_PROMPT_OVERSEAS_PATH:}

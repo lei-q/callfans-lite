@@ -4,6 +4,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
+  provide,
   ref,
   watch,
 } from 'vue';
@@ -28,6 +29,15 @@ import {
   postApplicationManagementTypeApi,
   postSystemScheduleBatchOperateApi,
 } from '#/api';
+import { useAppArea } from '#/compliance/app-area';
+import ComplianceAiButton from '#/compliance/components/ComplianceAiButton.vue';
+import ComplianceDrawer from '#/compliance/components/ComplianceDrawer.vue';
+import {
+  complianceDrawerKey,
+  createComplianceDrawer,
+} from '#/compliance/panel-coordinator';
+import { complianceUnifiedKey } from '#/compliance/unified';
+import { useUnifiedAiReview } from '#/compliance/use-unified-ai';
 import Slider from '#/components/Slider/index.vue';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import TagCascader from '#/components/TagCascader/index.vue';
@@ -294,6 +304,28 @@ const resolvedAppName = computed(() => {
   }
   return String(route.meta.title || '');
 });
+
+/**
+ * 整页共用一个合规上下文：顶部表单、账号表格单元格的检测结果统一进入同一个悬浮抽屉，
+ * 底部 AI 复查也一次性覆盖所有已注册字段。
+ */
+const complianceAppId = computed(() => {
+  const value = resolvedAppId.value;
+  return value === undefined || value === null || value === ''
+    ? ''
+    : String(value);
+});
+const compliancePlatform = computed(() => resolvedAppName.value || '');
+const complianceDomain = useAppArea(complianceAppId);
+const pageUnifiedAi = useUnifiedAiReview(compliancePlatform, {
+  appId: complianceAppId,
+  domain: complianceDomain,
+});
+const pageComplianceDrawer = createComplianceDrawer();
+/** 抽屉关闭后的重新打开入口与总风险数 */
+const pageRiskCount = pageComplianceDrawer.riskCount;
+provide(complianceUnifiedKey, pageUnifiedAi);
+provide(complianceDrawerKey, pageComplianceDrawer);
 function t(key: string, fallback: string) {
   const value = $t(key as never) as string;
   return value && value !== key ? value : fallback;
@@ -304,6 +336,13 @@ function initFormColumns() {
   /** 必须与动态列合并，否则 programChange 里写入的 otherColumns 会被覆盖，页面上看不到表单 */
   formColumns.value = [...baseColumns, ...otherColumns.value];
   formColumns.value.forEach((item) => {
+    // 动态表单的 prop 名不一定在合规白名单内，文本字段显式开启检测
+    if (
+      ['input', 'textarea'].includes(item.type) &&
+      item.compliance === undefined
+    ) {
+      item.compliance = true;
+    }
     if (item.prop === 'appId') {
       item.options = [
         { appId: resolvedAppId.value, appName: resolvedAppName.value },
@@ -1939,6 +1978,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="batch_operation_wrap">
+    <Teleport to="body">
+      <ComplianceDrawer />
+    </Teleport>
     <div class="batch_account_list">
       <AccountMultiSelect
         v-model="selectedAccountIds"
@@ -1951,6 +1993,9 @@ onBeforeUnmount(() => {
         ref="submitFormRef"
         :base-form="submitData"
         :columns="formColumns"
+        :compliance="true"
+        entry="batch_operation"
+        :platform="resolvedAppName"
         advanced-grouping
         :form-layout="{ labelWidth: '160px', labelPosition: 'right' }"
       >
@@ -2071,11 +2116,14 @@ onBeforeUnmount(() => {
               :ref="(el) => setAccountItemRef(el, index)"
               :key="String(sched.accountId)"
               :account="sched"
+              :app-id="resolvedAppId"
               :column-widths="columnWidths"
               :expanded="sched.expanded !== false"
               :index="index"
               :multi-columns="multiColumns"
+              :platform="resolvedAppName"
               :selected-column-index="selectedColumnIndex"
+              entry="batch_operation"
               @batch-fill-data="handleBatchFillData"
               @clear-column-selection="handleClearColumnSelection"
               @execution-count-change="handleExecutionCountChange"
@@ -2109,6 +2157,13 @@ onBeforeUnmount(() => {
       />
 
       <div class="submit_actions">
+        <ComplianceAiButton :controller="submitFormRef?.unifiedAi" />
+        <el-button
+          v-if="pageRiskCount > 0"
+          @click="pageComplianceDrawer.openDrawer()"
+        >
+          {{ $t('compliance.viewCount', { count: pageRiskCount }) }}
+        </el-button>
         <el-button
           type="primary"
           :loading="submitLoading"

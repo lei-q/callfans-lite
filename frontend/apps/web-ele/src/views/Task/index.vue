@@ -11,7 +11,7 @@ import {
   ref,
   watch,
 } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import { ArrowDown } from '@element-plus/icons-vue';
 import { Page } from '@vben/common-ui';
@@ -24,6 +24,7 @@ import {
 } from '#/utils/file-download';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { readNoticeQueryIds, useNoticeDeepLinkFilter } from '#/composables/useNoticeDeepLinkFilter';
 import {
   cancelTaskApi,
   deleteTaskApi,
@@ -34,6 +35,7 @@ import {
   getApplicationManagementDuplicateApi,
   getApplicationManagementPageApi,
   getDispatchPageApi,
+  getTaskLogPageApi,
   getTaskPageApi,
 } from '#/api';
 import { useAccountPromotionScrcpyStore, useDictStore } from '#/store';
@@ -77,6 +79,7 @@ const props = withDefaults(
 );
 
 const router = useRouter();
+const route = useRoute();
 const dictStore = useDictStore();
 const scrcpyStore = useAccountPromotionScrcpyStore();
 const dictInfo = computed(() => dictStore.dictInfo || {});
@@ -156,6 +159,10 @@ const feishuExportVisible = ref(false);
 const feishuExportTaskIds = ref<Array<number | string>>([]);
 const tableColumns = useColumns(onActionClick);
 
+const noticeFilter = useNoticeDeepLinkFilter<{
+  taskName?: string;
+  taskStatus?: string;
+}>('task');
 const [Grid, gridApi] = useVbenVxeGrid({
   formOptions: getFormOptions([], [], {}),
   showSearchForm: true,
@@ -204,6 +211,7 @@ const [Grid, gridApi] = useVbenVxeGrid({
 
           const response: any = await getTaskPageApi({
             ...rest,
+            ...(route.query.noticeTaskStatus === 'FAIL' ? { taskStatus: 'FAIL' } : {}),
             appIds:
               cascaderValue.length > 0
                 ? [...new Set(cascaderValue.map(([id]) => id))]
@@ -218,8 +226,9 @@ const [Grid, gridApi] = useVbenVxeGrid({
               matrixFilterActive.value && matrixTaskId.value == null
                 ? matrixDevices.value.map((d) => d.deviceId).filter(Boolean)
                 : undefined,
-            taskIds:
-              matrixFilterActive.value && matrixTaskId.value != null
+            taskIds: route.query.noticeTaskIds
+              ? readNoticeQueryIds(route.query.noticeTaskIds)
+              : matrixFilterActive.value && matrixTaskId.value != null
                 ? [matrixTaskId.value]
                 : undefined,
             current: page.currentPage,
@@ -263,6 +272,7 @@ function getStatusTagType(
   if (status === 'IN_EXECUTION') return 'warning';
   if (status === 'IN_QUEUE') return 'primary';
   if (status === 'CANCEL') return 'info';
+  if (status === 'NOT_EXECUTED') return 'warning';
   if (status === 'BE_EXECUTED') return 'info';
   return 'info';
 }
@@ -274,6 +284,15 @@ function applyFormOptions() {
       cascaderOptions.value,
       {
         handleReset: async () => {
+          // 深链筛选已落到表单；重置时必须解除，否则会一直查失败任务
+          noticeFilter.value = null;
+          if (route.query.noticeTaskStatus || route.query.noticeTaskIds) {
+            const query = { ...route.query };
+            delete query.noticeTaskStatus;
+            delete query.noticeTaskIds;
+            delete query.notice_id;
+            await router.replace({ query });
+          }
           await gridApi.formApi.resetForm();
           const values = await gridApi.formApi.getValues();
           selectedProjectAffiliation.value =
@@ -383,6 +402,12 @@ function onTaskTypeTabChange(value: string | number) {
 function syncDictOptions() {
   const dict = dictInfo.value as Record<string, DictNode>;
   taskStatusOptions.value = dict.TASK_STATUS?.children || [];
+  if (!taskStatusOptions.value.some((item) => item.name === 'NOT_EXECUTED')) {
+    taskStatusOptions.value = [
+      ...taskStatusOptions.value,
+      { name: 'NOT_EXECUTED', content: '因网络未执行' },
+    ];
+  }
   applyFormOptions();
 }
 
@@ -442,6 +467,21 @@ async function executeTask(
   if (reloadMain) {
     await reloadMainList();
   }
+}
+
+async function executeTaskFromList(row: TaskRow) {
+  // 列表行只有 SystemTask id，/task/perform 需要同时带一条任务日志 child.id
+  const response: any = await getTaskLogPageApi({
+    current: 1,
+    size: 1,
+    systemTaskId: row.id,
+  });
+  const log = response?.data?.records?.[0] ?? response?.records?.[0];
+  if (!log?.id) {
+    ElMessage.warning($t('task.taskLogNotFound'));
+    return;
+  }
+  await executeTask(row.id, { id: log.id });
 }
 
 async function cancelTask(row: TaskRow) {
@@ -710,12 +750,40 @@ onMounted(async () => {
   await loadTaskTypeOptions();
   syncDictOptions();
   applyFormOptions();
+  await applyNoticeFilter();
   applyIncomingFromMatrix();
 });
 
+function onNoticeDeepLink(event: Event) {
+  const detail = (event as CustomEvent).detail;
+  if (detail?.page === 'task' && detail.filter) {
+    void applyNoticeFilter(detail.filter);
+  }
+}
+onMounted(() => window.addEventListener('notice:deep-link-filter', onNoticeDeepLink));
+onBeforeUnmount(() => window.removeEventListener('notice:deep-link-filter', onNoticeDeepLink));
+
 onActivated(() => {
+  void applyNoticeFilter();
   applyIncomingFromMatrix();
 });
+
+/** 通知深链筛选落到表单，保证状态下拉可见、重置可清。 */
+async function applyNoticeFilter(incoming?: { taskName?: string; taskStatus?: string }) {
+  const filter = incoming ?? noticeFilter.value;
+  if (!filter) return;
+  const values: Record<string, any> = {};
+  if (filter.taskStatus) values.taskStatus = filter.taskStatus;
+  // 批次卡含多个任务，带 taskStatus 时不再按单个任务名过滤
+  if (filter.taskName && !filter.taskStatus) values.title = filter.taskName;
+  noticeFilter.value = null;
+  if (Object.keys(values).length === 0) return;
+  await gridApi.formApi.setValues(values);
+  // setValues 只改表单，不更新查询快照；必须同步 latestSubmission 再 reload
+  const merged = await gridApi.formApi.getValues();
+  gridApi.formApi.setLatestSubmissionValues(merged);
+  await gridApi.reload(merged);
+}
 
 watch(
   () => scrcpyStore.pendingMatrixTask,
@@ -851,7 +919,7 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
             "
             class="task-action-btn task-action-btn--primary"
             link
-            @click="executeTask(row.id)"
+            @click="executeTaskFromList(row)"
           >
             {{ $t('task.executeNow') }}
           </el-button>

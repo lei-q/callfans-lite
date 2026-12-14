@@ -1308,6 +1308,28 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
     }
 
     /**
+     * 镜像区域归一化：兼容历史中文数据（国内/国外），统一返回枚举编码（CN/OVERSEAS）。
+     */
+    private static String normalizeMirrorRegion(String armArea) {
+        if (armArea == null) {
+            return "";
+        }
+        String value = armArea.trim();
+        if (value.isEmpty()) {
+            return "";
+        }
+        String lower = value.toLowerCase();
+        if ("cn".equals(lower) || lower.contains("国内") || lower.contains("china")) {
+            return cn.callfans.social.api.config.api.enums.MirrorRegionEnum.CN.name();
+        }
+        if ("overseas".equals(lower) || lower.contains("国外") || lower.contains("海外")
+                || lower.contains("oversea") || lower.contains("abroad")) {
+            return cn.callfans.social.api.config.api.enums.MirrorRegionEnum.OVERSEAS.name();
+        }
+        return "";
+    }
+
+    /**
      * 镜像区域筛选:已上提为节点级(在 chipPage 之前裁掉非目标节点),
      * 此处不再做设备级裁剪 —— 见 {@link #getOverview} 中 chipQuery.in(ArmNodes::getArmId, mirrorArmIds)。
      */
@@ -1901,7 +1923,7 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             cv.setNodeCode(node.getNodeCode() == null ? "" : String.valueOf(node.getNodeCode()));
             cv.setChipName(server == null ? "" : server.getArmName());
             cv.setNodeIp(node.getNodeAddress());
-            cv.setMirrorRegion(server == null ? "" : server.getArmArea());
+            cv.setMirrorRegion(normalizeMirrorRegion(server == null ? "" : server.getArmArea()));
             cv.setAndroidVersion(resolveAndroidVersion(nodeDevices));
             // maxConcurrency 改为"该芯片查询的设备数"(原为 ArmServer.max_concurrency 配置值固定 5,
             // 无法反映节点真实挂载设备数)。与 virtualCount 同值,前端可任选其一作为 "X/Y" 分母。
@@ -3603,7 +3625,7 @@ private static boolean probeAdbAlive(String target) {
             chip.setNodeCode(node.getNodeCode() == null ? "" : String.valueOf(node.getNodeCode()));
             chip.setChipName(server == null ? "" : server.getArmName());
             chip.setNodeIp(node.getNodeAddress());
-            chip.setMirrorRegion(server == null ? "" : server.getArmArea());
+            chip.setMirrorRegion(normalizeMirrorRegion(server == null ? "" : server.getArmArea()));
             chip.setAndroidVersion(resolveAndroidVersion(nodeDevices));
             // maxConcurrency 改为"该芯片查询的设备数"(原为 ArmServer.max_concurrency 配置值固定 5)
             int maxConcurrency = nodeDevices.size();

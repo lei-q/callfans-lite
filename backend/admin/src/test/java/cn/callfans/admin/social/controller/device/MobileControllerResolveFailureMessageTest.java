@@ -41,18 +41,25 @@ class MobileControllerResolveFailureMessageTest {
     }
 
     @Test
-    @DisplayName("新 i18n 文案\"当前芯片已满载\"应直接透传,不被掩盖成\"设备正在处理其他指令\"")
+    @DisplayName("新 i18n 文案\"当前芯片已满载\"应透传,且芯片统一成设备")
     void newI18nMessageShouldPassThrough() {
         String ex = "当前芯片已满载，没有可用的 vmSN";
-        assertEquals(ex, resolve(ex),
-                "service 层已用 I18nUtils 解析过的文案应原样透传给前端");
+        assertEquals("当前设备已满载，没有可用的 vmSN", resolve(ex),
+                "service 层已用 I18nUtils 解析过的文案应透传给前端,设备形态术语统一为设备");
     }
 
     @Test
-    @DisplayName("新 i18n 文案\"百度盒子解析失败\"应直接透传")
+    @DisplayName("新 i18n 文案\"百度盒子解析失败\"应透传,且盒子统一成设备")
     void aiboxResolveFailedShouldPassThrough() {
         String ex = "百度盒子解析失败：connection timeout";
-        assertEquals(ex, resolve(ex));
+        assertEquals("设备解析失败：connection timeout", resolve(ex));
+    }
+
+    @Test
+    @DisplayName("云机相关失败原因应统一成设备")
+    void cloudPhoneMessageShouldBeSanitized() {
+        assertEquals("设备未运行", resolve("云机未运行"));
+        assertEquals("设备 ADB 隧道建立失败：timeout", resolve("云机 ADB 隧道建立失败：timeout"));
     }
 
     @Test

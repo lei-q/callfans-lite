@@ -20,3 +20,4 @@ export * from './arm-server';
 export * from './platform-asset';
 export * from './platform-notify';
 export * from './lite-switch';
+export * from './notice';

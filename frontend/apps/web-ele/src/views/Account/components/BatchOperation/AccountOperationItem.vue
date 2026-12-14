@@ -6,6 +6,7 @@ import { $t } from '@vben/locales';
 
 import { ElMessageBox } from 'element-plus';
 
+import ComplianceAiButton from '#/compliance/components/ComplianceAiButton.vue';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import { useBatchOperationGridStore } from '#/store/modules/batchOperationGrid';
 
@@ -15,14 +16,23 @@ import NumberTypeSelector from './NumberTypeSelector.vue';
 const props = withDefaults(
   defineProps<{
     account: Record<string, any>;
+    /** 当前投放应用 id，用于合规规则域与模型配置匹配 */
+    appId?: number | string;
     columnWidths: number[];
+    /** 合规反馈回传的入口标识 */
+    entry?: string;
     expanded?: boolean;
     index: number;
     multiColumns: Record<string, any>[];
+    /** 投放平台名，用于合规规则域路由 */
+    platform?: string;
     selectedColumnIndex?: number;
   }>(),
   {
+    appId: '',
+    entry: '',
     expanded: true,
+    platform: '',
     selectedColumnIndex: -1,
   },
 );
@@ -59,6 +69,8 @@ const executionCountInputRef = ref<any>(null);
 const executionRows = ref<any[]>([]);
 const drawerVisible = ref(false);
 const drawerTitle = ref('');
+/** 抽屉内表单实例：内容字段的合规检测与统一 AI 复核都挂在该表单上 */
+const drawerFormRef = ref<any>();
 const currentEditingIndex = ref(-1);
 const currentEditingFieldProp = ref<string | null>(null);
 const currentFieldConfig = ref<Record<string, any> | null>(null);
@@ -68,6 +80,10 @@ const drawerFormColumns = ref<any[]>([]);
 const numberSelector = ref<InstanceType<typeof NumberTypeSelector>>();
 
 const selectedGridCells = computed(() => gridStore.selectedGridCells);
+/** 合规抽屉里用于区分账号的面板标题 */
+const accountRowLabel = computed(() =>
+  String(props.account?.nickName || props.account?.deviceIp || ''),
+);
 
 const selectedFields = computed(() =>
   (selectedGridCells.value || [])
@@ -368,6 +384,8 @@ function setupDrawerForm(currentValue: any, col: any) {
     {
       ...cfg,
       show: true,
+      // 文本类字段显式开启合规检测：动态表单的 prop 名不一定在默认白名单内
+      ...(isTextFieldType(cfg.type) ? { compliance: true } : {}),
       ...(cfg.type === 'input' ? { showCharCounter: true } : {}),
       ...(cfg.type === 'textarea'
         ? {
@@ -867,8 +885,14 @@ defineExpose({
                 <div class="field-section">
                   <FieldPlaceholder
                     :value="getRowFieldValue(row, column.prop)"
+                    :account-label="accountRowLabel"
+                    :account-index="index"
+                    :exec-row-index="rowIndex"
+                    :field-index="columnIndex"
                     :field-prop="column.prop"
                     :field-config="column"
+                    :entry="entry"
+                    :platform="platform"
                     :selected="isFieldSelected(rowIndex, column.prop)"
                     :is-saved="getFieldSavedStatus(rowIndex, column.prop)"
                     :item-saved-states="getItemSavedStates(rowIndex, column.prop)"
@@ -886,7 +910,14 @@ defineExpose({
       </draggable>
     </div>
 
-    <el-drawer v-model="drawerVisible" :title="drawerTitle" direction="rtl" size="500px" @close="closeDrawer">
+    <el-drawer
+      v-model="drawerVisible"
+      :title="drawerTitle"
+      destroy-on-close
+      direction="rtl"
+      size="500px"
+      @close="closeDrawer"
+    >
       <div class="drawer-content">
         <div v-if="currentFieldConfig" class="field-editor">
           <NumberTypeSelector
@@ -900,12 +931,22 @@ defineExpose({
 
           <SubmitForm
             v-else
+            ref="drawerFormRef"
+            :app-id="appId"
             :base-form="drawerFormData"
             :columns="drawerFormColumns"
+            :compliance="isTextFieldType(currentFieldConfig.type)"
+            :entry="entry"
+            :platform="platform"
             @change="handleFormChange"
           />
 
           <div class="drawer-actions">
+            <ComplianceAiButton
+              v-if="isTextFieldType(currentFieldConfig.type)"
+              class="drawer-compliance-btn"
+              :controller="drawerFormRef?.unifiedAi"
+            />
             <el-button @click="closeDrawer">{{ t('common.cancel', '取消') }}</el-button>
             <el-button type="primary" @click="submitDrawerForm">{{ t('common.save', '保存') }}</el-button>
           </div>
@@ -1043,6 +1084,10 @@ defineExpose({
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+
+  .drawer-compliance-btn {
+    margin-right: auto;
+  }
 }
 
 :deep(.row-drag-ghost) {

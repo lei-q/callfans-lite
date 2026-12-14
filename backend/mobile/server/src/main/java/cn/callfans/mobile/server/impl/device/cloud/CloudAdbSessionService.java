@@ -150,8 +150,13 @@ public class CloudAdbSessionService {
             String taskId = extractTaskId(result, phoneCode);
             String sessionId = extractSessionId(result, phoneCode);
             if (StrUtil.isBlank(taskId)) {
-                throw new BusinessException("云机[" + phoneCode + "]创建 ADB 会话任务未被受理："
-                        + StrUtil.blankToDefault(rejectedReason(result, phoneCode), JSON.toJSONString(result)));
+                // 平台拒绝的同时会把「已有未结束会话」的编号带回来，交给调用方去接管/清理，
+                // 不要把这一轮直接判死（否则每个保活周期都卡在同一条会话上）
+                throw new CloudAdbSessionConflictException(
+                        "云机[" + phoneCode + "]创建 ADB 会话任务未被受理："
+                                + StrUtil.blankToDefault(rejectedReason(result, phoneCode),
+                                JSON.toJSONString(result)),
+                        rejectedSessionId(result, phoneCode));
             }
             CloudAdbCredentials credentials =
                     awaitCreateResult(taskId, phoneCode, sessionId, taskTimeoutMs, pollIntervalMs);
@@ -335,12 +340,42 @@ public class CloudAdbSessionService {
      * 取未受理的原因（给日志用）。
      */
     private String rejectedReason(CloudAdbCreateTaskResult result, String phoneCode) {
+        CloudAdbCreateTaskResult.RejectedTask rejected = findRejected(result, phoneCode);
+        if (rejected == null) {
+            return null;
+        }
+        // 平台实际把原因放在 reasonMessage（例如「云机已有未结束的ADB会话，请读取已有会话信息」），
+        // message / reason 只是兼容老格式
+        return StrUtil.blankToDefault(rejected.getReasonMessage(),
+                StrUtil.blankToDefault(rejected.getMessage(), rejected.getReason()));
+    }
+
+    /**
+     * 取平台指出的、这台云机上已存在的 ADB 会话编号。
+     *
+     * @param result    受理结果
+     * @param phoneCode 云机编号
+     * @return 已有会话编号；没有返回 null
+     */
+    private String rejectedSessionId(CloudAdbCreateTaskResult result, String phoneCode) {
+        CloudAdbCreateTaskResult.RejectedTask rejected = findRejected(result, phoneCode);
+        return rejected == null ? null : rejected.getSessionId();
+    }
+
+    /**
+     * 按云机编号找未受理的那条记录。
+     *
+     * @param result    受理结果
+     * @param phoneCode 云机编号
+     * @return 未受理记录；没有返回 null
+     */
+    private CloudAdbCreateTaskResult.RejectedTask findRejected(CloudAdbCreateTaskResult result, String phoneCode) {
         if (result == null || CollUtil.isEmpty(result.getRejectedTasks())) {
             return null;
         }
         for (CloudAdbCreateTaskResult.RejectedTask rejected : result.getRejectedTasks()) {
             if (StrUtil.isBlank(phoneCode) || phoneCode.equals(rejected.getPhoneCode())) {
-                return StrUtil.blankToDefault(rejected.getMessage(), rejected.getReason());
+                return rejected;
             }
         }
         return null;

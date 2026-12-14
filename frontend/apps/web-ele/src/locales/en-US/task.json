@@ -50,6 +50,7 @@
     "eventInvalidTime": "Invalid schedule time",
     "endTimeLaterThanStart": "End time must be later than start time",
     "executeNow": "Execute Now",
+    "taskLogNotFound": "Task log not found, cannot execute now",
     "pleaseSelectTask": "Please select tasks first",
     "confirmBatchExport": "Confirm batch export?",
     "confirmCancel": "Confirm task cancellation?",

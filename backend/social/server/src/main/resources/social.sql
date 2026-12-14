@@ -433,7 +433,7 @@ CREATE TABLE `social_application_management` (
   `updator_id` varchar(20) NOT NULL DEFAULT '' COMMENT '修改人ID',
   `deleted` int NOT NULL DEFAULT '0' COMMENT '逻辑删除 0未删 1已删',
   `dept_id` bigint DEFAULT '100' COMMENT '部门ID',
-  `app_area` varchar(20) NOT NULL DEFAULT '国内' COMMENT '应用地区',
+  `app_area` varchar(20) NOT NULL DEFAULT 'CN' COMMENT '应用地区',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=2046163083017068546 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='应用管理表';
 

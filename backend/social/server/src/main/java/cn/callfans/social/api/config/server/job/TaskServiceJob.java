@@ -47,9 +47,13 @@ import java.util.stream.Collectors;
 import static cn.callfans.social.api.config.api.enums.ExecuteType.SINGLE;
 import static cn.callfans.social.api.config.api.utils.RedisKeyUtils.PLAN_SCHEDULE_TASK_TEMPLATE;
 import static com.fhs.common.constant.Constant.SUCCESS_CODE;
+import cn.callfans.social.api.config.server.event.task.LoopTaskStatusEvent;
+import cn.callfans.social.api.config.server.event.task.SyncTaskStatusListen;
+import cn.callfans.social.api.config.server.event.task.TaskStatusEventSource;
 import cn.callfans.social.api.config.server.forest.RpaClient;
 import cn.callfans.social.api.config.server.forest.vo.rpa.GetTasksVo;
 import cn.callfans.social.api.config.server.forest.vo.rpa.RunProcessVo;
+import org.springframework.beans.factory.ObjectProvider;
 import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
@@ -109,6 +113,9 @@ public class TaskServiceJob {
     private RpaClient rpaClient;
     @Resource
     private ISystemTaskService taskService;
+
+    @Resource
+    private ObjectProvider<SyncTaskStatusListen> syncTaskStatusListenProvider;
     @Resource
     private ISystemTaskLogService systemTaskLogService;
     @Resource
@@ -150,6 +157,7 @@ public class TaskServiceJob {
         // 本期实际触发时间：首次执行时 nextTime 为空，回退到首期执行时间。
         // 必须在下方 switch 推进 nextTime 之前捕获，用于判断本期是否已被脱离。
         LocalDateTime triggerTime = taskBean.getNextTime() != null ? taskBean.getNextTime() : taskBean.getExecutionTime();
+        
         // 需要计算下次执行时间以及是否满足下次执行时间
 
         // delayTimeRange > 0 → 命中延后配置：从 [1, delayTimeRange] 随机选一个分钟数，
@@ -187,7 +195,33 @@ public class TaskServiceJob {
             taskBean.setIsActive(1);
             callfansJobService.stop(taskBean.getJobId());
         }
+        // 先判断本期是否脱离/已过期，避免把未执行的期次写成已触发
+        boolean detachedPeriod = false;
+        ScheduleType detachType = ScheduleType.convert(taskBean.getScheduleType());
+        if (ScheduleDetachUtils.isDetachable(detachType)) {
+            LocalDateTime occurrence = ScheduleDetachUtils.resolveOccurrence(detachType, taskBean.getExecutionTime(), triggerTime);
+            String occurrenceKey = ScheduleDetachUtils.occurrenceKey(detachType, occurrence);
+            if (occurrenceKey != null) {
+                List<SystemTaskSchedule> detachedSchedules = scheduleRepository.getService().list(
+                        Wrappers.lambdaQuery(SystemTaskSchedule.class)
+                                .eq(SystemTaskSchedule::getSourceScheduleId, taskBean.getId()));
+                detachedPeriod = detachedSchedules.stream().anyMatch(item -> item.getExecutionTime() != null
+                        && occurrenceKey.equals(ScheduleDetachUtils.occurrenceKey(detachType, item.getExecutionTime())));
+            }
+        }
+        boolean expired = taskBean.getEndTime() != null
+                && LocalDateTimeUtil.now().isAfter(taskBean.getEndTime());
+        if (!detachedPeriod && !expired) {
+            taskBean.setLastTriggerTime(triggerTime);
+        }
         scheduleRepository.updateById(taskBean);
+        if (detachedPeriod) {
+            logger.info("日程{}的期次已脱离，由独立任务执行，源循环日程跳过本期", taskBean.getId());
+            return "Success";
+        }
+        if (expired) {
+            return "Success";
+        }
         if (null != planId && 0L != planId) {
             boolean existsAbleSchedule = scheduleRepository.getService().exists(Wrappers.lambdaQuery(SystemTaskSchedule.class)
                     .eq(SystemTaskSchedule::getPlanId, planId).eq(SystemTaskSchedule::getIsActive, 0));
@@ -201,31 +235,6 @@ public class TaskServiceJob {
                     .eq(SystemPlanRel::getScheduleId, taskBean.getId()).eq(SystemPlanRel::getPlanId, 0L)
                     .eq(SystemPlanRel::getTargetId, taskBean.getAccountId()));
         }
-        if (null != taskBean.getEndTime() && LocalDateTimeUtil.now().isAfter(taskBean.getEndTime())) {
-            // 结束时间在当下时间之前及调度结束不在执行任务
-            return "Success";
-        }
-
-        // 循环日程的某一期被脱离后：该期由脱离生成的单次日程执行，源循环日程跳过本期。
-        // 此处位于 nextTime/cron 推进之后，保证跳过不会影响后续期次。
-        ScheduleType detachType = ScheduleType.convert(taskBean.getScheduleType());
-        if (ScheduleDetachUtils.isDetachable(detachType)) {
-            LocalDateTime occurrence = ScheduleDetachUtils.resolveOccurrence(detachType, taskBean.getExecutionTime(), triggerTime);
-            String occurrenceKey = ScheduleDetachUtils.occurrenceKey(detachType, occurrence);
-            if (occurrenceKey != null) {
-                // 脱离项即 source_schedule_id 非空的单次日程，其 execution_time 即被脱离的期次
-                List<SystemTaskSchedule> detachedSchedules = scheduleRepository.getService().list(
-                        Wrappers.lambdaQuery(SystemTaskSchedule.class)
-                                .eq(SystemTaskSchedule::getSourceScheduleId, taskBean.getId()));
-                boolean detached = detachedSchedules.stream().anyMatch(item -> item.getExecutionTime() != null
-                        && occurrenceKey.equals(ScheduleDetachUtils.occurrenceKey(detachType, item.getExecutionTime())));
-                if (detached) {
-                    logger.info("日程{}的期次{}已脱离，由独立任务执行，源循环日程跳过本期", taskBean.getId(), occurrenceKey);
-                    return "Success";
-                }
-            }
-        }
-
         // 获取计划下关联账号信息
         List<Account> run_phones = getPlanNextAccountInfos(taskBean);
         if (null == run_phones || run_phones.isEmpty()) {
@@ -352,6 +361,26 @@ public class TaskServiceJob {
     }
 
 
+    /**
+     * 扫描链路写 FAIL 后立即发布终态事件，保证 N3 不依赖兜底任务。
+     */
+    private void publishTaskFailed(SystemTaskLog taskLog) {
+        try {
+            SystemTask systemTask = taskService.getById(taskLog.getSystemTaskId());
+            if (systemTask == null) return;
+            LocalDateTime time = taskLog.getEndTime() != null
+                    ? taskLog.getEndTime() : LocalDateTime.now();
+            Long userId = StrUtil.isBlank(taskLog.getCreatorId())
+                    ? null : Long.valueOf(taskLog.getCreatorId());
+            Long endTime = time.atZone(ZoneId.systemDefault()).toEpochSecond();
+            syncTaskStatusListenProvider.getObject().listenSyncPostTaskStatusEvent(
+                    new LoopTaskStatusEvent(new TaskStatusEventSource(
+                            systemTask, taskLog, userId, endTime, RunProcessVo.State.FAILED)));
+        } catch (Exception e) {
+            logger.error("扫描任务失败终态发事件异常, logId={}", taskLog.getId(), e);
+        }
+    }
+
     @XxlJob("taskScanServiceJob")
     public String scan() {
         logger.info("开始3s同步任务执行状态");
@@ -405,6 +434,10 @@ public class TaskServiceJob {
                             finishSchedules.add(task);
                         });
                         systemTaskLogService.updateBatchById(list);
+                        // 扫描到失败终态时立即发事件，不能等通知兜底任务
+                        list.stream()
+                                .filter(log -> TaskStatusEnum.FAIL.equals(log.getTaskStatus()))
+                                .forEach(this::publishTaskFailed);
                     } else {
                         // 未查询到rpa任务信息
                     }

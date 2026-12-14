@@ -1,0 +1,175 @@
+{
+  "version": "0.1.0",
+  "entries": [
+    {
+      "word": "dm me",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "message me privately",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "whatsapp me",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "message me on whatsapp",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "text me on whatsapp",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "contact me on telegram",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "telegram me",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "add me on snapchat",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "wechat me",
+      "category": "contact",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "order via whatsapp",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "pay me on paypal",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "link in bio",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "link in my bio",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "check my bio",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "click the link in bio",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "visit my website",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    },
+    {
+      "word": "follow my shop link",
+      "category": "diversion",
+      "domain": "overseas",
+      "level": "critical",
+      "basis": "海外平台社区规范 · 垃圾信息与站外导流（零容忍）",
+      "enabled": true,
+      "source": "manual",
+      "updatedAt": "2026-12-07"
+    }
+  ]
+}

@@ -6,6 +6,20 @@
   "description": "a",
   "glyphs": [
     {
+      "icon_id": "26761166",
+      "name": "飞书",
+      "font_class": "feishu",
+      "unicode": "e66a",
+      "unicode_decimal": 58986
+    },
+    {
+      "icon_id": "48763771",
+      "name": "大模型配置",
+      "font_class": "damoxingpeizhi",
+      "unicode": "e669",
+      "unicode_decimal": 58985
+    },
+    {
       "icon_id": "4311292",
       "name": "直播管理",
       "font_class": "zhiboguanli",

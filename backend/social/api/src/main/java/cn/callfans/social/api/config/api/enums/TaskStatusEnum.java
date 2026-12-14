@@ -14,7 +14,8 @@ public enum TaskStatusEnum implements BaseEnum<String> {
     FAIL("task.status.fail"),
     CANCEL("task.status.cancel"),
     IN_QUEUE("task.status.in.queue"),
-    TIMEOUT("task.status.timeout")
+    TIMEOUT("task.status.timeout"),
+    NOT_EXECUTED("task.status.not.executed")
     ;
 
 

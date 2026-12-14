@@ -26,23 +26,41 @@ const isComponent = computed(() => {
   return !isString(icon) && (isObject(icon) || isFunction(icon));
 });
 
+// 阿里 iconfont 图标：约定格式为 `iconfont:<symbol 名称>`
+// 使用 SVG symbol 方式渲染，以支持 iconfont 中的多色图标
 const isIconfontIcon = computed(() => {
   return isString(props.icon) && props.icon.startsWith('iconfont:');
 });
 
-const iconfontClass = computed(() => {
+const iconfontName = computed(() => {
   if (!isIconfontIcon.value) {
-    return [];
+    return '';
   }
-  const className = (props.icon as string).slice('iconfont:'.length);
-  return ['icon', 'iconfont', className];
+  return (props.icon as string).slice('iconfont:'.length);
 });
 </script>
 
 <template>
   <component :is="icon as Component" v-if="isComponent" v-bind="$attrs" />
   <img v-else-if="isRemoteIcon" :src="icon as string" v-bind="$attrs" />
-  <i v-else-if="isIconfontIcon" :class="iconfontClass" v-bind="$attrs"></i>
+  <svg
+    v-else-if="isIconfontIcon"
+    aria-hidden="true"
+    class="vben-iconfont"
+    v-bind="$attrs"
+  >
+    <use :href="`#${iconfontName}`" />
+  </svg>
   <IconifyIcon v-else-if="icon" v-bind="$attrs" :icon="icon as string" />
   <IconDefault v-else-if="fallback" v-bind="$attrs" />
 </template>
+
+<style scoped>
+.vben-iconfont {
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  vertical-align: -0.15em;
+  fill: currentColor;
+}
+</style>

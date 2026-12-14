@@ -9,6 +9,7 @@ import cn.callfans.commons.core.domain.entity.SysUsers;
 import cn.callfans.commons.core.domain.model.LoginUser;
 import cn.callfans.commons.enums.ArmChipEnum;
 import cn.callfans.commons.exception.BusinessException;
+import cn.callfans.commons.utils.DeviceMessageUtils;
 import cn.callfans.commons.utils.ImageDataUriUtils;
 import cn.callfans.commons.utils.SecurityUtils;
 import cn.callfans.commons.utils.XapkParserUtils;
@@ -1011,7 +1012,7 @@ public class MobileController {
      */
     static String resolveOperationFailureMessage(MessageSource messageSource, String exceptionMessage) {
         if (StrUtil.isBlank(exceptionMessage)) {
-            return safeGetMessage(messageSource, "device.operation.unknown.error");
+            return DeviceMessageUtils.sanitize(safeGetMessage(messageSource, "device.operation.unknown.error"));
         }
 
         // 兼容老 service 返回的中文短语的子串映射
@@ -1036,12 +1037,12 @@ public class MobileController {
                 .collect(Collectors.toList())) {
             if (exceptionMessage.contains(entry.getKey()) ||
                     exceptionMessage.toLowerCase().contains(entry.getKey().toLowerCase())) {
-                return safeGetMessage(messageSource, entry.getValue());
+                return DeviceMessageUtils.sanitize(safeGetMessage(messageSource, entry.getValue()));
             }
         }
 
-        // service 已经用 I18nUtils.getMessage(...) 解析过，直接透传即可
-        return exceptionMessage;
+        // service 已经用 I18nUtils.getMessage(...) 解析过，直接透传即可（设备形态术语统一为“设备”）
+        return DeviceMessageUtils.sanitize(exceptionMessage);
     }
 
     private static String safeGetMessage(MessageSource messageSource, String key) {

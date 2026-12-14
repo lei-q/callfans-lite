@@ -90,6 +90,19 @@ public class CloudAdbKeepAliveJob {
     private volatile long lastBoardQuotaAt;
 
     /**
+     * 同一台云机同样的建立失败原因，在这个窗口内只打一条 WARN（毫秒）。
+     * <p>
+     * 保活每 60 秒一轮，通道一直建不起来时（额度满、归属在别的实例、平台拒绝）
+     * 每轮都会进一次异常分支；不去重的话这台云机就是每分钟一条一模一样的告警。
+     */
+    private static final long FAILURE_LOG_INTERVAL_MS = 600_000L;
+
+    /**
+     * 每台云机最近一次失败日志的内容与时间，用于去重
+     */
+    private final Map<String, FailureLogState> lastFailureLog = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
      * 应用是否已经完全启动。
      * <p>
      * 部署完就建隧道是不行的：这时候 Redis、MySQL、adb 服务都还没就绪，
@@ -213,11 +226,19 @@ public class CloudAdbKeepAliveJob {
                         phone.getBoardCode());
                 // 把可连接的地址写回设备行，前端和矩阵里直接能看见该用哪个地址连
                 tunnelManager.syncConnAddress(phone.getPhoneCode(), address);
-                log.info("云机[{}]（容器 IP {}，板卡 {}） ADB 隧道就绪，本地地址[{}]",
+                // 每轮都会走到这里，通道没变化就不必刷日志：真正建通道时隧道管理器会打
+                // 「建立 ADB 隧道」，这里只留 DEBUG 供排查
+                log.debug("云机[{}]（容器 IP {}，板卡 {}） ADB 隧道就绪，本地地址[{}]",
                         phone.getPhoneCode(), phone.getIpAddress(), phone.getBoardCode(), address);
+                lastFailureLog.remove(phone.getPhoneCode());
             } catch (Exception e) {
-                log.warn("云机[{}]（容器 IP {}，板卡 {}） ADB 隧道建立失败：{}",
-                        phone.getPhoneCode(), phone.getIpAddress(), phone.getBoardCode(), e.getMessage());
+                String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                if (shouldLogFailure(phone.getPhoneCode(), message)) {
+                    log.warn("云机[{}]（容器 IP {}，板卡 {}） ADB 隧道建立失败：{}",
+                            phone.getPhoneCode(), phone.getIpAddress(), phone.getBoardCode(), message);
+                } else {
+                    log.debug("云机[{}] ADB 隧道仍建立失败：{}", phone.getPhoneCode(), message);
+                }
             }
         }
     }
@@ -253,6 +274,48 @@ public class CloudAdbKeepAliveJob {
             log.info("云机 ADB 并发额度已按板卡刷新，共 [{}] 张板卡", quotas.size());
         } catch (Exception e) {
             log.warn("刷新板卡 ADB 并发额度失败：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 判断这次失败要不要打 WARN。
+     * <p>
+     * 同一台云机、同一条失败原因在 {@link #FAILURE_LOG_INTERVAL_MS} 内只打一次，
+     * 期间的重试降到 DEBUG；原因变了立即打，恢复后由成功分支清掉记录。
+     *
+     * @param phoneCode 云机编号
+     * @param message   失败原因
+     * @return true 表示这次应该打 WARN
+     */
+    private boolean shouldLogFailure(String phoneCode, String message) {
+        long now = System.currentTimeMillis();
+        FailureLogState state = lastFailureLog.get(phoneCode);
+        if (state != null && message.equals(state.message)
+                && now - state.at < FAILURE_LOG_INTERVAL_MS) {
+            return false;
+        }
+        lastFailureLog.put(phoneCode, new FailureLogState(message, now));
+        return true;
+    }
+
+    /**
+     * 失败日志去重状态
+     */
+    private static final class FailureLogState {
+
+        /**
+         * 失败原因
+         */
+        private final String message;
+
+        /**
+         * 上次打日志的时间（毫秒时间戳）
+         */
+        private final long at;
+
+        private FailureLogState(String message, long at) {
+            this.message = message;
+            this.at = at;
         }
     }
 }

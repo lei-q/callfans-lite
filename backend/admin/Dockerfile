@@ -5,15 +5,15 @@ WORKDIR /app
 
 # ===================== 安装 adb 工具（Alpine 专用兼容版，不报错）=====================
 # 切换阿里云源 + 安装 android-tools（adb 本体）
-# iproute2 + libcap: 用于容器内临时路由管理（SOCKS5 代理测试时流量经 nextHop 网关）
-# setcap: 让非 root 的 appuser 也能执行 ip route 命令（需配合 cap_add: NET_ADMIN）
+# iproute2: 用于容器内临时路由管理（SOCKS5 代理测试时流量经 nextHop 网关）
+# 不再装 libcap / 打 setcap：容器以 root 运行，ip route 直接有权限
 RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories && \
     apk update && \
-    apk add --no-cache android-tools curl iproute2 libcap && \
-    setcap cap_net_admin+ep /usr/sbin/ip || setcap cap_net_admin+ep /sbin/ip
+    apk add --no-cache android-tools curl iproute2
 # ==================================================================================
 
-# 创建非 root 用户
+# 创建 appuser：容器实际以 root 运行，该用户仅用于目录归属，
+# 保留是为了与已有挂载卷（uid 1000）的属主一致
 RUN addgroup -g 1000 appgroup && adduser -u 1000 -G appgroup -s /bin/bash -D appuser
 
 # 预先创建目录结构（外部挂载前确保目录存在）
@@ -22,7 +22,10 @@ RUN mkdir -p /app/logs /app/upload /app/config /opt /app/logs/xxl-job/logs /home
 # 直接从本地 target 复制 JAR（本地已构建好）
 COPY target/callfans-standard.jar /app/app.jar
 
-USER appuser
+# 以 root 运行：容器内需要执行 ip route 管理路由（SOCKS5 代理测试流量经 nextHop 网关），
+# 非 root 即使给了 NET_ADMIN 也要靠 setcap 补偿，且 --cap-add 需要部署侧配合；
+# 直接 root 运行省掉这层依赖（对外只暴露 8080，风险可控）。
+USER root
 
 # ==========================================
 # 容器运行时挂载说明：

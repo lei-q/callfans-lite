@@ -94,11 +94,40 @@ public class CloudAdbCreateTaskResult {
         private String phoneCode;
 
         /**
-         * 未受理原因
+         * 未受理原因（老字段，部分场景平台直接给 reason）
          */
         private String reason;
         /** 文档里的字段名是 message（reason 是旧名） */
         private String message;
         private Integer code;
+
+
+        /**
+         * 未受理原因码，例如 409504001 表示「云机已有未结束的 ADB 会话」
+         */
+        private String reasonCode;
+
+        /**
+         * 未受理原因描述，平台实际返回的原因都在这里
+         */
+        private String reasonMessage;
+
+        /**
+         * 平台指出的、这台云机上已存在的 ADB 会话编号。
+         * <p>
+         * 「已有未结束的会话」被拒时平台会把它带回来，调用方可以据此接管这条会话，
+         * 而不是一边拿不到凭据、一边又建不了新的。
+         */
+        private String sessionId;
+
+        /**
+         * 导致本次被拒的前置任务编号
+         */
+        private String predecessorTaskId;
+
+        /**
+         * 导致本次被拒的前置任务类型（34001 创建 / 34002 重签 / 34003 取消）
+         */
+        private String predecessorTaskType;
     }
 }

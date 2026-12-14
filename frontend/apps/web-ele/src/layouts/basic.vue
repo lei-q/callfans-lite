@@ -13,10 +13,9 @@ import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vu
 import RealDeviceWatcher from '#/components/DeviceEntry/RealDeviceWatcher.vue';
 import EnvWatcher from '#/components/EnvCheck/EnvWatcher.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
+import NoticeCenter from '#/components/layout/NoticeCenter.vue';
 import StatusBar from '#/components/layout/StatusBar.vue';
 import { useAuthStore } from '#/store';
-// 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复
-// import NotificationCenter from '#/components/layout/NotificationCenter.vue';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
 const userStore = useUserStore();
@@ -65,10 +64,9 @@ watch(
       <StatusBar />
       <CloudPhoneLink />
     </template>
-    <!-- 暂时隐藏右上角消息通知（铃铛），需要时取消注释即可恢复 -->
-    <!-- <template #notification>
-      <NotificationCenter />
-    </template> -->
+    <template #notification>
+      <NoticeCenter />
+    </template>
     <template #user-dropdown>
       <UserDropdown
         :avatar

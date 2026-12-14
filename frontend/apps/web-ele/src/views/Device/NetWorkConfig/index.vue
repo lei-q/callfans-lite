@@ -10,6 +10,7 @@
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
@@ -35,6 +36,7 @@ import {
   updateNetworkConfigProxyApi,
 } from '#/api';
 import { getDeviceDetailApi } from '#/api/core/device';
+import { readNoticeQueryIds } from '#/composables/useNoticeDeepLinkFilter';
 import { mergeDeviceDetail } from '#/components/Scrcpy/WebAdb/utils/device';
 import { useDictStore } from '#/store';
 import { useAccountPromotionScrcpyStore } from '#/store/modules/AccountPromotionScrcpy';
@@ -73,6 +75,10 @@ type FormValues = {
 };
 
 const dictStore = useDictStore();
+const route = useRoute();
+const router = useRouter();
+const noticeProxyIds = computed(() => readNoticeQueryIds(route.query.proxyIds));
+const noticeDeviceIds = computed(() => readNoticeQueryIds(route.query.deviceIds));
 const promotionScrcpyStore = useAccountPromotionScrcpyStore();
 const dictInfo = computed(() => dictStore.dictInfo || {});
 
@@ -125,6 +131,8 @@ const [Grid, gridApi] = useVbenVxeGrid({
         query: async ({ page }, formValues: FormValues) => {
           const response: any = await getNetworkConfigPageApi({
             ...formValues,
+            ...(noticeProxyIds.value.length ? { proxyIds: noticeProxyIds.value } : {}),
+            ...(noticeDeviceIds.value.length ? { deviceIds: noticeDeviceIds.value } : {}),
             current: page.currentPage,
             size: page.pageSize,
           });
@@ -146,6 +154,18 @@ const [Grid, gridApi] = useVbenVxeGrid({
     },
   } as VxeTableGridOptions,
 });
+
+watch(() => [route.query.proxyIds, route.query.deviceIds], () => {
+  if (route.path === '/Device/NetWorkConfig') void gridApi.query();
+});
+
+function clearNoticeFilter() {
+  const query = { ...route.query };
+  delete query.proxyIds;
+  delete query.deviceIds;
+  delete query.notice_id;
+  void router.replace({ query });
+}
 
 function applyFormOptions() {
   gridApi.setState({
@@ -660,6 +680,9 @@ onMounted(async () => {
     <Grid>
       <template #toolbar-actions>
         <div class="toolbar-actions">
+          <el-button v-if="noticeProxyIds.length || noticeDeviceIds.length" text @click="clearNoticeFilter">
+            {{ $t('notification.center.clearFilter') }}
+          </el-button>
           <el-button type="primary" @click="editEvent({}, 'add')">
             {{ $t('common.add') }}
           </el-button>

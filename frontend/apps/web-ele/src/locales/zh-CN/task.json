@@ -50,6 +50,7 @@
     "eventInvalidTime": "日程时间不完整",
     "endTimeLaterThanStart": "结束时间必须晚于开始时间",
     "executeNow": "立即执行",
+    "taskLogNotFound": "任务日志不存在，无法立即执行",
     "pleaseSelectTask": "请先选择任务",
     "confirmBatchExport": "确认批量导出?",
     "confirmSummaryExport": "确认数据汇总导出?",

@@ -159,7 +159,8 @@ public class SystemTaskLogServiceImpl extends ServiceImpl<SystemTaskLogMapper, S
     public Page<SystemTaskLogPageVO> queryTaskPageByTaskId(SystemTaskLogPageDTO systemTaskLogPageDTO) {
         // 构建查询条件
         LambdaQueryWrapper<SystemTaskLog> queryWrapper = new LambdaQueryWrapper<SystemTaskLog>()
-                .eq(SystemTaskLog::getSystemTaskId, systemTaskLogPageDTO.getSystemTaskId());
+                .eq(SystemTaskLog::getSystemTaskId, systemTaskLogPageDTO.getSystemTaskId())
+                .orderByDesc(SystemTaskLog::getId);
         // 分页条件
         Page<SystemTaskLog> taskPage = new Page<>(systemTaskLogPageDTO.getCurrent(), systemTaskLogPageDTO.getSize());
         // 执行分页查询

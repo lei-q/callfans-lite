@@ -15,6 +15,23 @@
       "minutesAgo": "{n} 分鐘前",
       "hoursAgo": "{n} 小時前",
       "daysAgo": "{n} 天前"
+    },
+    "center": {
+      "title": "通知中心",
+      "markAllRead": "全部已讀",
+      "tabAll": "全部",
+      "tabUnread": "未讀",
+      "tabRead": "已讀",
+      "sectionPending": "待你處理",
+      "sectionWatch": "值得關注",
+      "sectionAuto": "已自動處理",
+      "emptyAll": "暫無通知",
+      "emptyUnread": "暫無未讀通知",
+      "emptyRead": "暫無已讀通知",
+      "loading": "載入中...",
+      "markRead": "標記已讀",
+      "ignore": "忽略",
+      "occurrenceCount": "共 {n} 次"
     }
   }
 }

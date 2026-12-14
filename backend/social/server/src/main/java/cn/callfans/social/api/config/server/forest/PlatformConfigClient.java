@@ -2,6 +2,7 @@ package cn.callfans.social.api.config.server.forest;
 
 import com.dtflys.forest.annotation.BaseRequest;
 import com.dtflys.forest.annotation.Get;
+import com.dtflys.forest.annotation.Var;
 import com.dtflys.forest.http.ForestResponse;
 import org.springframework.stereotype.Component;
 
@@ -22,4 +23,17 @@ public interface PlatformConfigClient {
      */
     @Get(url = "/config/notify/app", connectTimeout = 3000, readTimeout = 5000)
     ForestResponse<String> getNotifyAppConfig();
+
+    /**
+     * 按应用解析 AI_REVIEW 场景使用的模型供应商配置。
+     * <p>
+     * 返回模型名、供应商服务地址、明文 API Key；平台会优先取应用绑定的供应商，
+     * 未绑定时回落到第一个可用供应商。
+     *
+     * @param appId   应用ID
+     * @param appName 应用名称（appId 未命中时按名称匹配）
+     * @return 配置中心原始响应
+     */
+    @Get(url = "/config/model/scene/AI_REVIEW/resolve?appId={appId}&appName={appName}", connectTimeout = 3000, readTimeout = 5000)
+    ForestResponse<String> resolveAiReviewModel(@Var("appId") String appId, @Var("appName") String appName);
 }

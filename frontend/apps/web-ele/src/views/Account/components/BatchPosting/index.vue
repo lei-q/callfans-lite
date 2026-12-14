@@ -23,6 +23,8 @@ import { socialClient } from '#/api/request';
 import Slider from '#/components/Slider/index.vue';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import TagCascader from '#/components/TagCascader/index.vue';
+import Textarea from '#/components/Textarea/index.vue';
+import ComplianceAiButton from '#/compliance/components/ComplianceAiButton.vue';
 import { formatDynamicFormColumns } from '#/components/TaskForm/taskFormDynamicColumns';
 import { useDictStore } from '#/store';
 import { useFullCalendarStore } from '#/store/fullCalendar';
@@ -789,6 +791,9 @@ onBeforeUnmount(() => {
       ref="submitFormRef"
       :base-form="submitData"
       :columns="formColumns"
+      :compliance="true"
+      entry="batch_posting"
+      :platform="props.appName ?? ''"
       advanced-grouping
       :form-layout="{ labelWidth: '120px' }"
     >
@@ -829,9 +834,14 @@ onBeforeUnmount(() => {
               <i class="icon iconfont icon-aigc" @click="openAIGC"></i>
             </div>
           </div>
-          <el-input
+          <Textarea
             v-model="submitData.text"
-            type="textarea"
+            :allow-clear="false"
+            :auto-size="false"
+            :compliance="true"
+            entry="batch_posting"
+            :label="t('account.batchPosting.workDescription', '作品描述')"
+            :max-length="textFieldMeta?.maxLength || 100000"
             :rows="5"
             :placeholder="
               t(
@@ -839,6 +849,8 @@ onBeforeUnmount(() => {
                 '请输入作品描述',
               )
             "
+            :platform="props.appName ?? ''"
+            :word-limit="false"
           />
           <div class="work-count">
             {{
@@ -1106,6 +1118,7 @@ onBeforeUnmount(() => {
       >
         {{ t('account.batchPosting.submit', '提交') }}
       </el-button>
+      <ComplianceAiButton :controller="submitFormRef?.unifiedAi" />
       <el-tooltip placement="top">
         <template #content>
           <span>{{

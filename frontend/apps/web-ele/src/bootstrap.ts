@@ -23,6 +23,8 @@ import { onAppLocaleChange } from '#/locale/app-locale';
 
 import { preloadDynamicRoutes, router } from './router';
 
+import '#/assets/iconfont/iconfont.js';
+
 import 'element-plus/dist/index.css';
 import '#/assets/iconfont/iconfont.css';
 import '#/styles/layout-unified.css';

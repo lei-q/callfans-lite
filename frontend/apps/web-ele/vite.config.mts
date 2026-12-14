@@ -41,12 +41,24 @@ export default defineConfig(async (cfg) => {
       rewrite: (path: string) => path.replace(/^\/social/, 'social'),
       ws: true,
     },
+    '/ws': {
+      changeOrigin: true,
+      // 通知中心 WebSocket，代理到本地后端
+      target: 'http://127.0.0.1:13200',
+      ws: true,
+    },
     '/cloud': {
       changeOrigin: true,
       target: 'https://test.callfansai.cn',
       // target: 'http://192.168.9.44:8080',
       secure: false,
       ws: true,
+    },
+    // 站内通知中心由标准后端提供，和旧 mcc-app 的 172.25.1.213 分开代理
+    '/mcc/api/notice': {
+      changeOrigin: true,
+      target: 'http://localhost:13200',
+      secure: false,
     },
     '/mcc': {
       changeOrigin: true,
