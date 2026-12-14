@@ -15,8 +15,6 @@ from typing import Optional
 
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.extensions.android.nativekey import AndroidKey
-from wcwidth import center
-
 from sma_autoui.engine import TaskRunner
 from sma_autoui.driver import Driver, Device
 from sma_autoui.common import logger, register_task_name, task_display_name
@@ -117,7 +115,6 @@ class XHSContentCollect:
             tab = self.driver.find_element(
                 locators=[
                     (AppiumBy.XPATH, '//android.widget.TextView[@text="发现"]'),
-                    (AppiumBy.XPATH, '//android.widget.TextView[@text="推荐"]'),
                 ],
                 timeout=3,
                 intent=("检测首页 tab", "Detect home tabs"),
@@ -268,18 +265,18 @@ class XHSContentCollect:
 
     def back_to_feed(self):
         """从笔记详情回到列表，必要时补一次返回。"""
-        self.driver.random_wait(2, 3)
-        feed = self.driver.find_element(
-            locators=[
-                (AppiumBy.CLASS_NAME, 'androidx.recyclerview.widget.RecyclerView'),
-                (AppiumBy.XPATH, '//androidx.viewpager.widget.ViewPager'),
-            ],
-            timeout=3,
-            intent=("确认回到列表", "Confirm back to feed"),
-        ).element
-        if not feed:
-            self.driver.press_keycode(AndroidKey.BACK)
+        with self.driver.step("确认回到列表", "Confirm back to feed"):
             self.driver.random_wait(2, 3)
+            feed = self.driver.find_element(
+                locators=[
+                    (AppiumBy.XPATH, '//androidx.viewpager.widget.ViewPager'),
+                ],
+                timeout=3,
+                intent=("确认回到列表", "Confirm back to feed"),
+            ).element
+            if not feed:
+                self.driver.press_keycode(AndroidKey.BACK)
+                self.driver.random_wait(2, 3)
 
     # ------------------------------------------------------------------
     #  列表扫描
@@ -304,40 +301,38 @@ class XHSContentCollect:
         """页面/卡片文本包含「直播」即视为直播间。"""
         return any("直播" in text for text in texts)
 
-    def scan_visible_notes(self, min_y: int = 380):
+    def scan_visible_notes(self):
+        """只是适用于搜索页"""
         """扫描当前屏幕的笔记卡片，返回 [(元素, 标题)]；直播间直接跳过。"""
-        feed = self.driver.find_element(
-            locators=[
-                (AppiumBy.CLASS_NAME, 'androidx.recyclerview.widget.RecyclerView'),
-            ],
-            timeout=5,
-            intent=("检测笔记列表", "Detect note list"),
-        ).element
-        if not feed:
-            return []
+        min_y = self.driver.screen_height * 0.2
+        with self.driver.step("扫描可见笔记卡片", 'Scan visible notes on screen'):
+            feeds = self.driver.find_element(
+                find_all=True,
+                locators=[
+                    (AppiumBy.XPATH,
+                     '//androidx.recyclerview.widget.RecyclerView/android.widget.FrameLayout/android.widget.RelativeLayout/android.widget.TextView'),
+                ],
+                timeout=5,
+                intent=("检测笔记列表", "Detect note list"),
+            ).elements
 
-        try:
-            items = feed.find_elements(AppiumBy.XPATH, './/android.widget.FrameLayout')
-        except Exception:
-            return []
-
-        notes, seen = [], set()
-        for item in items:
-            try:
-                if not item.find_elements(AppiumBy.XPATH, './/android.widget.ImageView'):
+            notes, seen = [], set()
+            for feed in feeds:
+                try:
+                    if not feed.text:
+                        continue
+                    title = feed.text
+                    if title in seen or feed.rect['y'] < min_y or len(title) < 8:
+                        continue
+                    seen.add(title)
+                    center_x, center_y = self.driver.element_center(feed)
+                    notes.append(((center_x, center_y), title))
+                except Exception:
                     continue
-                texts = self._card_texts(item)
-                if not texts or self._is_live(texts):
-                    continue
-                title = texts[0]
-                if title in seen or item.rect['y'] < min_y:
-                    continue
-                seen.add(title)
-                center_x, center_y = self.driver.element_center(item)
-                notes.append(((center_x, center_y), title))
-            except Exception:
-                continue
-        return notes
+            logger.info("扫描到 %d 个可见笔记卡片", len(notes))
+            self.report.record(("扫描可见笔记卡片", "Scan visible notes on screen"),
+                               result=len(notes))
+            return notes
 
     # ------------------------------------------------------------------
     #  详情采集
@@ -374,10 +369,11 @@ class XHSContentCollect:
 
     def collect_current_note(self, fallback_title: str = "") -> Optional[dict]:
         """采集当前笔记的标题、正文与首屏截图；直播间返回 None。"""
-        if self._is_live_page():
-            logger.info("当前页面包含「直播」，按直播间跳过",
-                        "Page contains live text, skip live room")
-            return None
+        with self.driver.step('检测当前是否是直播页面', 'Detect if current page is live room'):
+            if self._is_live_page():
+                logger.info("当前页面包含「直播」，按直播间跳过",
+                            "Page contains live text, skip live room")
+                return None
 
         with self.driver.step("采集笔记正文与截图", "Collect note text and screenshot"):
             is_video = self.is_video_note()
@@ -397,27 +393,40 @@ class XHSContentCollect:
                         texts.append(text)
             else:
                 # 上滑一点，让标题/正文进入可读区域
-                self.driver.smart_swipe(direction='UP', degree='SMALL', duration=400)
-                self.driver.random_wait(2, 4)
-                views = self.driver.find_element(
-                    find_all=True,
-                    locators=[(AppiumBy.CLASS_NAME, "android.widget.TextView")],
+                # 多图滚动，直到找到标题/正文
+                mutil_images_note = self.driver.find_element(
+                    locators=[(AppiumBy.XPATH,
+                               '//android.widget.TextView[@resource-id="com.xingin.xhs:id/noteContentText"]')],
                     timeout=5,
-                    intent=("读取笔记文本", "Read note text"),
-                ).elements
-                for view in views:
-                    try:
-                        text = (view.text or "").strip()
-                    except Exception:
-                        continue
-                    if not text or text in self._CHROME_TEXTS:
-                        continue
-                    if len(text.encode("utf-8")) < 18:
-                        continue
-                    if text not in texts:
+                    intent=("读取视频笔记文案", "Read video note caption"),
+                ).element
+                if mutil_images_note:
+                    text = (mutil_images_note.get_attribute("content-desc") or "").strip()
+                    if text:
                         texts.append(text)
-                    if len(texts) >= 3:
-                        break
+                else:
+
+                    self.driver.smart_swipe(direction='UP', degree='SMALL', duration=400)
+                    self.driver.random_wait(2, 4)
+                    views = self.driver.find_element(
+                        find_all=True,
+                        locators=[(AppiumBy.CLASS_NAME, "android.widget.TextView")],
+                        timeout=5,
+                        intent=("读取笔记文本", "Read note text"),
+                    ).elements
+                    for view in views:
+                        try:
+                            text = (view.text or "").strip()
+                        except Exception:
+                            continue
+                        if not text or text in self._CHROME_TEXTS:
+                            continue
+                        if len(text.encode("utf-8")) < 18:
+                            continue
+                        if text not in texts:
+                            texts.append(text)
+                        if len(texts) >= 3:
+                            break
 
             title = (texts[0] if texts else fallback_title).strip()
             content = "\n".join(t for t in texts[1:] if t).strip()
@@ -491,7 +500,6 @@ class XHSContentCollect:
         """
         seen, collected = set(), 0
         scrolls, empty_rounds = 0, 0
-
         while collected < self.max_notes and scrolls < self.max_scrolls:
             if self.driver.expired:
                 break
@@ -506,28 +514,29 @@ class XHSContentCollect:
                 continue
 
             empty_rounds = 0
-            for center_x, center_y, title in cards_now:
-                if collected >= self.max_notes:
-                    break
-                seen.add(title)
-                try:
-                    self.driver.tap_by_appium(center_x, center_y)
-                    self.driver.random_wait(3, 5)
-                    note = self.collect_current_note(fallback_title=title)
-                    if note is None:
-                        self.report.record(("跳过直播间", "skip live room"), subject=title[:40],
-                                           result=("页面包含「直播」，已跳过",
-                                                   "Page contains live text, skipped"))
-                        continue
-                    self.save_note(note, source)
-                    collected += 1
-                except Exception as exc:
-                    logger.warning("采集笔记失败「{}」: {}",
-                                   "Failed to collect note '{}': {}", title, exc)
-                    self.report.record(("采集内容", "collect content"), subject=title[:40],
-                                       result=("打开或读取失败，已跳过", "Open/read failed, skipped"))
-                finally:
-                    self.back_to_feed()
+            for (center_x, center_y), title in cards_now:
+                with self.driver.step(f"采集笔记「{title}」", "collect note"):
+                    if collected >= self.max_notes:
+                        break
+                    seen.add(title)
+                    try:
+                        self.driver.tap_by_appium(center_x, center_y)
+                        self.driver.random_wait(3, 5)
+                        note = self.collect_current_note()
+                        if note is None:
+                            self.report.record(("跳过直播间", "skip live room"), subject=title[:40],
+                                               result=("页面包含「直播」，已跳过",
+                                                       "Page contains live text, skipped"))
+                            continue
+                        self.save_note(note, source)
+                        collected += 1
+                    except Exception as exc:
+                        logger.warning("采集笔记失败「{}」: {}",
+                                       "Failed to collect note '{}': {}", title, exc)
+                        self.report.record(("采集内容", "collect content"), subject=title[:40],
+                                           result=("打开或读取失败，已跳过", "Open/read failed, skipped"))
+                    finally:
+                        self.back_to_feed()
 
             self.scroll_feed()
             scrolls += 1
@@ -560,10 +569,6 @@ class XHSContentCollect:
 
     def relevant_feed_cards(self):
         """首页自然流：复用养号的内容识别 Agent 判断相关性后再采集。"""
-        cards = self.scan_visible_notes()
-        if not cards or not self.search_keywords:
-            # 如果没有搜索关键词，直接返回所有卡片
-            return cards
 
         intent = (
             "找出与「%s」相关、值得采集的笔记；跳过直播间和广告，每篇只给一段屏幕上可见的代表文字"
@@ -612,6 +617,8 @@ class XHSContentCollect:
     # ------------------------------------------------------------------
     def run_flow(self):
         self.login_checker.ensure_logged_in()
+
+        self.driver.smart_swipe(direction='UP', degree='SMALL', duration=400)
 
         if self.mode == "keyword":
             self._run_keyword()
