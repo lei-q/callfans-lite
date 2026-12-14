@@ -102,6 +102,19 @@ final class AiBotTestSupport {
                 if (path.startsWith("/social/dynamic/form/")) return J.nullNode();
                 if (method.equals("PUT") && path.equals("/social/account/bind")) return J.nullNode();
                 if (method.equals("POST") && path.equals("/social/task")) return J.readTree("{\"id\":\"9001\"}");
+                if (method.equals("POST") && path.equals("/social/task/page"))
+                    return page(J.createObjectNode().put("id", "9001").put("title", "养号").put("appName", "TikTok")
+                            .put("taskStatus", "FAIL").put("taskStatusEnum", "FAIL").put("failReason", "设备离线")
+                            .put("deviceIp", "172.25.1.21").put("createTime", "2026-12-14 10:00:00").toString());
+                if (method.equals("GET") && path.equals("/social/task/9001"))
+                    return J.readTree("{\"id\":\"9001\",\"title\":\"养号\",\"appName\":\"TikTok\",\"taskStatus\":\"FAIL\",\"taskStatusEnum\":\"FAIL\","
+                            + "\"failReason\":\"设备离线\",\"deviceIps\":[\"172.25.1.21\"],\"taskData\":{\"seconds\":10}}");
+                if (method.equals("POST") && path.equals("/social/task/log"))
+                    return page(J.createObjectNode().put("id", "l1").put("deviceIp", "172.25.1.21")
+                            .put("taskStatus", "FAIL").put("failReason", "设备离线").put("rpaTaskId", "rpa-1").toString());
+                if (method.equals("GET") && path.startsWith("/cloud/rpa/v1/jobs/tasklog"))
+                    return J.readTree("{\"log\":\"line1\\nline2\",\"finished\":true,\"found\":true}");
+                if (method.equals("POST") && path.equals("/social/task/perform")) return J.nullNode();
             } catch (IOException e) { throw new RuntimeException(e); }
             throw new ToolException("fake: unexpected " + method + " " + path);
         }

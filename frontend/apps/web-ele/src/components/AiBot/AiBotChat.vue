@@ -212,7 +212,15 @@ function detailLabel(k: string) {
 }
 
 onMounted(loadModels);
-defineExpose({ loadModels });
+
+/** 外部入口（任务「AI 诊断」、数据中心「AI 问数」）直接发一条消息 */
+async function sendText(text: string) {
+  if (busy.value || !text.trim()) return;
+  input.value = text;
+  await send();
+}
+
+defineExpose({ loadModels, sendText });
 </script>
 
 <template>

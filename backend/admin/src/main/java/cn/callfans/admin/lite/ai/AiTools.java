@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
@@ -38,9 +40,15 @@ public class AiTools {
 
     private final Map<String, Tool> tools = new LinkedHashMap<>();
     private final DocSearch docs;
+    private final DataQueryService data;
 
     public AiTools(DocSearch docs) {
+        this(docs, null);
+    }
+
+    public AiTools(DocSearch docs, DataQueryService data) {
         this.docs = docs;
+        this.data = data;
         register(listPlatforms());
         register(findDevices());
         register(listAccounts());
@@ -53,6 +61,13 @@ public class AiTools {
         register(createTask());
         register(quickBind());
         register(quickTask());
+        register(listFailedTasks());
+        register(getTaskDetail());
+        register(getTaskLogs());
+        register(diagnoseTask());
+        register(rerunTask());
+        register(getDataSchema());
+        register(queryData());
     }
 
     private void register(Tool t) { tools.put(t.name, t); }
@@ -152,8 +167,8 @@ public class AiTools {
         });
     }
 
-    private static final String[] BRIEF_FIELDS = {"id", "title", "taskTitle", "planName", "name", "programName", "appName", "taskStatus", "status",
-            "deviceIp", "deviceAliases", "createTime", "startTime", "endTime", "planStatus", "remark"};
+    private static final String[] BRIEF_FIELDS = {"id", "title", "taskTitle", "planName", "name", "programName", "appName", "taskStatus", "taskStatusEnum", "status",
+            "failReason", "programId", "appId", "deviceIp", "deviceNum", "deviceAliases", "createTime", "startTime", "endTime", "planStatus", "remark"};
 
     /** 把平台返回的记录压成白名单字段的简表（防止把大对象/敏感字段交给模型）。 */
     private static ArrayNode brief(List<JsonNode> recs, int max) {
@@ -477,6 +492,232 @@ public class AiTools {
             if (!resolved.isEmpty()) m.put("params", describeParams(prog, resolved));
             return m;
         }, (a, api) -> tools.get("create_task").executor.execute(a, api));
+    }
+
+    // ---------------- 运维诊断 ----------------
+
+    private static final List<String> ABNORMAL_STATUSES = List.of("FAIL", "TIMEOUT", "NOT_EXECUTED", "CANCEL");
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private Tool listFailedTasks() {
+        return new Tool("list_failed_tasks", "列出最近失败/超时/未执行/取消的任务（用于回答「最近哪些任务失败了」「怎么都跑失败了」）。", false,
+                schema(new Prop("hours", JSON.createObjectNode().put("type", "integer").put("description", "最近多少小时（默认 24，最多 720）")),
+                        prop("keyword", "string", "任务名关键字（可选）")),
+                a -> {
+                    int h = a.hasNonNull("hours") ? a.get("hours").asInt(24) : 24;
+                    if (h <= 0 || h > 720) throw new ToolException("hours 超出范围（1~720）");
+                    String k = opt(a, "keyword");
+                    if (k.length() > 40) throw new ToolException("keyword 太长");
+                    return JSON.createObjectNode().put("hours", h).put("keyword", k);
+                }, null, (a, api) -> {
+            LocalDateTime since = LocalDateTime.now().minusHours(a.path("hours").asInt(24));
+            String kw = a.path("keyword").asText();
+            List<JsonNode> rows = new ArrayList<>();
+            for (String st : ABNORMAL_STATUSES) {
+                ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 10).put("taskStatus", st);
+                if (!kw.isEmpty()) body.put("title", kw);
+                for (JsonNode r : records(api.call("POST", "/social/task/page", body))) {
+                    String ct = r.path("createTime").asText("");
+                    try {
+                        if (!ct.isEmpty() && LocalDateTime.parse(ct, TIME_FMT).isBefore(since)) continue;
+                    } catch (Exception ignored) { /* 时间格式不认识就不过滤 */ }
+                    rows.add(r);
+                }
+            }
+            rows.sort(Comparator.comparing((JsonNode r) -> r.path("createTime").asText(""), Comparator.reverseOrder()));
+            return brief(rows, 20);
+        });
+    }
+
+    private Tool getTaskDetail() {
+        return new Tool("get_task_detail", "查看单个任务的详情（状态、失败原因、设备、程序、表单参数）。task_id 来自 list_tasks / list_failed_tasks。", false,
+                schema(prop("task_id", "string", "任务 id")),
+                a -> {
+                    String id = opt(a, "task_id");
+                    if (!id.matches("\\d{1,20}")) throw new ToolException("task_id 必须是任务 id");
+                    return JSON.createObjectNode().put("task_id", id);
+                }, null, (a, api) -> taskDetail(api, a.path("task_id").asText()));
+    }
+
+    private Tool getTaskLogs() {
+        return new Tool("get_task_logs", "查看任务的子任务执行记录与脚本运行日志尾部（失败原因常在日志最后几十行）。", false,
+                schema(prop("task_id", "string", "任务 id"), prop("tail_lines", "integer", "脚本日志保留多少行（默认 60，最多 200）")),
+                a -> {
+                    String id = opt(a, "task_id");
+                    if (!id.matches("\\d{1,20}")) throw new ToolException("task_id 必须是任务 id");
+                    int n = a.hasNonNull("tail_lines") ? a.get("tail_lines").asInt(60) : 60;
+                    if (n <= 0 || n > 200) throw new ToolException("tail_lines 超出范围（1~200）");
+                    return JSON.createObjectNode().put("task_id", id).put("tail_lines", n);
+                }, null, (a, api) -> taskLogs(api, a.path("task_id").asText(), a.path("tail_lines").asInt(60)));
+    }
+
+    private Tool diagnoseTask() {
+        return new Tool("diagnose_task", "一步诊断任务：任务详情 + 子任务记录 + 失败原因 + 设备状态 + 脚本日志尾部。用户问「这个任务为什么失败/怎么排查」时优先用它。", false,
+                schema(prop("task_id", "string", "任务 id（来自 list_tasks / list_failed_tasks / 用户给的 id）")),
+                a -> {
+                    String id = opt(a, "task_id");
+                    if (!id.matches("\\d{1,20}")) throw new ToolException("task_id 必须是任务 id");
+                    return JSON.createObjectNode().put("task_id", id);
+                }, null, (a, api) -> {
+            String id = a.path("task_id").asText();
+            ObjectNode out = JSON.createObjectNode();
+            JsonNode detail = taskDetail(api, id);
+            out.set("task", detail);
+            out.set("logs", taskLogs(api, id, 80));
+            // 设备状态：失败常与设备离线/占用有关，最多查 3 台
+            ArrayNode devs = out.putArray("devices");
+            Set<String> seen = new HashSet<>();
+            for (JsonNode ip : detail.path("deviceIps")) {
+                String v = ip.asText("");
+                if (v.isEmpty() || !seen.add(v) || devs.size() >= 3) continue;
+                try {
+                    JsonNode d = deviceByIp(api, v);
+                    devs.addObject().put("ip", v).put("status", s(d, "deviceStatus", 20)).put("aliases", s(d, "deviceAliases", 40));
+                } catch (ToolException e) {
+                    devs.addObject().put("ip", v).put("status", "UNKNOWN").put("note", clean(e.getMessage(), 80));
+                }
+            }
+            return out;
+        });
+    }
+
+    private Tool rerunTask() {
+        return new Tool("rerun_task", "重跑一个任务（只重跑不在执行中的子任务）。会下发到真机/云机。", true,
+                schema(prop("task_id", "string", "任务 id")),
+                a -> {
+                    String id = opt(a, "task_id");
+                    if (!id.matches("\\d{1,20}")) throw new ToolException("task_id 必须是任务 id");
+                    return JSON.createObjectNode().put("task_id", id);
+                }, (a, api) -> {
+            JsonNode d = taskDetail(api, a.path("task_id").asText());
+            LinkedHashMap<String, String> m = new LinkedHashMap<>();
+            m.put("task", s(d, "title", 60).isEmpty() ? s(d, "appName", 60) : s(d, "title", 60));
+            m.put("status", s(d, "taskStatus", 20));
+            String devs = String.join("、", iterableText(d.path("deviceIps")));
+            if (!devs.isEmpty()) m.put("devices", clean(devs, 120));
+            return m;
+        }, (a, api) -> {
+            api.call("POST", "/social/task/perform", JSON.createObjectNode().put("id", a.path("task_id").asText()));
+            return JSON.createObjectNode().put("result", "已提交重跑");
+        });
+    }
+
+    /** 任务详情：只保留诊断需要的字段，taskData 压成字符串。 */
+    private ObjectNode taskDetail(PlatformApi api, String id) {
+        JsonNode r = api.call("GET", "/social/task/" + enc(id), null);
+        ObjectNode o = JSON.createObjectNode();
+        for (String f : new String[]{"id", "title", "appName", "taskStatus", "taskStatusEnum", "programId", "appId", "deviceIp", "deviceNum", "createTime", "startTime", "endTime", "failReason"}) {
+            if (r.hasNonNull(f) && r.get(f).isValueNode()) o.put(f, clean(r.get(f).asText(), 200));
+        }
+        if (r.has("deviceIps") && r.get("deviceIps").isArray()) o.set("deviceIps", r.get("deviceIps"));
+        JsonNode taskData = r.path("taskData");
+        if (taskData != null && !taskData.isNull() && !taskData.isMissingNode()) o.put("taskData", clean(taskData.toString(), 800));
+        return o;
+    }
+
+    /** 子任务记录（最多 10 条）+ 第一条有 rpaTaskId 的脚本日志尾部。 */
+    private ObjectNode taskLogs(PlatformApi api, String id, int tailLines) {
+        ObjectNode body = JSON.createObjectNode().put("current", 1).put("size", 10).put("systemTaskId", id);
+        List<JsonNode> logs = records(api.call("POST", "/social/task/log", body));
+        ObjectNode out = JSON.createObjectNode();
+        ArrayNode arr = out.putArray("logs");
+        String logTaskId = null;
+        for (JsonNode r : logs) {
+            ObjectNode o = arr.addObject();
+            for (String f : new String[]{"id", "deviceIp", "deviceAliases", "taskStatus", "startTime", "endTime", "failReason", "rpaTaskId"}) {
+                if (r.hasNonNull(f) && r.get(f).isValueNode()) o.put(f, clean(r.get(f).asText(), 200));
+            }
+            if (logTaskId == null && !s(r, "rpaTaskId", 64).isEmpty()) logTaskId = s(r, "rpaTaskId", 64);
+        }
+        if (logTaskId != null) {
+            try {
+                JsonNode d = api.call("GET", "/cloud/rpa/v1/jobs/tasklog?task_id=" + enc(logTaskId), null);
+                String log = d.path("log").asText("");
+                out.put("scriptLog", clean(tail(log, tailLines), 6000));
+            } catch (ToolException e) {
+                out.put("scriptLogNote", clean(e.getMessage(), 120));
+            }
+        }
+        return out;
+    }
+
+    // ---------------- 数据中心问数 ----------------
+
+    private Tool getDataSchema() {
+        return new Tool("get_data_schema", "列出可查询的数据表；传 table（逗号分隔，最多 3 张）时返回这些表的列。query_data 前先看。", false,
+                schema(prop("table", "string", "表名，逗号分隔（可选；不传只返回表名与列数）")),
+                a -> {
+                    String t = opt(a, "table");
+                    if (t.length() > 200) throw new ToolException("table 太长");
+                    return JSON.createObjectNode().put("table", t);
+                }, null, (a, api) -> {
+            DataQueryService q = requireData();
+            Map<String, List<String>> all = q.schema();
+            String req = a.path("table").asText("");
+            List<String> wanted = new ArrayList<>();
+            if (!req.isEmpty()) {
+                for (String x : req.split(",")) {
+                    String t = x.trim().toLowerCase(Locale.ROOT);
+                    if (t.isEmpty()) continue;
+                    if (!all.containsKey(t)) throw new ToolException("没有可查询的表 " + clean(t, 40) + "（可用表见不传参的 get_data_schema）");
+                    wanted.add(t);
+                }
+                if (wanted.size() > 3) throw new ToolException("一次最多看 3 张表的列");
+            }
+            ArrayNode out = JSON.createArrayNode();
+            if (wanted.isEmpty()) {
+                all.forEach((table, cols) -> out.addObject().put("table", table).put("columnCount", cols.size()));
+            } else {
+                for (String t : wanted) out.addObject().put("table", t).put("columns", String.join(", ", all.get(t)));
+            }
+            return out;
+        });
+    }
+
+    private Tool queryData() {
+        return new Tool("query_data", "执行一条只读 SELECT（单条、白名单表、最多 200 行）。用于回答数据统计、趋势、排行类问题；先 get_data_schema 看表结构。", false,
+                schema(prop("sql", "string", "只读 SELECT 语句，例如 SELECT device_status, COUNT(*) c FROM mobile_device WHERE deleted=0 GROUP BY device_status")),
+                a -> {
+                    String sql = opt(a, "sql");
+                    if (sql.isEmpty()) throw new ToolException("需要提供 sql");
+                    return JSON.createObjectNode().put("sql", sql);
+                }, null, (a, api) -> {
+            DataQueryService.Result r;
+            try {
+                r = requireData().query(a.path("sql").asText());
+            } catch (IllegalArgumentException e) {
+                throw new ToolException(e.getMessage());
+            }
+            ObjectNode o = JSON.createObjectNode();
+            ArrayNode cols = o.putArray("columns");
+            r.columns().forEach(cols::add);
+            ArrayNode rows = o.putArray("rows");
+            for (List<String> row : r.rows()) {
+                ArrayNode a2 = rows.addArray();
+                for (String v : row) if (v == null) a2.addNull(); else a2.add(clean(v, DataQueryService.MAX_CELL));
+            }
+            o.put("rowCount", r.rows().size()).put("truncated", r.truncated());
+            return o;
+        });
+    }
+
+    private DataQueryService requireData() {
+        if (data == null) throw new ToolException("数据查询服务未启用");
+        return data;
+    }
+
+    private static List<String> iterableText(JsonNode arr) {
+        List<String> out = new ArrayList<>();
+        if (arr != null && arr.isArray()) for (JsonNode n : arr) out.add(clean(n.asText(""), 64));
+        return out;
+    }
+
+    /** 取日志末尾 n 行（日志可能很长，先按行截断再限长）。 */
+    private static String tail(String log, int lines) {
+        if (log == null || log.isEmpty()) return "";
+        String[] all = log.replace("\r\n", "\n").split("\n", -1);
+        int from = Math.max(0, all.length - Math.max(1, lines));
+        return String.join("\n", Arrays.copyOfRange(all, from, all.length));
     }
 
     /** 按 IP 精确找设备：找不到或有多台同 IP 都报错。 */

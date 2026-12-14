@@ -1,6 +1,10 @@
 {
   "aiBot": {
     "title": "Platform AI Assistant",
+    "diagnose": "AI 診斷",
+    "askData": "AI 問數",
+    "diagnosePrompt": "幫我診斷任務「{title}」(id={id}) 為什麼失敗：用 diagnose_task 看任務詳情、子任務日誌和設備狀態，按「現象 → 可能原因 → 建議動作」給出結論。",
+    "askDataPrompt": "幫我分析最近 7 天的帳號數據（發文量、互動、任務失敗情況）：先 get_data_schema 看表結構，再用一條聚合 SQL 查詢後給結論，最多 4 次工具呼叫。",
     "settings": {
       "title": "AI Models (Assistant)",
       "desc": "Configure the LLM used by the assistant (OpenAI-compatible API, custom base URL). The API key is stored only in a local file readable by the current user, is never shown again after saving, and never goes into the installer or logs. To run platform actions the model must support tool calling (function calling).",
@@ -98,7 +102,14 @@
       "quick_bind": "Bind account to device",
       "quick_task": "Create & run task",
       "list_tasks": "List tasks",
-      "list_plans": "List plans"
+      "list_plans": "List plans",
+      "list_failed_tasks": "查詢失敗任務",
+      "get_task_detail": "查詢任務詳情",
+      "get_task_logs": "查詢任務日誌",
+      "diagnose_task": "診斷任務",
+      "rerun_task": "重跑任務",
+      "get_data_schema": "查詢資料表",
+      "query_data": "查詢資料"
     }
   }
 }

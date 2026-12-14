@@ -19,7 +19,8 @@ public class LoopbackPlatformApi implements PlatformApi {
     private static final ObjectMapper JSON = new ObjectMapper();
     static final Set<String> ALLOWED_PREFIXES = Set.of(
             "/social/device/page", "/social/account/list", "/social/account/bind",
-            "/social/application/management/page", "/social/dynamic/form/", "/social/task", "/social/system-plan/page");
+            "/social/application/management/page", "/social/dynamic/form/", "/social/task", "/social/system-plan/page",
+            "/cloud/rpa/v1/jobs/tasklog");
 
     private final String base;
     private final String authorization;

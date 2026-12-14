@@ -48,6 +48,8 @@ import {
   type TaskRow,
   useColumns,
 } from './task-table-config';
+import { openAiBot } from '#/components/AiBot/bot-bus';
+
 import { getTaskLogPageTaskId } from './task-log-nav';
 import Promotion from './component/Promotion/index.vue';
 import FeishuExport from './component/FeishuExport/index.vue';
@@ -667,6 +669,12 @@ function viewLog(row: TaskLogRow) {
   logDrawerVisible.value = true;
 }
 
+/** 「AI 诊断」：打开机器人，按任务 id 让它取详情/日志/设备并给失败结论 */
+function diagnoseTask(row: TaskRow) {
+  const title = (row as any).title || (row as any).appName || '';
+  openAiBot($t('aiBot.diagnosePrompt', { id: row.id, title }));
+}
+
 function openLogInNewWindow() {
   const resolved = router.resolve({
     name: 'Tasklog',
@@ -942,6 +950,18 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
             @click="deleteTask(row)"
           >
             {{ $t('common.delete') }}
+          </el-button>
+          <el-button
+            v-if="
+              ['FAIL', 'TIMEOUT', 'CANCEL', 'NOT_EXECUTED'].includes(
+                row.taskStatusEnum || '',
+              )
+            "
+            class="task-action-btn task-action-btn--primary"
+            link
+            @click="diagnoseTask(row)"
+          >
+            {{ $t('aiBot.diagnose') }}
           </el-button>
           <el-button
             class="task-action-btn task-action-btn--primary"

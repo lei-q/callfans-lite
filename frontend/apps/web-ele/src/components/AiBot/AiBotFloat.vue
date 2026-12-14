@@ -13,6 +13,7 @@ import AiModelCard from '#/views/Platform/pages/system/AiModelCard.vue';
 
 import AiBotAvatar from './AiBotAvatar.vue';
 import AiBotChat from './AiBotChat.vue';
+import { registerAiBot } from './bot-bus';
 
 const POS_KEY = 'callfans.aibot.pos';
 const SIZE = 56;
@@ -73,6 +74,14 @@ function onResize() {
   pos.value = clamp(pos.value.x, pos.value.y);
 }
 
+/** 页面入口（AI 诊断 / AI 问数）拿到打开通道：展开窗口，有 prompt 就直接发 */
+function openWithPrompt(prompt?: string) {
+  open.value = true;
+  if (prompt) void chat.value?.sendText(prompt);
+}
+
+let unregisterBus: (() => void) | null = null;
+
 onMounted(() => {
   let p = {
     x: window.innerWidth - SIZE - 24,
@@ -87,8 +96,12 @@ onMounted(() => {
   }
   pos.value = clamp(p.x, p.y);
   window.addEventListener('resize', onResize);
+  unregisterBus = registerAiBot(openWithPrompt);
 });
-onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize);
+  unregisterBus?.();
+});
 
 /** 直接在窗口里弹出模型配置（不跳转页面，没有菜单权限也能配） */
 function openSettings() {

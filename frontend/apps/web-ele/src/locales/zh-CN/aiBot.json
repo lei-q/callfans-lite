@@ -1,6 +1,10 @@
 {
   "aiBot": {
     "title": "平台 AI 机器人",
+    "diagnose": "AI 诊断",
+    "askData": "AI 问数",
+    "diagnosePrompt": "帮我诊断任务「{title}」(id={id}) 为什么失败：用 diagnose_task 看任务详情、子任务日志和设备状态，按「现象 → 可能原因 → 建议动作」给出结论。",
+    "askDataPrompt": "帮我分析最近 7 天的账号数据（发帖量、互动、任务失败情况）：先 get_data_schema 看表结构，再用一条聚合 SQL 查询后给结论，最多 4 次工具调用。",
     "settings": {
       "title": "AI 模型（机器人）",
       "desc": "配置机器人使用的大模型（OpenAI 兼容接口，可自定义地址）。API key 只保存在本机文件（仅当前用户可读），保存后不再显示，也不会写进安装包或日志。机器人要执行平台功能，需要选支持工具调用（function calling）的模型。",
@@ -98,7 +102,14 @@
       "quick_bind": "绑定账号到设备",
       "quick_task": "创建并执行任务",
       "list_tasks": "查询任务",
-      "list_plans": "查询计划"
+      "list_plans": "查询计划",
+      "list_failed_tasks": "查询失败任务",
+      "get_task_detail": "查询任务详情",
+      "get_task_logs": "查询任务日志",
+      "diagnose_task": "诊断任务",
+      "rerun_task": "重跑任务",
+      "get_data_schema": "查询数据表",
+      "query_data": "查询数据"
     }
   }
 }

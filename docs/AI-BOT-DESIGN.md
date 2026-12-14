@@ -101,3 +101,38 @@ AiModelStore  ~/.callfans/config/ai-models.json（0600，原子写；INSECURE/CO
 - **Anthropic 原生接口**：只用本地假服务验证了请求/响应转换（含工具调用往返），没连过真实 Anthropic 服务。
 - 文档检索随安装包的位置、语义检索：没做。
 - 工具调用没有逐条的审计记录（只在日志里记「执行了已确认的操作：工具名」）；平台自身的审计照常。
+
+## 8. 运维诊断与数据中心问数（2026-12-14 新增）
+
+### 8.1 工具
+
+| 工具 | 类型 | 说明 |
+|---|---|---|
+| `list_failed_tasks(hours?, keyword?)` | 只读 | 最近失败/超时/未执行/取消的任务（按 `createTime` 倒序，默认 24 小时） |
+| `get_task_detail(task_id)` | 只读 | 任务详情（状态、失败原因、设备、程序、表单参数） |
+| `get_task_logs(task_id, tail_lines?)` | 只读 | 子任务记录 + 脚本运行日志尾部（`/cloud/rpa/v1/jobs/tasklog`，默认 60 行） |
+| `diagnose_task(task_id)` | 只读 | 一步拿齐详情 + 子任务日志 + 失败原因 + 设备状态 + 脚本日志尾部 |
+| `rerun_task(task_id)` | **写，需确认** | `POST /social/task/perform`，与任务列表「立即执行」同一接口 |
+| `get_data_schema()` | 只读 | 数据中心可查询的表与列（白名单） |
+| `query_data(sql)` | 只读 | 只读 SELECT（白名单表、单条、无注释、最多 200 行、10 秒超时、敏感列过滤） |
+
+`LoopbackPlatformApi` 的白名单新增 `/cloud/rpa/v1/jobs/tasklog`；`/social/task` 前缀已覆盖详情/日志/重跑。
+
+### 8.2 数据查询的安全边界（`DataQueryService`）
+
+- 只允许 `SELECT`，禁止分号多语句、注释、`WITH`、`PRAGMA` 和任何写/DDL 关键字（`insert/update/delete/drop/alter/...`）；
+- `FROM`/`JOIN` 里出现的表必须全部在 31 张业务表白名单内；结果按列名过滤 `password/secret/token/api_key/session/cookie/...`；
+- 语句整体包一层 `LIMIT 201` 判断是否截断，每格最多 300 字；
+- 单用户桌面库：不按用户过滤数据范围（本机只绑定一个平台账号）；将来多用户共用一台机器时必须在 SQL 层补 `creator_id`。
+
+### 8.3 前端入口
+
+- 任务列表：状态为 `FAIL/TIMEOUT/CANCEL/NOT_EXECUTED` 的行显示「AI 诊断」，点击打开悬浮机器人并自动发送诊断请求；
+- 数据中心（`/Activity`）顶部「AI 问数」，打开机器人并自动发送「分析最近 7 天账号数据」的起始问题；
+- 两者通过 `components/AiBot/bot-bus.ts`（`openAiBot(prompt)`）打开全局悬浮窗，`AiBotChat` 暴露 `sendText` 自动发送；
+  写操作（重跑）仍然走确认卡片。
+
+### 8.4 测试
+
+`DataQueryServiceTest`（4 个：只读/白名单/单条校验、敏感列过滤、schema 过滤、尾分号）+ `AiBotTest` 新增 3 个
+（诊断读取详情/日志/脚本尾部、重跑需确认、数据服务缺失时工具报错），全量 31 个通过。

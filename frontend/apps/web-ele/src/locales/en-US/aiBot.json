@@ -1,6 +1,10 @@
 {
   "aiBot": {
     "title": "Platform AI Assistant",
+    "diagnose": "AI diagnose",
+    "askData": "Ask AI",
+    "diagnosePrompt": "Diagnose task \"{title}\" (id={id}): why did it fail? Use diagnose_task to read the task detail, sub-task logs and device status, then answer as \"symptom → likely causes → suggested actions\".",
+    "askDataPrompt": "Analyze the account data for the last 7 days (posting volume, engagement, failed tasks): call get_data_schema first, then run one aggregate SQL query with query_data and summarize. Keep it to at most 4 tool calls.",
     "settings": {
       "title": "AI Models (Assistant)",
       "desc": "Configure the LLM used by the assistant (OpenAI-compatible API, custom base URL). The API key is stored only in a local file readable by the current user, is never shown again after saving, and never goes into the installer or logs. To run platform actions the model must support tool calling (function calling).",
@@ -98,7 +102,14 @@
       "quick_bind": "Bind account to device",
       "quick_task": "Create & run task",
       "list_tasks": "List tasks",
-      "list_plans": "List plans"
+      "list_plans": "List plans",
+      "list_failed_tasks": "Failed tasks",
+      "get_task_detail": "Task detail",
+      "get_task_logs": "Task logs",
+      "diagnose_task": "Diagnose task",
+      "rerun_task": "Rerun task",
+      "get_data_schema": "Data schema",
+      "query_data": "Query data"
     }
   }
 }

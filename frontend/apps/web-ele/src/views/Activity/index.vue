@@ -3,7 +3,9 @@
 import { provide, reactive, toRef } from 'vue';
 
 import { Page } from '@vben/common-ui';
+import { $t } from '@vben/locales';
 
+import { openAiBot } from '#/components/AiBot/bot-bus';
 import LocationForm from '#/components/LocationForm/index.vue';
 import ResolutionRatio from '#/components/ResolutionRatio/index.vue';
 import LiteScreen from '#/components/LiteScreen/index.vue';
@@ -26,6 +28,11 @@ const page = reactive(activityPage);
 /** 模板 ref 须绑定顶层 Ref，与子组件内的 filterSectionRef / scrcpyRef 对应 */
 const filterSectionRef = toRef(page, 'filterSectionRef');
 const scrcpyRef = toRef(page, 'scrcpyRef');
+
+/** 「AI 问数」：打开机器人，让它先看表结构再按问题查数据中心数据 */
+function askAiData() {
+  openAiBot($t('aiBot.askDataPrompt'));
+}
 </script>
 
 <template>
@@ -37,6 +44,10 @@ const scrcpyRef = toRef(page, 'scrcpyRef');
           :platforms="page.platforms"
           @change="page.changePlatform"
         />
+
+        <el-button size="small" type="primary" plain @click="askAiData">
+          {{ $t('aiBot.askData') }}
+        </el-button>
 
         <TabSwitcher
           :tabs="page.allTabs"

@@ -1,6 +1,10 @@
 {
   "aiBot": {
     "title": "Platform AI Assistant",
+    "diagnose": "วินิจฉัยด้วย AI",
+    "askData": "ถามข้อมูลด้วย AI",
+    "diagnosePrompt": "ช่วยวินิจฉัยงาน \"{title}\" (id={id}) ว่าล้มเหลวเพราะอะไร: ใช้ diagnose_task ดูรายละเอียดงาน บันทึกงานย่อย และสถานะอุปกรณ์ แล้วสรุปเป็น \"อาการ → สาเหตุที่เป็นไปได้ → ข้อเสนอแนะ\"",
+    "askDataPrompt": "ช่วยวิเคราะห์ข้อมูลบัญชี 7 วันล่าสุด (จำนวนโพสต์ การมีส่วนร่วม งานที่ล้มเหลว): เรียก get_data_schema ก่อน แล้วใช้ query_data รัน SQL แบบรวมผลหนึ่งครั้งแล้วสรุป ใช้เครื่องมือไม่เกิน 4 ครั้ง",
     "settings": {
       "title": "AI Models (Assistant)",
       "desc": "Configure the LLM used by the assistant (OpenAI-compatible API, custom base URL). The API key is stored only in a local file readable by the current user, is never shown again after saving, and never goes into the installer or logs. To run platform actions the model must support tool calling (function calling).",
@@ -98,7 +102,14 @@
       "quick_bind": "Bind account to device",
       "quick_task": "Create & run task",
       "list_tasks": "List tasks",
-      "list_plans": "List plans"
+      "list_plans": "List plans",
+      "list_failed_tasks": "งานที่ล้มเหลว",
+      "get_task_detail": "รายละเอียดงาน",
+      "get_task_logs": "บันทึกงาน",
+      "diagnose_task": "วินิจฉัยงาน",
+      "rerun_task": "รันงานซ้ำ",
+      "get_data_schema": "โครงสร้างข้อมูล",
+      "query_data": "ค้นหาข้อมูล"
     }
   }
 }

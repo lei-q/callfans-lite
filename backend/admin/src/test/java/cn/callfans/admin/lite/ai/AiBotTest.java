@@ -505,6 +505,58 @@ class AiBotTest {
         assertEquals(403, ctl.catalog(remote).getStatusCode().value());
     }
 
+    // ---------- 运维诊断 / 数据中心问数 ----------
+
+    @Test
+    void diagnoseTaskReadsDetailLogsAndScriptTail(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.call("diagnose_task", "{\"task_id\":\"9001\"}").say("设备离线导致执行失败，建议检查设备网络后重跑。");
+
+            Turn t = agent.send(AUTH, null, "9001 这个任务为什么失败");
+            assertNull(t.error());
+            assertTrue(t.reply().contains("设备离线"));
+            assertTrue(platform.calls.contains("GET /social/task/9001"));
+            assertTrue(platform.calls.contains("POST /social/task/log"));
+            assertTrue(platform.calls.stream().anyMatch(c -> c.startsWith("GET /cloud/rpa/v1/jobs/tasklog")));
+            String toolResult = String.join(" ", llm.requests);
+            assertTrue(toolResult.contains("line1"), "脚本日志尾部要交给模型");
+            assertTrue(toolResult.contains("设备离线"), "失败原因要交给模型");
+        }
+    }
+
+    @Test
+    void rerunTaskNeedsConfirmation(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.call("rerun_task", "{\"task_id\":\"9001\"}").say("要重跑吗？").say("已提交重跑。");
+
+            Turn t = agent.send(AUTH, null, "重跑 9001");
+            assertEquals(1, t.pending().size(), "重跑是写操作，必须先确认");
+            assertFalse(platform.calls.contains("POST /social/task/perform"));
+            assertEquals("养号", t.pending().get(0).details().get("task"));
+
+            Turn done = agent.confirm(AUTH, t.conversationId(), t.pending().get(0).id(), true);
+            assertTrue(platform.calls.contains("POST /social/task/perform"));
+            assertTrue(done.reply().contains("重跑"));
+        }
+    }
+
+    @Test
+    void dataToolsFailWhenServiceMissing(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);   // 测试构造器没有 DataQueryService
+            llm.call("query_data", "{\"sql\":\"SELECT 1 FROM mobile_device\"}").say("数据查询服务未启用。");
+
+            Turn t = agent.send(AUTH, null, "查一下设备数");
+            assertNull(t.error());
+            assertTrue(t.steps().stream().anyMatch(s -> !s.ok() && s.message().contains("数据查询服务未启用")));
+        }
+    }
+
     private static Path home0() { try { return Files.createTempDirectory("ai-home"); } catch (java.io.IOException e) { throw new RuntimeException(e); } }
 
 }

@@ -1,6 +1,10 @@
 {
   "aiBot": {
     "title": "Platform AI Assistant",
+    "diagnose": "AI chẩn đoán",
+    "askData": "Hỏi dữ liệu AI",
+    "diagnosePrompt": "Chẩn đoán nhiệm vụ \"{title}\" (id={id}) vì sao thất bại: dùng diagnose_task xem chi tiết nhiệm vụ, nhật ký tác vụ con và trạng thái thiết bị, rồi trả lời theo \"hiện tượng → nguyên nhân khả dĩ → hành động đề xuất\".",
+    "askDataPrompt": "Phân tích dữ liệu tài khoản 7 ngày gần nhất (số bài đăng, tương tác, nhiệm vụ thất bại): gọi get_data_schema trước, sau đó dùng query_data chạy một câu SQL tổng hợp rồi kết luận. Tối đa 4 lần gọi công cụ.",
     "settings": {
       "title": "AI Models (Assistant)",
       "desc": "Configure the LLM used by the assistant (OpenAI-compatible API, custom base URL). The API key is stored only in a local file readable by the current user, is never shown again after saving, and never goes into the installer or logs. To run platform actions the model must support tool calling (function calling).",
@@ -98,7 +102,14 @@
       "quick_bind": "Bind account to device",
       "quick_task": "Create & run task",
       "list_tasks": "List tasks",
-      "list_plans": "List plans"
+      "list_plans": "List plans",
+      "list_failed_tasks": "Nhiệm vụ thất bại",
+      "get_task_detail": "Chi tiết nhiệm vụ",
+      "get_task_logs": "Nhật ký nhiệm vụ",
+      "diagnose_task": "Chẩn đoán nhiệm vụ",
+      "rerun_task": "Chạy lại nhiệm vụ",
+      "get_data_schema": "Lược đồ dữ liệu",
+      "query_data": "Truy vấn dữ liệu"
     }
   }
 }
