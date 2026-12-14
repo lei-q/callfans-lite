@@ -244,6 +244,15 @@ public class LiteTaskRecordingService {
         return out;
     }
 
+    /**
+     * 启动时先清一次：桌面应用不一定在凌晨 4:20 开着，只靠 cron 会一直清不到。
+     * 清理自身有 try/catch，失败不影响启动。
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void cleanupOnStartup() {
+        cleanup();
+    }
+
     /** 每天清理过期录像（文件 + 记录）。 */
     @Scheduled(cron = "0 20 4 * * ?")
     public void cleanup() {
