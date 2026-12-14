@@ -132,6 +132,20 @@ PACKAGE_ARCH=x64 PACKAGE_JDK=/path/to/x64/jdk SKIP_BACKEND_BUILD=1 OUT_DIR=/tmp/
 scripts\ci\fetch-redis-win.ps1 -OutDir dist\redis-win
 scripts\package-desktop-win.ps1 -Arch x64 -RedisExe dist\redis-win\redis-server.exe -Version 1.0.0
 ```
+
+### 随包 RPA 脚本（打包前自动同步）
+
+两个桌面打包脚本在「构建后端」之前都有 **0/5 同步 RPA 脚本** 步骤：调生产 RPA 接口
+（`RPA_SCRIPTS_BASE_URL`，默认 `https://10.17.1.51/rpa/v1`）分页拉 `/processes/` 列表、
+逐个取 `/processes/{id}/` 的 `code`，按 32 位 id 写 `backend/admin/src/main/resources/lite/scripts/by-id/*.py`
+（内容不同才覆盖，`--prune` 删掉接口里已不存在的旧脚本，保留 `scripts/legacy-by-id.txt` 补录脚本）。
+
+- 本地打包：默认同步，**失败即中止**（避免打出旧脚本的包）；
+- 离线打包：设 `SKIP_RPA_SCRIPTS_SYNC=1`（Windows 用 `-SkipRpaScriptsSync`），使用仓库里已有的脚本；
+- CI：用 `SKIP_BACKEND_BUILD=1` 先构建后端，此时会自动跳过同步（GitHub runner 也到不了内网）；
+  发版前在本地跑一次同步并提交，CI 打的包就带最新脚本；
+- 也可以单独跑：`python3 -I scripts/fetch_rpa_scripts.py --base-url https://10.17.1.51/rpa/v1 --out backend/admin/src/main/resources/lite/scripts/by-id --prune --insecure`。
+
 后端构建（带 CI 的 Maven 配置）：
 ```bash
 scripts/build-frontend.sh                         # 本机会用 frontend/.npmrc 的 npmmirror；要公网源就设 npm_config_registry

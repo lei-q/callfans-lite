@@ -17,6 +17,8 @@
 #   MAC_SIGN_IDENTITY    Developer ID Application 证书名；设置后改用 hardened runtime 签名（entitlements 见 desktop/build/entitlements.mac.plist），
 #                        证书需已导入当前 keychain。不设则 ad-hoc 签名
 #   APPLE_ID / APPLE_APP_PASSWORD / APPLE_TEAM_ID  三者都设置且有 MAC_SIGN_IDENTITY 时，提交公证并 staple（凭据只经环境变量传给 notarytool）
+#   RPA_SCRIPTS_BASE_URL  RPA 服务地址（默认 https://10.17.1.51/rpa/v1）
+#   SKIP_RPA_SCRIPTS_SYNC=1  跳过「打包前从 RPA 接口同步随包 Python 脚本」（SKIP_BACKEND_BUILD 时也会自动跳过）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -37,6 +39,27 @@ case "$ARCH" in arm64) WANT=arm64;; x64) WANT=x86_64;; esac
 # jlink 出的 JRE 架构 = 所用 JDK 的架构，必须与目标一致
 JDK_ARCH="$(file -b "$JDK/bin/java" | grep -o 'arm64\|x86_64' | head -1)"
 [ "$JDK_ARCH" = "$WANT" ] || { echo "JDK（$JDK）是 $JDK_ARCH，目标是 $WANT；请用同架构的 JDK（PACKAGE_JDK）"; exit 1; }
+
+# ===================== 0/5 同步随包 RPA 脚本 =====================
+# 随包脚本库 backend/admin/src/main/resources/lite/scripts/by-id 是「一个脚本一个文件」，
+# 打包前从生产 RPA 接口（/processes 列表 + /processes/{id}/ 的 code）拉最新内容整体替换：
+# 内容不同才覆盖、--prune 删掉接口里已不存在的旧脚本，但保留 scripts/legacy-by-id.txt 补录的脚本。
+# 本地打包默认同步（失败即中止，避免打出旧脚本的包）；
+# CI 用 SKIP_BACKEND_BUILD 先构建后端（jar 里已是提交时的脚本），同步必须跳过，否则包里的 jar 与脚本不一致；
+# 离线打包用 SKIP_RPA_SCRIPTS_SYNC=1 关闭，使用仓库里已有的脚本。
+RPA_SCRIPTS_BASE_URL="${RPA_SCRIPTS_BASE_URL:-https://10.17.1.51/rpa/v1}"
+SYNC_RPA_SCRIPTS=1
+if [ -n "${SKIP_RPA_SCRIPTS_SYNC:-}" ] || [ -n "${SKIP_BACKEND_BUILD:-}" ]; then SYNC_RPA_SCRIPTS=0; fi
+echo "== 0/5 同步 RPA 脚本（$RPA_SCRIPTS_BASE_URL）"
+if [ "$SYNC_RPA_SCRIPTS" = "1" ]; then
+  python3 -I scripts/fetch_rpa_scripts.py \
+    --base-url "$RPA_SCRIPTS_BASE_URL" \
+    --out backend/admin/src/main/resources/lite/scripts/by-id \
+    --prune --insecure \
+    || { echo "RPA 脚本同步失败（$RPA_SCRIPTS_BASE_URL）。离线打包请设置 SKIP_RPA_SCRIPTS_SYNC=1"; exit 1; }
+else
+  echo "已跳过（SKIP_BACKEND_BUILD / SKIP_RPA_SCRIPTS_SYNC），使用仓库里已有的脚本"
+fi
 
 if [ -z "${SKIP_BACKEND_BUILD:-}" ]; then
   echo "== 1/5 构建后端"

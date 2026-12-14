@@ -1031,4 +1031,5 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 背景：Lite 不再连 RPA 服务/库，脚本是「一个脚本一个文件」随包发布（`backend/admin/src/main/resources/lite/scripts/by-id/<id>.py`），启动时释放到 `~/.callfans/runtime/scripts/by-id`。之前只能人工从 `rpa_process` 导 CSV 再跑 `export_rpa_scripts.py`；生产 RPA 的 HTTP 接口（`https://10.17.1.51/rpa/v1/processes/` + `/processes/{id}/`）从本机可直连且**不需要 token**，`code` 字段就是脚本源码。
 - 新增 `scripts/fetch_rpa_scripts.py`：分页拉列表 → 并发拉详情取 `code` → 按 32 位 id 写 `by-id/*.py`（去 BOM、统一 LF、保证结尾换行），规则与 `export_rpa_scripts.py` 一致（只收 PYTHON、保留 `legacy-by-id.txt` 补录脚本、`--prune` 清理旧脚本、`--dry-run` 干跑、`--insecure` 支持自签证书）。
 - 本次同步（1.0.62）：接口 87 个 PYTHON；更新 62 个文件（60 个真实变更 + 18 个仅 BOM/换行差异）、新增 3 个（`xhs_content_collect`、`xhs_public_opinion`、`doubao_geo_search`），保留 4 个补录脚本，共 91 个。
+- 打包集成：`scripts/package-desktop-mac.sh` 与 `scripts/package-desktop-win.ps1` 在「构建后端」之前新增 **0/5 同步 RPA 脚本** 步骤，本地打包自动拉取并替换（失败即中止）；`SKIP_RPA_SCRIPTS_SYNC=1` / `-SkipRpaScriptsSync` 可离线跳过。`SKIP_BACKEND_BUILD=1`（CI 先构建后端）时自动跳过，避免包里的 jar 与脚本不一致——发版前在本地同步并提交即可。
 - 顺带确认：测试环境 `172.25.1.214:8001` 的脚本比生产旧（共同 id 全部更旧），不能当来源；生产接口未鉴权，仅内网可访问。

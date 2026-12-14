@@ -10,6 +10,7 @@
 #                      （两者必须是同一个 JDK 版本）。不传则用 -Jdk 自带 jmods
 #   -SkipBackendBuild  跳过 mvn 构建（CI 已先构建好 backend\admin\target\callfans-standard.jar）
 #   -MvnArgs           传给 mvn 的额外参数（如 "-s .github/maven-settings.xml"）
+#   -SkipRpaScriptsSync 跳过「打包前从 RPA 接口同步随包 Python 脚本」
 # 代码签名：设置环境变量 CSC_LINK（证书文件路径或 base64）与 CSC_KEY_PASSWORD 时 electron-builder 自动签名；未设置则不签名（SmartScreen 会提示）。
 param(
   [Parameter(Mandatory=$true)][ValidateSet("x64","arm64")][string]$Arch,
@@ -18,6 +19,7 @@ param(
   [string]$Jdk = $env:JAVA_HOME,
   [string]$JmodsJdk = "",
   [switch]$SkipBackendBuild,
+  [switch]$SkipRpaScriptsSync,
   [string]$MvnArgs = ""
 )
 $ErrorActionPreference = "Stop"
@@ -38,6 +40,20 @@ if (-not (Test-Path $RedisExe)) { throw "找不到 redis-server.exe：$RedisExe"
 if (-not $Jdk -or -not (Test-Path (Join-Path $Jdk "bin\jlink.exe"))) { throw "需要带 jlink 的 JDK 17+（-Jdk 或 JAVA_HOME）：$Jdk" }
 $ModJdk = if ($JmodsJdk) { $JmodsJdk } else { $Jdk }
 if (-not (Test-Path (Join-Path $ModJdk "jmods"))) { throw "找不到 jmods：$ModJdk\jmods" }
+
+# ===================== 0/4 同步随包 RPA 脚本 =====================
+# 随包脚本库 backend\admin\src\main\resources\lite\scripts\by-id 是「一个脚本一个文件」，
+# 打包前从生产 RPA 接口拉最新内容整体替换（内容不同才覆盖，--prune 删掉接口里已不存在的旧脚本，
+# 但保留 scripts\legacy-by-id.txt 补录的脚本）。本地打包默认同步；CI 用 -SkipBackendBuild 先构建后端（脚本已提交），
+# 此时自动跳过，避免包里的 jar 与脚本不一致；离线打包用 -SkipRpaScriptsSync 关闭。
+$RpaBase = if ($env:RPA_SCRIPTS_BASE_URL) { $env:RPA_SCRIPTS_BASE_URL } else { "https://10.17.1.51/rpa/v1" }
+$SyncRpa = -not ($SkipRpaScriptsSync -or $SkipBackendBuild)
+Write-Host "== 0/4 同步 RPA 脚本（$RpaBase）"
+if ($SyncRpa) {
+  Invoke-Native { python -I scripts/fetch_rpa_scripts.py --base-url $RpaBase --out backend/admin/src/main/resources/lite/scripts/by-id --prune --insecure } "RPA 脚本同步"
+} else {
+  Write-Host "已跳过（-SkipBackendBuild / -SkipRpaScriptsSync），使用仓库里已有的脚本"
+}
 
 Write-Host "== 1/4 后端"
 if (-not $SkipBackendBuild) {
