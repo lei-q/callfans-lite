@@ -35,10 +35,10 @@ else JDK="/Users/leo/path/jdk/Contents/Home"; fi
 # Electron 的架构必须与目标一致（Electron.app 的主程序是单架构 Mach-O）
 ELECTRON_ARCHS="$(lipo -archs desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron)"
 case "$ARCH" in arm64) WANT=arm64;; x64) WANT=x86_64;; esac
-[ "$ELECTRON_ARCHS" = "$WANT" ] || { echo "desktop/node_modules/electron 是 $ELECTRON_ARCHS，目标是 $WANT；请设置 npm_config_arch=$ARCH 后重新 npm ci"; exit 1; }
+[ "$ELECTRON_ARCHS" = "$WANT" ] || { echo "desktop/node_modules/electron 是 ${ELECTRON_ARCHS}，目标是 ${WANT}；请设置 npm_config_arch=$ARCH 后重新 npm ci"; exit 1; }
 # jlink 出的 JRE 架构 = 所用 JDK 的架构，必须与目标一致
 JDK_ARCH="$(file -b "$JDK/bin/java" | grep -o 'arm64\|x86_64' | head -1)"
-[ "$JDK_ARCH" = "$WANT" ] || { echo "JDK（$JDK）是 $JDK_ARCH，目标是 $WANT；请用同架构的 JDK（PACKAGE_JDK）"; exit 1; }
+[ "$JDK_ARCH" = "$WANT" ] || { echo "JDK（${JDK}）是 ${JDK_ARCH}，目标是 ${WANT}；请用同架构的 JDK（PACKAGE_JDK）"; exit 1; }
 
 # ===================== 0/5 同步随包 RPA 脚本 =====================
 # 随包脚本库 backend/admin/src/main/resources/lite/scripts/by-id 是「一个脚本一个文件」，
@@ -50,13 +50,13 @@ JDK_ARCH="$(file -b "$JDK/bin/java" | grep -o 'arm64\|x86_64' | head -1)"
 RPA_SCRIPTS_BASE_URL="${RPA_SCRIPTS_BASE_URL:-https://10.17.1.51/rpa/v1}"
 SYNC_RPA_SCRIPTS=1
 if [ -n "${SKIP_RPA_SCRIPTS_SYNC:-}" ] || [ -n "${SKIP_BACKEND_BUILD:-}" ]; then SYNC_RPA_SCRIPTS=0; fi
-echo "== 0/5 同步 RPA 脚本（$RPA_SCRIPTS_BASE_URL）"
+echo "== 0/5 同步 RPA 脚本（${RPA_SCRIPTS_BASE_URL}）"
 if [ "$SYNC_RPA_SCRIPTS" = "1" ]; then
   python3 -I scripts/fetch_rpa_scripts.py \
     --base-url "$RPA_SCRIPTS_BASE_URL" \
     --out backend/admin/src/main/resources/lite/scripts/by-id \
     --prune --insecure \
-    || { echo "RPA 脚本同步失败（$RPA_SCRIPTS_BASE_URL）。离线打包请设置 SKIP_RPA_SCRIPTS_SYNC=1"; exit 1; }
+    || { echo "RPA 脚本同步失败（${RPA_SCRIPTS_BASE_URL}）。离线打包请设置 SKIP_RPA_SCRIPTS_SYNC=1"; exit 1; }
 else
   echo "已跳过（SKIP_BACKEND_BUILD / SKIP_RPA_SCRIPTS_SYNC），使用仓库里已有的脚本"
 fi

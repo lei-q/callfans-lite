@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从 Redis 官方源码编译 macOS 通用二进制（arm64 + x86_64，不带 TLS，只依赖系统库），输出到 $1（默认 dist/redis-server）。
+# 从 Redis 官方源码编译 macOS 通用二进制（arm64 + x86_64，不带 TLS，只依赖系统库），输出到 ${1}（默认 dist/redis-server）。
 # 源码 sha256 固定为 34e74856cbd66fdb3a684fb349d93961d8c7aa668b06f81fd93ff267d09bc277（已与 download.redis.io 和华为云镜像两处核对一致）。
 # Redis 6.2.x 是 BSD-3-Clause 许可。需要 Xcode 命令行工具（cc、make、lipo）。
 set -euo pipefail

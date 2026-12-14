@@ -13,7 +13,7 @@ need=(com/gy/callfans-tools/1.0.1-SNAPSHOT/callfans-tools-1.0.1-SNAPSHOT.pom
 have_all() { for f in "${need[@]}"; do [ -f "$REPO/$f" ] || return 1; done; }
 
 if have_all; then
-  echo "已有 $REPO，跳过下载"
+  echo "已有 ${REPO}，跳过下载"
 else
   : "${GY_TOOLS_ARCHIVE_URL:?缺少仓库变量 GY_TOOLS_ARCHIVE_URL（内部依赖归档地址，见 backend/libs/README.md）}"
   : "${GY_TOOLS_ARCHIVE_SHA256:?缺少仓库变量 GY_TOOLS_ARCHIVE_SHA256}"
@@ -25,7 +25,7 @@ else
     curl -fsSL --retry 3 -m 300 -o "$tmp/a.tgz" "$GY_TOOLS_ARCHIVE_URL"
   fi
   if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/a.tgz" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/a.tgz" | cut -d' ' -f1); fi
-  [ "$got" = "$GY_TOOLS_ARCHIVE_SHA256" ] || { echo "归档 SHA256 不匹配：期望 $GY_TOOLS_ARCHIVE_SHA256，实际 $got"; exit 1; }
+  [ "$got" = "$GY_TOOLS_ARCHIVE_SHA256" ] || { echo "归档 SHA256 不匹配：期望 ${GY_TOOLS_ARCHIVE_SHA256}，实际 $got"; exit 1; }
   mkdir -p "$REPO"; tar -xzf "$tmp/a.tgz" -C "$REPO"
   have_all || { echo "归档内容不完整"; exit 1; }
   echo "内部依赖已解压到 $REPO"

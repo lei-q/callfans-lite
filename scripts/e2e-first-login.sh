@@ -13,7 +13,7 @@ body(){ printf '{"username":"%s","password":"%s"}' "$1" "$2"; }
 J='Content-Type: application/json'
 ok()   { echo "  PASS  $1"; }
 bad()  { echo "  FAIL  $1  ($2)"; fail=1; }
-check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "期望 $3，实际 $2"; fi; }
+check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "期望 ${3}，实际 $2"; fi; }
 req()  { curl -sS -m 10 -o /tmp/e2e-body.json -w '%{http_code}' "$@" > /tmp/e2e-status; }
 code() { req "$@"; cat /tmp/e2e-status; }
 field(){ python3 -I -c "import json,sys; d=json.load(open('/tmp/e2e-body.json')); print(eval(sys.argv[1]))" "$1" 2>/dev/null; }
@@ -25,7 +25,7 @@ lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1 && { echo "端口 $PORT 已被
 APP_PID=$!
 for i in $(seq 1 120); do grep -q 'Started AdminApplication' "$LOG" 2>/dev/null && break; sleep 1; done
 grep -q 'Started AdminApplication' "$LOG" || { echo "应用没有在 120 秒内启动，日志：$LOG"; tail -20 "$LOG"; exit 1; }
-echo "应用已启动（数据目录 $HOME_DIR）"
+echo "应用已启动（数据目录 ${HOME_DIR}）"
 
 check "初始化前 status.initialized=false"   "$(req $BASE/lite/setup/status; field "d['initialized']")" "False"
 check "初始化前没有任何用户能登录"          "$(req -X POST $BASE/auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"x"}'; field "d.get('code')")" "500"

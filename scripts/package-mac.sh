@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REDIS_BIN="${1:?用法: package-mac.sh /path/to/redis-server [版本号]}"; VERSION="${2:-1.0.0}"
 JDK="${PACKAGE_JDK:-/Users/leo/path/jdk/Contents/Home}"          # 需要带 jmods/jpackage 的 JDK 17+
-[ -x "$JDK/bin/jpackage" ] || { echo "找不到 jpackage：$JDK（用 PACKAGE_JDK 指定）"; exit 1; }
+[ -x "$JDK/bin/jpackage" ] || { echo "找不到 jpackage：${JDK}（用 PACKAGE_JDK 指定）"; exit 1; }
 source scripts/dev-env.sh >/dev/null                              # 编译用 IntelliJ 自带的 JDK/Maven
 
 ( cd backend && mvn -o -q -DskipTests -pl admin -am package )

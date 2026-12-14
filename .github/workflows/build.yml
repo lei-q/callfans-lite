@@ -259,7 +259,7 @@ jobs:
           app="$mnt/CallFans Lite.app/Contents"
           for f in "MacOS/CallFans Lite" "Resources/backend/runtime/bin/java"; do
             a="$(lipo -archs "$app/$f")"; echo "$f: $a"
-            [ "$a" = "$want" ] || { echo "架构不符：$f 是 $a，期望 $want"; exit 1; }
+            [ "$a" = "$want" ] || { echo "架构不符：$f 是 ${a}，期望 $want"; exit 1; }
           done
           lipo -archs "$app/Resources/backend/redis-server"   # 通用二进制，含 arm64 与 x86_64
 
