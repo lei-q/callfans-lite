@@ -15,6 +15,15 @@ callfans:
       home: ${CALLFANS_SCRIPT_HOME:}
       python: ${CALLFANS_PYTHON:python3}
       max-concurrency: 8
+    # 任务执行自动录屏（adb shell screenrecord 分段录制，任务管理 · 查看任务 · 录屏）
+    recording:
+      enabled: ${CALLFANS_RECORDING_ENABLED:true}
+      # 码率（bps）与单段时长（秒，screenrecord 上限 180）
+      bitrate: 2000000
+      segment-seconds: 180
+      # 录像保留天数与单个任务最多分段数（超出不再录）
+      retention-days: 7
+      max-parts: 40
     cloud:
       # 平台账号登录：Keycloak consumer Realm 的公开客户端（授权码 + PKCE，回调为本机回环地址 13200–13209）
       issuer: https://sso.callfansai.com/realms/consumer

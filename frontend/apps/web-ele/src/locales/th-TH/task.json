@@ -128,6 +128,12 @@
     "previewDownload": "ดาวน์โหลดไฟล์",
     "previewTagImage": "รูปภาพ",
     "previewTagSheet": "ตาราง",
-    "previewTagDoc": "เอกสาร"
+    "previewTagDoc": "เอกสาร",
+    "recording": {
+      "tab": "การบันทึกหน้าจอ",
+      "empty": "งานนี้ไม่มีการบันทึกหน้าจอ (บันทึกอัตโนมัติระหว่างรันงาน อุปกรณ์ต้องรองรับ screenrecord)",
+      "part": "ตอนที่ {n}",
+      "unavailable": "สร้างที่อยู่ video ไม่สำเร็จ กรุณาลองใหม่ภายหลัง"
+    }
   }
 }

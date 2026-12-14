@@ -9,6 +9,7 @@ import { Close } from '@element-plus/icons-vue';
 import dayjs from 'dayjs';
 
 import { getTaskLogPageApi } from '#/api';
+import { listTaskRecordings, type TaskRecording } from '#/api/core/task-recording';
 import { formatProcessUrl } from '#/utils/asset-url';
 
 import {
@@ -47,7 +48,7 @@ const visible = computed({
   set: (value) => emit('update:modelValue', value),
 });
 
-const activeTab = ref<'info' | 'logs'>('logs');
+const activeTab = ref<'info' | 'logs' | 'recordings'>('logs');
 const loading = ref(false);
 const logs = ref<TaskLogRow[]>([]);
 /** 用日志 id 保持选中设备，轮询刷新后顺序变化也不会错位 */
@@ -543,6 +544,39 @@ function selectDevice(item: TaskLogRow) {
   selectedId.value = String(item.id);
 }
 
+// ---------------- 任务执行录屏 ----------------
+const recordings = ref<TaskRecording[]>([]);
+const recordingsLoading = ref(false);
+
+async function loadRecordings() {
+  if (!props.task?.id) {
+    recordings.value = [];
+    return;
+  }
+  recordingsLoading.value = true;
+  try {
+    recordings.value = await listTaskRecordings(props.task.id);
+  } catch {
+    recordings.value = [];
+  } finally {
+    recordingsLoading.value = false;
+  }
+}
+
+/** 录像文件大小 */
+function formatSize(bytes: number) {
+  if (!bytes || bytes <= 0) return '-';
+  const mb = bytes / 1024 / 1024;
+  if (mb >= 1) return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'recordings' && recordings.value.length === 0) {
+    void loadRecordings();
+  }
+});
+
 function setDeviceFilter(value: DeviceFilter) {
   deviceFilter.value = value;
 }
@@ -583,7 +617,9 @@ watch(
     deviceFilter.value = 'ALL';
     deviceKeyword.value = '';
     selectedId.value = '';
+    recordings.value = [];
     void loadData();
+    void loadRecordings();
   },
 );
 
@@ -1081,6 +1117,45 @@ onBeforeUnmount(stopAutoRefresh);
                   taskResultText
                 }}</pre>
                 <span v-else class="tdd-info-value">-</span>
+              </div>
+            </div>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane name="recordings">
+          <template #label>
+            {{ $t('task.recording.tab') }}
+            <span class="tdd-tab-count">{{ recordings.length }}</span>
+          </template>
+          <div v-loading="recordingsLoading" class="tdd-body">
+            <div v-if="recordings.length === 0 && !recordingsLoading" class="tdd-empty">
+              {{ $t('task.recording.empty') }}
+            </div>
+            <div v-else class="tdd-recordings">
+              <div
+                v-for="item in recordings"
+                :key="item.id"
+                class="tdd-recording"
+              >
+                <div class="tdd-recording__head">
+                  <span class="tdd-recording__device">{{ item.device }}</span>
+                  <span class="tdd-recording__part">
+                    {{ $t('task.recording.part', { n: item.partNo }) }}
+                  </span>
+                  <span class="tdd-recording__meta">
+                    {{ item.createTime }} · {{ formatSize(item.bytes) }}
+                  </span>
+                </div>
+                <video
+                  v-if="item.url"
+                  class="tdd-recording__video"
+                  :src="item.url"
+                  controls
+                  preload="metadata"
+                />
+                <div v-else class="tdd-recording__meta">
+                  {{ $t('task.recording.unavailable') }}
+                </div>
               </div>
             </div>
           </div>
@@ -1684,5 +1759,51 @@ onBeforeUnmount(stopAutoRefresh);
 .tdd-muted {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.tdd-recordings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 0 16px;
+}
+
+.tdd-recording {
+  padding: 10px 12px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.tdd-recording__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.tdd-recording__device {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.tdd-recording__part {
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: 4px;
+}
+
+.tdd-recording__meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.tdd-recording__video {
+  width: 100%;
+  max-height: 520px;
+  background: #000;
+  border-radius: 6px;
 }
 </style>

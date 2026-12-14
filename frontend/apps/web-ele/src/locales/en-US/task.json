@@ -129,6 +129,12 @@
     "previewDownload": "Download file",
     "previewTagImage": "Image",
     "previewTagSheet": "Table",
-    "previewTagDoc": "Document"
+    "previewTagDoc": "Document",
+    "recording": {
+      "tab": "Recordings",
+      "empty": "No recordings for this task (recorded automatically during execution; the device must support screenrecord)",
+      "part": "Part {n}",
+      "unavailable": "Failed to generate the video URL. Please try again later."
+    }
   }
 }

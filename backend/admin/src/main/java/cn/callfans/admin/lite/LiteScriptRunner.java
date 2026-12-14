@@ -82,6 +82,9 @@ public class LiteScriptRunner {
     private final int timeoutHours;
     private final String redisHost, redisPort, redisPassword;
     private final Semaphore gate;
+    /** 任务执行自动录屏；可选注入（lite.script.enabled 时才有这个 bean，测试构造器里为 null）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LiteTaskRecordingService recording;
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> { var t = new Thread(r, "lite-script"); t.setDaemon(true); return t; });
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
     private final Set<String> busyDevices = ConcurrentHashMap.newKeySet();
@@ -394,6 +397,10 @@ public class LiteScriptRunner {
                 Process p;
                 try { p = pb.start(); } catch (IOException e) { w.write("[lite] 无法启动 Python：" + e.getMessage()); finish(t, "Failed", "无法启动 Python（" + python + "）"); return; }
                 t.process = p;
+                // 任务开始执行即开始录屏（设备不支持时只记日志，不影响任务）
+                if (recording != null) {
+                    try { recording.start(t.id, t.device); } catch (Exception e) { log.debug("启动任务录屏失败：{}", e.toString()); }
+                }
                 if (t.cancelRequested) kill(p);
                 Thread reader = new Thread(() -> {
                     try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -424,6 +431,9 @@ public class LiteScriptRunner {
 
     private void finish(Task t, String state, String remark) {
         t.state = state; t.remark = remark; t.finishTime = System.currentTimeMillis();
+        if (recording != null) {
+            try { recording.stop(t.id); } catch (Exception e) { log.debug("结束任务录屏失败：{}", e.toString()); }
+        }
         Job job = jobs.get(t.id.substring(0, t.id.lastIndexOf('-')));
         if (job != null && job.tasks.stream().noneMatch(x -> "Waiting".equals(x.state) || "Running".equals(x.state))) {
             String st = job.state(), jid = job.id; long end = t.finishTime / 1000;

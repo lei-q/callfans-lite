@@ -130,6 +130,12 @@
     "previewDownload": "下载文件",
     "previewTagImage": "图片",
     "previewTagSheet": "表格",
-    "previewTagDoc": "文档"
+    "previewTagDoc": "文档",
+    "recording": {
+      "tab": "任务录屏",
+      "empty": "该任务没有录屏（任务执行时自动录制，设备需支持 screenrecord）",
+      "part": "第 {n} 段",
+      "unavailable": "录像地址生成失败，请稍后重试"
+    }
   }
 }

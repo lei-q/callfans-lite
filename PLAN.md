@@ -1033,3 +1033,19 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 本次同步（1.0.62）：接口 87 个 PYTHON；更新 62 个文件（60 个真实变更 + 18 个仅 BOM/换行差异）、新增 3 个（`xhs_content_collect`、`xhs_public_opinion`、`doubao_geo_search`），保留 4 个补录脚本，共 91 个。
 - 打包集成：`scripts/package-desktop-mac.sh` 与 `scripts/package-desktop-win.ps1` 在「构建后端」之前新增 **0/5 同步 RPA 脚本** 步骤，本地打包自动拉取并替换（失败即中止）；`SKIP_RPA_SCRIPTS_SYNC=1` / `-SkipRpaScriptsSync` 可离线跳过。`SKIP_BACKEND_BUILD=1`（CI 先构建后端）时自动跳过，避免包里的 jar 与脚本不一致——发版前在本地同步并提交即可。
 - 顺带确认：测试环境 `172.25.1.214:8001` 的脚本比生产旧（共同 id 全部更旧），不能当来源；生产接口未鉴权，仅内网可访问。
+
+## 任务执行自动录屏（2026-12-14）
+- 需求：任务执行时自动录屏，任务管理里点任务可查看。
+- 实现：
+  - `LiteScriptRunner` 在脚本进程启动/结束（含失败、取消、超时）时调用 `LiteTaskRecordingService.start/stop`；
+  - 录制用设备端 `adb shell screenrecord --bit-rate 2Mbps --time-limit 180` 分段（默认最多 40 段），结束时 `pkill -INT screenrecord` 收尾；
+    `adb pull` 回本机后上传到 Lite 本地存储 `task-recordings` 桶（MinIO 模式同样可用），删掉设备端与临时文件；
+  - 元数据表 `lite_task_recording`（启动时按需建表，SQLite / MySQL 通用）；按 `systemTaskId` 关联子任务日志的 `rpa_task_id` 查询；
+  - 接口：`GET /lite/task-recordings?systemTaskId=|rpaTaskId=` 返回签名播放地址；`LiteStorageController` 增加 HTTP Range
+    （206、单次最多 8MB，`<video>` 可拖动进度条）；
+  - 前端：任务管理 → 查看任务 → 「任务录屏」页签，按设备/分段列出并内嵌播放器；五语言文案；
+  - 配置：`callfans.lite.recording.*`（enabled / bitrate / segment-seconds / retention-days / max-parts），每天 4:20 清理过期录像与文件。
+- 验证：单测 5 个（元数据与签名地址、清理、非法 id、mock adb 的完整录制循环）；真实应用里插入一条测试录像后，
+  任务详情「任务录屏」页签显示设备/分段/大小，`<video controls>` 使用签名地址；接口整包 200、`Range` 206 校验通过。
+- 没验证 / 要留意：真实设备上的 screenrecord 没跑（当前 adb 设备都 offline，`adb connect` 被安全策略拦截）；
+  长任务按「多段顺序播放」而非拼接成单文件；不支持 screenrecord 的设备/模拟器会记日志后跳过；录像按 2Mbps 约 15MB/分钟，注意磁盘占用。

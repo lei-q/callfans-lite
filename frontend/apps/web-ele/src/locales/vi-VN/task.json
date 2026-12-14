@@ -128,6 +128,12 @@
     "previewDownload": "Tải tệp xuống",
     "previewTagImage": "Hình ảnh",
     "previewTagSheet": "Bảng",
-    "previewTagDoc": "Tài liệu"
+    "previewTagDoc": "Tài liệu",
+    "recording": {
+      "tab": "Ghi màn hình",
+      "empty": "Nhiệm vụ này không có bản ghi (tự động ghi khi chạy; thiết bị phải hỗ trợ screenrecord)",
+      "part": "Phần {n}",
+      "unavailable": "Không tạo được địa chỉ video, vui lòng thử lại sau."
+    }
   }
 }
