@@ -28,8 +28,13 @@ export function renderMarkdown(text: string): string {
   for (const line of lines) {
     const ul = /^ {0,6}[*-] (.*)$/.exec(line);
     const ol = /^ {0,6}\d{1,3}[).] (.*)$/.exec(line);
+    const h = /^(#{1,3}) (.*)$/.exec(line.trim());
     const m = ul || ol;
-    if (m) {
+    if (h) {
+      close();
+      const level = Math.min(5, (h[1]?.length ?? 1) + 2);
+      out.push(`<h${level}>${inline(h[2] ?? '')}</h${level}>`);
+    } else if (m) {
       const kind = ul ? 'ul' : 'ol';
       if (list !== kind) {
         close();

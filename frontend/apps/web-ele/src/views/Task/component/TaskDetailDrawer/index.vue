@@ -1248,13 +1248,13 @@ onBeforeUnmount(stopAutoRefresh);
         :title="$t('task.aiSummary.title')"
         width="720px"
       >
-        <div v-loading="summaryLoading" class="tdd-summary">
-          <div v-if="summaryError" class="tdd-summary-error">
+        <div v-loading="summaryLoading" class="tdd-ai-summary">
+          <div v-if="summaryError" class="tdd-ai-summary-error">
             {{ summaryError }}
           </div>
           <div
             v-else-if="summaryHtml"
-            class="tdd-summary-body"
+            class="tdd-ai-summary-body"
             v-html="summaryHtml"
           ></div>
           <div v-else-if="!summaryLoading" class="tdd-empty">
@@ -1920,35 +1920,44 @@ onBeforeUnmount(stopAutoRefresh);
   color: var(--el-color-primary);
 }
 
-.tdd-summary {
+.tdd-ai-summary {
   max-height: 60vh;
   min-height: 120px;
   overflow: auto;
 }
 
-.tdd-summary-body {
+.tdd-ai-summary-body {
   font-size: 13px;
   line-height: 1.7;
   color: var(--el-text-color-regular);
 }
 
-.tdd-summary-body :deep(p) {
+.tdd-ai-summary-body :deep(p) {
   margin: 0 0 8px;
 }
 
-.tdd-summary-body :deep(ul),
-.tdd-summary-body :deep(ol) {
+.tdd-ai-summary-body :deep(h3),
+.tdd-ai-summary-body :deep(h4),
+.tdd-ai-summary-body :deep(h5) {
+  margin: 10px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.tdd-ai-summary-body :deep(ul),
+.tdd-ai-summary-body :deep(ol) {
   padding-left: 20px;
   margin: 0 0 8px;
 }
 
-.tdd-summary-body :deep(code) {
+.tdd-ai-summary-body :deep(code) {
   padding: 1px 4px;
   background: var(--el-fill-color-lighter);
   border-radius: 4px;
 }
 
-.tdd-summary-error {
+.tdd-ai-summary-error {
   font-size: 13px;
   color: var(--el-color-danger);
 }

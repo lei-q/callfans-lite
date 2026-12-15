@@ -540,6 +540,14 @@ defineExpose({ loadModels, sendText });
   white-space: normal;
 }
 
+.ai-md :deep(h3),
+.ai-md :deep(h4),
+.ai-md :deep(h5) {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .ai-md :deep(p) {
   margin: 0 0 6px;
 }

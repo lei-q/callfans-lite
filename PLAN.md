@@ -1100,3 +1100,6 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
      `html[data-shell='darwin']` 下的 `.el-overlay/.el-drawer/.el-dialog/.el-popper` 显式 `no-drag`。
   2. `<el-dialog>` 默认渲染在抽屉内部，浮层尺寸为 0（请求在跑但看不到弹窗）。修复：加 `append-to-body`。
 - 验证：用 CDP `Input.dispatchMouseEvent` 真实鼠标事件点击按钮，弹窗出现（720×186，居中），并生成解读内容。
+- 布局修复（用户截图：内容挤成一条窄列）：AI 解读弹窗的容器类名 `.tdd-summary` 与抽屉顶部统计卡片的 grid 样式同名，
+  导致内容宽度只有 129px；改名为 `.tdd-ai-summary*`，宽度恢复 688px。
+  顺带给 markdown 渲染加了 `#/##/###` 标题支持（结论/关键产出/建议显示为小标题），机器人对话同样生效。
