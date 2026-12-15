@@ -154,8 +154,11 @@ export interface BoxScanResult {
  * 不会创建/启动任何容器；只允许私网、最多 512 个地址。
  */
 export async function scanBoxes(params: {
+  /** BMC 端口（ARM_3588 / C_ARM_392000），默认 80 */
+  bmcPort?: number;
   cidr: string;
   concurrency?: number;
+  /** AIBOX 端口，默认 11223 */
   port?: number;
   timeoutMs?: number;
 }): Promise<BoxScanResult> {

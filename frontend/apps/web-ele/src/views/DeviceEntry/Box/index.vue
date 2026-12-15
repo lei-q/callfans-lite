@@ -229,11 +229,31 @@ async function doImport() {
 const scanVisible = ref(false);
 const scanning = ref(false);
 const importingScan = ref(false);
-const scanForm = reactive({ cidr: '172.25.2.0/24', port: 11223 });
+const scanForm = reactive({ bmcPort: 80, cidr: '172.25.2.0/24', port: 11223 });
 const scanResult = ref<BoxScanRow[]>([]);
 const scanScanned = ref(0);
 const selectedIps = ref<string[]>([]);
 const scanNames = reactive<Record<string, string>>({});
+/** 最近一次导入的逐台结果 */
+const scanReport = ref<{ ip: string; ok: boolean }[]>([]);
+
+function exportScanCsv() {
+  if (scanResult.value.length === 0) return;
+  const lines = ['ip,type,devices,exists,name'];
+  scanResult.value.forEach((b) => {
+    lines.push(
+      [b.ip, b.type, b.devices, b.exists ? '1' : '0', scanNames[b.ip] || ''].join(','),
+    );
+  });
+  const blob = new Blob([`\ufeff${lines.join('\n')}`], {
+    type: 'text/csv;charset=utf-8',
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `box-scan-${Date.now()}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 const scanImportForm = reactive({
   manager: '',
   machineRoom: '',
@@ -256,7 +276,11 @@ async function doScan() {
   selectedIps.value = [];
   scanScanned.value = 0;
   try {
-    const r = await scanBoxes({ cidr, port: scanForm.port });
+    const r = await scanBoxes({
+      bmcPort: scanForm.bmcPort,
+      cidr,
+      port: scanForm.port,
+    });
     scanScanned.value = r.scanned || 0;
     scanResult.value = r.boxes || [];
     scanResult.value.forEach((b) => {
@@ -295,6 +319,7 @@ async function doImportScan() {
   importingScan.value = true;
   let ok = 0;
   let fail = 0;
+  scanReport.value = [];
   try {
     for (const b of picked) {
       try {
@@ -310,14 +335,15 @@ async function doImportScan() {
           nodeUser: scanImportForm.nodeUser,
         });
         ok += 1;
+        scanReport.value.push({ ip: b.ip, ok: true });
       } catch {
         fail += 1;
+        scanReport.value.push({ ip: b.ip, ok: false });
       }
     }
     ElMessage.success(
       $t('deviceEntry.box.scanImported', { fail, ok }),
     );
-    scanVisible.value = false;
     pager.pageNum = 1;
     await load();
   } finally {
@@ -590,15 +616,33 @@ async function doImportScan() {
           :placeholder="$t('deviceEntry.box.scanCidrPh')"
           style="width: 240px"
         />
-        <el-input-number
-          v-model="scanForm.port"
-          :max="65535"
-          :min="1"
-          controls-position="right"
-          style="width: 140px"
-        />
+        <el-tooltip :content="$t('deviceEntry.box.scanPortAibox')" placement="top">
+          <el-input-number
+            v-model="scanForm.port"
+            :max="65535"
+            :min="1"
+            controls-position="right"
+            style="width: 130px"
+          />
+        </el-tooltip>
+        <el-tooltip :content="$t('deviceEntry.box.scanPortBmc')" placement="top">
+          <el-input-number
+            v-model="scanForm.bmcPort"
+            :max="65535"
+            :min="1"
+            controls-position="right"
+            style="width: 130px"
+          />
+        </el-tooltip>
         <el-button type="primary" :loading="scanning" @click="doScan">
           {{ $t('deviceEntry.box.scanStart') }}
+        </el-button>
+        <el-button
+          v-if="scanResult.length > 0"
+          plain
+          @click="exportScanCsv"
+        >
+          {{ $t('deviceEntry.box.scanExport') }}
         </el-button>
         <span v-if="scanScanned > 0" class="box-tip">
           {{ $t('deviceEntry.box.scanScanned', { n: scanScanned }) }}
@@ -657,6 +701,20 @@ async function doImportScan() {
           </template>
         </el-table-column>
       </el-table>
+
+      <div v-if="scanReport.length > 0" class="scan-report">
+        <div class="box-tip">{{ $t('deviceEntry.box.scanReport') }}</div>
+        <div class="scan-report-list">
+          <el-tag
+            v-for="r in scanReport"
+            :key="r.ip"
+            :type="r.ok ? 'success' : 'danger'"
+            size="small"
+          >
+            {{ r.ip }} {{ r.ok ? '✓' : '✕' }}
+          </el-tag>
+        </div>
+      </div>
 
       <div class="scan-import">
         <el-input
@@ -729,5 +787,15 @@ async function doImportScan() {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
+}
+
+.scan-report {
+  margin-top: 10px;
+}
+
+.scan-report-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 </style>

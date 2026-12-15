@@ -1112,3 +1112,8 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   前端盒子页新增「扫描录入」弹窗：扫描、勾选、逐行改名、统一填节点账号/机房/管理员，确认后复用 `/mcc/api/arm/update` 逐台创建，
   创建后由现有 Spring 事件链路（ARM_TOPIC_ADD → 节点 → NODE_TOPIC_ADD → 设备）自动同步节点与设备。
 - 范围：本期只识别 AIBOX_L02；ARM_3588 / C_ARM_392000 / ARM_3399 需要 BMC/SSH 或网段规则，后续再做。
+- P1（同日）：扫描支持 BMC 盒子——除 AIBOX（11223）外，再探测 BMC 端口（默认 80，可改）：
+  `GET /bmc/board/list` 返回 code=0 → C_ARM_392000（带 `mobile.c_arm_392000.bmc_cookie`）；
+  `GET /cgi-bin/bmcc.cgi?getnodes` 返回 JSON/数组 → ARM_3588。均只读。
+  前端：AIBOX/BMC 端口可调、扫描结果可导出 CSV、导入后显示逐台结果（成功/失败）。
+  验证：本地假 BMC（18080）分别模拟 392000 与 3588，接口都能正确识别类型与数量。
