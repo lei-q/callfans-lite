@@ -1117,3 +1117,4 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   `GET /cgi-bin/bmcc.cgi?getnodes` 返回 JSON/数组 → ARM_3588。均只读。
   前端：AIBOX/BMC 端口可调、扫描结果可导出 CSV、导入后显示逐台结果（成功/失败）。
   验证：本地假 BMC（18080）分别模拟 392000 与 3588，接口都能正确识别类型与数量。
+- 按用户要求（2026-12-15）扫描只保留 AIBOX：去掉 BMC（392000/3588）探测与 BMC 端口输入；导出 CSV、导入逐台结果保留。

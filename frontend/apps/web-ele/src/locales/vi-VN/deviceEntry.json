@@ -99,7 +99,6 @@
       "scanConfirm": "Nhập {n} hộp? Sau khi nhập sẽ đồng bộ thiết bị theo node, có thể mất thời gian.",
       "scanImported": "Nhập xong: thành công {ok}, thất bại {fail}",
       "scanPortAibox": "Cổng AIBOX (mặc định 11223)",
-      "scanPortBmc": "Cổng BMC (mặc định 80)",
       "scanExport": "Xuất CSV",
       "scanReport": "Kết quả nhập"
     }

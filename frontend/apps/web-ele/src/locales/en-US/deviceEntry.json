@@ -99,7 +99,6 @@
       "scanConfirm": "Import {n} box(es)? Devices will be synced afterwards and may take a while.",
       "scanImported": "Import finished: {ok} succeeded, {fail} failed",
       "scanPortAibox": "AIBOX port (default 11223)",
-      "scanPortBmc": "BMC port (default 80)",
       "scanExport": "Export CSV",
       "scanReport": "Import result"
     }

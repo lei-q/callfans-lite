@@ -229,7 +229,7 @@ async function doImport() {
 const scanVisible = ref(false);
 const scanning = ref(false);
 const importingScan = ref(false);
-const scanForm = reactive({ bmcPort: 80, cidr: '172.25.2.0/24', port: 11223 });
+const scanForm = reactive({ cidr: '172.25.2.0/24', port: 11223 });
 const scanResult = ref<BoxScanRow[]>([]);
 const scanScanned = ref(0);
 const selectedIps = ref<string[]>([]);
@@ -276,11 +276,7 @@ async function doScan() {
   selectedIps.value = [];
   scanScanned.value = 0;
   try {
-    const r = await scanBoxes({
-      bmcPort: scanForm.bmcPort,
-      cidr,
-      port: scanForm.port,
-    });
+    const r = await scanBoxes({ cidr, port: scanForm.port });
     scanScanned.value = r.scanned || 0;
     scanResult.value = r.boxes || [];
     scanResult.value.forEach((b) => {
@@ -619,15 +615,6 @@ async function doImportScan() {
         <el-tooltip :content="$t('deviceEntry.box.scanPortAibox')" placement="top">
           <el-input-number
             v-model="scanForm.port"
-            :max="65535"
-            :min="1"
-            controls-position="right"
-            style="width: 130px"
-          />
-        </el-tooltip>
-        <el-tooltip :content="$t('deviceEntry.box.scanPortBmc')" placement="top">
-          <el-input-number
-            v-model="scanForm.bmcPort"
             :max="65535"
             :min="1"
             controls-position="right"

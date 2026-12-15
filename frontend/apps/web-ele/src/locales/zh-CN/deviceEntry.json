@@ -99,7 +99,6 @@
       "scanConfirm": "确认录入 {n} 台盒子？录入后会按节点同步设备，可能较慢。",
       "scanImported": "导入完成：成功 {ok} 台，失败 {fail} 台",
       "scanPortAibox": "AIBOX 端口（默认 11223）",
-      "scanPortBmc": "BMC 端口（默认 80）",
       "scanExport": "导出 CSV",
       "scanReport": "导入结果"
     }

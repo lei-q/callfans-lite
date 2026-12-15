@@ -292,10 +292,8 @@ public class LiteDeviceEntryController {
         return guard(req, () -> {
             String cidr = body == null ? "" : body.path("cidr").asText("").trim();
             int port = body == null ? 11223 : body.path("port").asInt(11223);
-            int bmcPort = body == null ? 80 : body.path("bmcPort").asInt(80);
             int timeoutMs = body == null ? 400 : body.path("timeoutMs").asInt(400);
             int concurrency = body == null ? 32 : body.path("concurrency").asInt(32);
-            String bmcCookie = env.getProperty("mobile.c_arm_392000.bmc_cookie", "");
             Matcher m = CIDR.matcher(cidr);
             if (!m.matches()) throw bad("网段格式不对，例如 172.25.2.0/24");
             long base = ipToLong(m.group(1));
@@ -318,7 +316,7 @@ public class LiteDeviceEntryController {
             ExecutorService pool = Executors.newFixedThreadPool(workers);
             try {
                 List<Future<Map<String, Object>>> futures = new ArrayList<>();
-                for (String ip : ips) futures.add(pool.submit(() -> probeBox(ip, port, bmcPort, connectTimeout, bmcCookie)));
+                for (String ip : ips) futures.add(pool.submit(() -> probeAibox(ip, port, connectTimeout)));
                 List<Map<String, Object>> boxes = new ArrayList<>();
                 for (Future<Map<String, Object>> f : futures) {
                     try {
@@ -340,13 +338,6 @@ public class LiteDeviceEntryController {
                 pool.shutdownNow();
             }
         });
-    }
-
-    /** 单个地址：先按 AIBOX（11223）识别，再按 BMC（默认 80）识别；都不是返回 null。 */
-    private static Map<String, Object> probeBox(String ip, int aiboxPort, int bmcPort, int connectTimeout, String bmcCookie) {
-        Map<String, Object> aibox = probeAibox(ip, aiboxPort, connectTimeout);
-        if (aibox != null) return aibox;
-        return probeBmc(ip, bmcPort, connectTimeout, bmcCookie);
     }
 
     private static boolean tcpOpen(String ip, int port, int timeoutMs) {
@@ -385,64 +376,6 @@ public class LiteDeviceEntryController {
             // 端口开着但不是 AIBOX
             return null;
         }
-    }
-
-    /**
-     * BMC 盒子（默认 80 端口）：
-     * <ul>
-     *   <li>C_ARM_392000：{@code GET /bmc/board/list} 返回 JSON code=0（需要配置 BMC cookie）；</li>
-     *   <li>ARM_3588：{@code GET /cgi-bin/bmcc.cgi?getnodes} 返回 JSON/数组。</li>
-     * </ul>
-     * 只读接口，不做任何重启/操作。
-     */
-    private static Map<String, Object> probeBmc(String ip, int bmcPort, int connectTimeout, String cookie) {
-        if (!tcpOpen(ip, bmcPort, connectTimeout)) return null;
-        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
-        try {
-            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://" + ip + ":" + bmcPort
-                            + "/bmc/board/list?pageNo=0&pageSize=100"))
-                    .timeout(Duration.ofSeconds(3));
-            if (cookie != null && !cookie.isBlank()) b.header("Cookie", cookie);
-            HttpResponse<String> resp = client.send(b.GET().build(), HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 == 2) {
-                String body = resp.body() == null ? "" : resp.body().trim();
-                if (body.startsWith("{")) {
-                    JsonNode root = SCAN_JSON.readTree(body);
-                    if (root.path("code").asInt(-1) == 0) {
-                        JsonNode data = root.path("data");
-                        int devices = 0;
-                        if (data.isArray()) devices = data.size();
-                        else if (data.path("records").isArray()) devices = data.path("records").size();
-                        else if (data.hasNonNull("total")) devices = data.path("total").asInt(0);
-                        return box(ip, "C_ARM_392000", devices, bmcPort);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-            // 不是 392000，继续试 3588
-        }
-        try {
-            HttpResponse<String> resp = client.send(HttpRequest.newBuilder(URI.create("http://" + ip + ":" + bmcPort
-                            + "/cgi-bin/bmcc.cgi?getnodes"))
-                    .timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 == 2) {
-                String body = resp.body() == null ? "" : resp.body().trim();
-                if (body.startsWith("{") || body.startsWith("[")) {
-                    int devices = 0;
-                    try {
-                        JsonNode root = SCAN_JSON.readTree(body);
-                        if (root.isArray()) devices = root.size();
-                        else if (root.path("data").isArray()) devices = root.path("data").size();
-                    } catch (Exception ignored) {
-                        // 计数失败不影响识别
-                    }
-                    return box(ip, "ARM_3588", devices, bmcPort);
-                }
-            }
-        } catch (Exception ignored) {
-            // 不是 3588
-        }
-        return null;
     }
 
     private static Map<String, Object> box(String ip, String type, int devices, int port) {

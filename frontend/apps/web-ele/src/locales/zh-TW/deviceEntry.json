@@ -99,7 +99,6 @@
       "scanConfirm": "確認錄入 {n} 台盒子？錄入後會按節點同步設備，可能較慢。",
       "scanImported": "匯入完成：成功 {ok} 台，失敗 {fail} 台",
       "scanPortAibox": "AIBOX 連接埠（預設 11223）",
-      "scanPortBmc": "BMC 連接埠（預設 80）",
       "scanExport": "匯出 CSV",
       "scanReport": "匯入結果"
     }
