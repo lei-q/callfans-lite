@@ -1077,3 +1077,9 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 顺手修 `import_csv.py`：清理「本机」伪设备/分组/节点的 DELETE 原来无条件执行，只导入表单表时会把本机设备一起删掉；改为只在导入对应表时执行，冻结执行中任务同理。
 - 验证：`POST /social/dynamic/form/page {appId: TikTok}` 返回 22 条任务类型（养号、发帖、直播互动、评论、采集等）；本机设备/分组未被删除。
 - 遗留：CSV 里有 8 个 appId 在本地 `social_application_management` 不存在（2054084623566364675/676/677/678/679/683/684/685/687/688 等），这些表单在界面里看不到；另有 11 行 application_management_id 为空。需要再导入最新的应用管理表。
+
+## 录屏与日志联动已按用户要求移除（2026-12-15）
+- 用户反馈「还是不行，这个功能不要了」，已 revert `fb85f6a`（日志抽屉播放器/点行跳转、任务列表录屏图标、started_at/duration、/exists 接口）
+  和 `6d36673`（关键事件时间轴 + 日志搜索）。
+- 保留：任务执行自动录屏本身、任务详情「任务录屏」页签、录屏设置与保留天数提示。
+- 数据库里已加的 `started_at` / `duration_ms` 列和旧数据保留（不再读写，无害）。
