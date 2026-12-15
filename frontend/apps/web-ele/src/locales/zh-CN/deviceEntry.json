@@ -86,7 +86,18 @@
       "cancel": "取消",
       "search": "查询",
       "reset": "重置",
-      "import": "导入"
+      "import": "导入",
+      "scanTitle": "扫描录入",
+      "scanCidrPh": "网段，如 172.25.2.0/24",
+      "scanStart": "扫描",
+      "scanScanned": "已探测 {n} 个地址",
+      "scanHint": "只读探测 AIBOX 的 11223 接口（不会创建/启动容器）；只支持内网网段，最多 512 个地址。",
+      "scanEmpty": "这个网段里没有发现 AIBOX 盒子",
+      "scanExists": "已录入",
+      "scanNew": "新发现",
+      "scanSelectNone": "请先勾选要录入的盒子",
+      "scanConfirm": "确认录入 {n} 台盒子？录入后会按节点同步设备，可能较慢。",
+      "scanImported": "导入完成：成功 {ok} 台，失败 {fail} 台"
     }
   }
 }

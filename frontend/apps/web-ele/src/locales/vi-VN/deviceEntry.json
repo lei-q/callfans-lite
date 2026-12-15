@@ -86,7 +86,18 @@
       "cancel": "Cancel",
       "search": "Search",
       "reset": "Reset",
-      "import": "Import"
+      "import": "Import",
+      "scanTitle": "Quét và nhập",
+      "scanCidrPh": "Dải IP, ví dụ 172.25.2.0/24",
+      "scanStart": "Quét",
+      "scanScanned": "Đã dò {n} địa chỉ",
+      "scanHint": "Chỉ đọc cổng 11223 của AIBOX (không tạo/khởi động container); chỉ hỗ trợ mạng nội bộ, tối đa 512 địa chỉ.",
+      "scanEmpty": "Không tìm thấy AIBOX trong dải này",
+      "scanExists": "Đã nhập",
+      "scanNew": "Mới",
+      "scanSelectNone": "Hãy chọn ít nhất một hộp để nhập",
+      "scanConfirm": "Nhập {n} hộp? Sau khi nhập sẽ đồng bộ thiết bị theo node, có thể mất thời gian.",
+      "scanImported": "Nhập xong: thành công {ok}, thất bại {fail}"
     }
   }
 }

@@ -1103,3 +1103,12 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 布局修复（用户截图：内容挤成一条窄列）：AI 解读弹窗的容器类名 `.tdd-summary` 与抽屉顶部统计卡片的 grid 样式同名，
   导致内容宽度只有 129px；改名为 `.tdd-ai-summary*`，宽度恢复 688px。
   顺带给 markdown 渲染加了 `#/##/###` 标题支持（结论/关键产出/建议显示为小标题），机器人对话同样生效。
+
+## 盒子「扫描录入」：输入网段自动发现 AIBOX（2026-12-15）
+- 需求：设备录入 · 盒子页输入 IP 段，自动识别网段里的盒子并批量录入。
+- 实现：`POST /lite/devices/box/scan`（仅回环 + 登录）：CIDR 校验（只允许私网、/23~/32、最多 512 个地址）→
+  并发 TCP 探测 11223 → 对端口开着的调只读接口 `POST /containers {"opType":"info","status":"all"}`
+  确认是 AIBOX 并取设备数（绝不创建/启动容器）→ 按 address 标记「已录入」。
+  前端盒子页新增「扫描录入」弹窗：扫描、勾选、逐行改名、统一填节点账号/机房/管理员，确认后复用 `/mcc/api/arm/update` 逐台创建，
+  创建后由现有 Spring 事件链路（ARM_TOPIC_ADD → 节点 → NODE_TOPIC_ADD → 设备）自动同步节点与设备。
+- 范围：本期只识别 AIBOX_L02；ARM_3588 / C_ARM_392000 / ARM_3399 需要 BMC/SSH 或网段规则，后续再做。

@@ -6,7 +6,7 @@
 import type { FormInstance, FormRules } from 'element-plus';
 
 import type { ArmServerForm } from '#/api/core/arm-server';
-import type { BoxRow } from '#/api/core/device-entry';
+import type { BoxRow, BoxScanRow } from '#/api/core/device-entry';
 
 import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -24,7 +24,7 @@ import {
   downloadTemplate,
   uploadXlsx,
 } from '#/api/core/arm-server';
-import { fetchBoxPage } from '#/api/core/device-entry';
+import { fetchBoxPage, scanBoxes } from '#/api/core/device-entry';
 
 defineOptions({ name: 'DeviceEntryBox' });
 
@@ -224,6 +224,106 @@ async function doImport() {
     importing.value = false;
   }
 }
+
+// ---- 网段扫描录入（只识别 AIBOX，只读探测）
+const scanVisible = ref(false);
+const scanning = ref(false);
+const importingScan = ref(false);
+const scanForm = reactive({ cidr: '172.25.2.0/24', port: 11223 });
+const scanResult = ref<BoxScanRow[]>([]);
+const scanScanned = ref(0);
+const selectedIps = ref<string[]>([]);
+const scanNames = reactive<Record<string, string>>({});
+const scanImportForm = reactive({
+  manager: '',
+  machineRoom: '',
+  nodePasswd: 'linaro',
+  nodeUser: 'linaro',
+});
+
+function openScan() {
+  scanVisible.value = true;
+  scanResult.value = [];
+  scanScanned.value = 0;
+  selectedIps.value = [];
+}
+
+async function doScan() {
+  const cidr = scanForm.cidr.trim();
+  if (!cidr) return ElMessage.warning($t('deviceEntry.box.scanCidrPh'));
+  scanning.value = true;
+  scanResult.value = [];
+  selectedIps.value = [];
+  scanScanned.value = 0;
+  try {
+    const r = await scanBoxes({ cidr, port: scanForm.port });
+    scanScanned.value = r.scanned || 0;
+    scanResult.value = r.boxes || [];
+    scanResult.value.forEach((b) => {
+      const last = b.ip.split('.').pop() || '';
+      scanNames[b.ip] = `aibox-${last}`;
+    });
+    selectedIps.value = scanResult.value
+      .filter((b) => !b.exists)
+      .map((b) => b.ip);
+    if (scanResult.value.length === 0) {
+      ElMessage.info($t('deviceEntry.box.scanEmpty'));
+    }
+  } catch {
+    // 业务错误由请求拦截器提示
+  } finally {
+    scanning.value = false;
+  }
+}
+
+async function doImportScan() {
+  const picked = scanResult.value.filter(
+    (b) => !b.exists && selectedIps.value.includes(b.ip),
+  );
+  if (picked.length === 0) {
+    return ElMessage.warning($t('deviceEntry.box.scanSelectNone'));
+  }
+  try {
+    await ElMessageBox.confirm(
+      $t('deviceEntry.box.scanConfirm', { n: picked.length }),
+      $t('deviceEntry.box.scanTitle'),
+      { type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  importingScan.value = true;
+  let ok = 0;
+  let fail = 0;
+  try {
+    for (const b of picked) {
+      try {
+        await armSaveApi({
+          address: b.ip,
+          armName: scanNames[b.ip] || `aibox-${b.ip.split('.').pop()}`,
+          armPort: String(b.port || scanForm.port),
+          chipCode: b.type || 'AIBOX_L02',
+          description: 'Lite 网段扫描录入',
+          machineRoom: scanImportForm.machineRoom,
+          manager: scanImportForm.manager,
+          nodePasswd: scanImportForm.nodePasswd,
+          nodeUser: scanImportForm.nodeUser,
+        });
+        ok += 1;
+      } catch {
+        fail += 1;
+      }
+    }
+    ElMessage.success(
+      $t('deviceEntry.box.scanImported', { fail, ok }),
+    );
+    scanVisible.value = false;
+    pager.pageNum = 1;
+    await load();
+  } finally {
+    importingScan.value = false;
+  }
+}
 </script>
 
 <template>
@@ -264,6 +364,9 @@ async function doImport() {
         </el-button>
         <el-button type="primary" plain @click="importVisible = true">
           {{ $t('deviceEntry.box.import') }}
+        </el-button>
+        <el-button type="success" plain @click="openScan">
+          {{ $t('deviceEntry.box.scanTitle') }}
         </el-button>
       </div>
       <el-table
@@ -473,6 +576,127 @@ async function doImport() {
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="scanVisible"
+      :title="$t('deviceEntry.box.scanTitle')"
+      width="900px"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <div class="scan-bar">
+        <el-input
+          v-model="scanForm.cidr"
+          :placeholder="$t('deviceEntry.box.scanCidrPh')"
+          style="width: 240px"
+        />
+        <el-input-number
+          v-model="scanForm.port"
+          :max="65535"
+          :min="1"
+          controls-position="right"
+          style="width: 140px"
+        />
+        <el-button type="primary" :loading="scanning" @click="doScan">
+          {{ $t('deviceEntry.box.scanStart') }}
+        </el-button>
+        <span v-if="scanScanned > 0" class="box-tip">
+          {{ $t('deviceEntry.box.scanScanned', { n: scanScanned }) }}
+        </span>
+      </div>
+      <p class="box-tip">{{ $t('deviceEntry.box.scanHint') }}</p>
+
+      <el-table
+        v-loading="scanning"
+        :data="scanResult"
+        max-height="340"
+        style="width: 100%"
+      >
+        <el-table-column width="46">
+          <template #default="{ row }">
+            <el-checkbox
+              v-model="selectedIps"
+              :disabled="row.exists"
+              :value="row.ip"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="ip"
+          :label="$t('deviceEntry.box.ip')"
+          width="150"
+        />
+        <el-table-column
+          prop="type"
+          :label="$t('deviceEntry.box.chip')"
+          width="120"
+        />
+        <el-table-column
+          prop="devices"
+          :label="$t('deviceEntry.box.deviceNum')"
+          width="100"
+        />
+        <el-table-column width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.exists ? 'info' : 'success'" size="small">
+              {{
+                row.exists
+                  ? $t('deviceEntry.box.scanExists')
+                  : $t('deviceEntry.box.scanNew')
+              }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="$t('deviceEntry.box.name')">
+          <template #default="{ row }">
+            <el-input
+              v-model="scanNames[row.ip]"
+              :disabled="row.exists"
+              size="small"
+            />
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="scan-import">
+        <el-input
+          v-model="scanImportForm.nodeUser"
+          :placeholder="$t('deviceEntry.box.nodeUser')"
+          style="width: 150px"
+        />
+        <el-input
+          v-model="scanImportForm.nodePasswd"
+          :placeholder="$t('deviceEntry.box.nodePasswd')"
+          show-password
+          style="width: 150px"
+          type="password"
+        />
+        <el-input
+          v-model="scanImportForm.machineRoom"
+          :placeholder="$t('deviceEntry.box.room')"
+          style="width: 140px"
+        />
+        <el-input
+          v-model="scanImportForm.manager"
+          :placeholder="$t('deviceEntry.box.manager')"
+          style="width: 140px"
+        />
+      </div>
+
+      <template #footer>
+        <el-button @click="scanVisible = false">
+          {{ $t('deviceEntry.box.cancel') }}
+        </el-button>
+        <el-button
+          type="primary"
+          :disabled="selectedIps.length === 0"
+          :loading="importingScan"
+          @click="doImportScan"
+        >
+          {{ $t('deviceEntry.box.scanImport', { n: selectedIps.length }) }}
+        </el-button>
+      </template>
+    </el-dialog>
   </Page>
 </template>
 
@@ -490,5 +714,20 @@ async function doImport() {
   margin: 0 0 8px;
   color: var(--el-text-color-secondary);
   font-size: 13px;
+}
+
+.scan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.scan-import {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 </style>

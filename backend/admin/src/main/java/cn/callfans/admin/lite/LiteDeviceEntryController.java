@@ -3,6 +3,7 @@ package cn.callfans.admin.lite;
 import cn.callfans.commons.exception.BusinessException;
 import cn.callfans.mobile.api.service.arm.IArmNodesService;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,8 +13,20 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 「设备录入」：真机（USB/局域网）、云机（开放平台 AK/SK 同步）的录入接口。
@@ -260,6 +273,134 @@ public class LiteDeviceEntryController {
             m.put("pageSize", size);
             return m;
         });
+    }
+
+    // ------------------------------------------------------------------ 盒子网段扫描
+
+    private static final Pattern CIDR = Pattern.compile("^(\\d{1,3}(?:\\.\\d{1,3}){3})/(\\d{1,2})$");
+    private static final ObjectMapper SCAN_JSON = new ObjectMapper();
+
+    /**
+     * 扫描网段里的 AIBOX 盒子（只读）。
+     * <p>
+     * 对网段内每个地址做 TCP 探测（默认 11223），端口开着再调盒子只读接口
+     * {@code POST /containers {"opType":"info","status":"all"}} 确认是盒子并取设备数量；
+     * <b>不会创建/启动/停止任何容器</b>。只允许 RFC1918 私网、最多 512 个地址。
+     */
+    @PostMapping("/box/scan")
+    public ResponseEntity<?> scanBoxes(@RequestBody(required = false) JsonNode body, HttpServletRequest req) {
+        return guard(req, () -> {
+            String cidr = body == null ? "" : body.path("cidr").asText("").trim();
+            int port = body == null ? 11223 : body.path("port").asInt(11223);
+            int timeoutMs = body == null ? 400 : body.path("timeoutMs").asInt(400);
+            int concurrency = body == null ? 32 : body.path("concurrency").asInt(32);
+            Matcher m = CIDR.matcher(cidr);
+            if (!m.matches()) throw bad("网段格式不对，例如 172.25.2.0/24");
+            long base = ipToLong(m.group(1));
+            int prefix = Integer.parseInt(m.group(2));
+            if (prefix < 23 || prefix > 32) throw bad("网段太大或太小：只支持 /23 ~ /32（最多 512 个地址）");
+            if (!isPrivate(base)) throw bad("只允许扫描内网地址（10/8、172.16/12、192.168/16）");
+            if (port < 1 || port > 65535) throw bad("端口不对");
+            int connectTimeout = Math.max(100, Math.min(3000, timeoutMs));
+            int workers = Math.max(4, Math.min(64, concurrency));
+
+            long size = 1L << (32 - prefix);
+            long first = prefix >= 31 ? base : base + 1;
+            long last = prefix >= 31 ? base + size - 1 : base + size - 2;
+            List<String> ips = new ArrayList<>();
+            for (long v = first; v <= last; v++) ips.add(longToIp(v));
+
+            Set<String> existing = new HashSet<>(jdbc.queryForList(
+                    "SELECT address FROM mobile_arm_server WHERE deleted=0", String.class));
+
+            ExecutorService pool = Executors.newFixedThreadPool(workers);
+            try {
+                List<Future<Map<String, Object>>> futures = new ArrayList<>();
+                for (String ip : ips) futures.add(pool.submit(() -> probeBox(ip, port, connectTimeout)));
+                List<Map<String, Object>> boxes = new ArrayList<>();
+                for (Future<Map<String, Object>> f : futures) {
+                    try {
+                        Map<String, Object> r = f.get();
+                        if (r != null) boxes.add(r);
+                    } catch (Exception ignored) {
+                        // 单个地址探测失败不影响整体
+                    }
+                }
+                boxes.sort(Comparator.comparing(b -> ipToLong(String.valueOf(b.get("ip")))));
+                boxes.forEach(b -> b.put("exists", existing.contains(b.get("ip"))));
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("cidr", cidr);
+                out.put("scanned", ips.size());
+                out.put("boxes", boxes);
+                log.info("盒子扫描完成：{} 个地址，发现 {} 台", ips.size(), boxes.size());
+                return out;
+            } finally {
+                pool.shutdownNow();
+            }
+        });
+    }
+
+    /** 单个地址：先 TCP 探测，再用只读 info 接口确认并取设备数；不是盒子返回 null。 */
+    private static Map<String, Object> probeBox(String ip, int port, int connectTimeout) {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(ip, port), connectTimeout);
+        } catch (Exception e) {
+            return null;
+        }
+        try {
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://" + ip + ":" + port + "/containers"))
+                    .timeout(Duration.ofSeconds(4))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"opType\":\"info\",\"status\":\"all\"}"))
+                    .build();
+            HttpResponse<String> resp = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) return null;
+            JsonNode root = SCAN_JSON.readTree(resp.body());
+            if (!"0".equals(root.path("code").asText(""))) return null;
+            String info = root.path("info").asText("");
+            int devices = 0;
+            String trimmed = info.trim();
+            if (trimmed.startsWith("[")) {
+                String cleaned = trimmed.replace("\\n\\t\\t\\", "").replace("\\n\\t", "").replace("\\n", "");
+                JsonNode arr = SCAN_JSON.readTree(cleaned);
+                if (arr.isArray()) devices = arr.size();
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ip", ip);
+            m.put("type", "AIBOX_L02");
+            m.put("devices", devices);
+            m.put("port", port);
+            return m;
+        } catch (Exception e) {
+            // 端口开着但不是 AIBOX：不当作盒子
+            return null;
+        }
+    }
+
+    private static long ipToLong(String ip) {
+        String[] parts = ip.split("\\.");
+        long v = 0;
+        for (String p : parts) {
+            int n = Integer.parseInt(p);
+            if (n < 0 || n > 255) throw bad("IP 不合法：" + ip);
+            v = (v << 8) | n;
+        }
+        return v & 0xFFFFFFFFL;
+    }
+
+    private static String longToIp(long v) {
+        return ((v >> 24) & 0xFF) + "." + ((v >> 16) & 0xFF) + "." + ((v >> 8) & 0xFF) + "." + (v & 0xFF);
+    }
+
+    private static boolean isPrivate(long v) {
+        long a = (v >> 24) & 0xFF;
+        if (a == 10) return true;
+        if (a == 172) {
+            long b = (v >> 16) & 0xFF;
+            return b >= 16 && b <= 31;
+        }
+        return a == 192 && ((v >> 16) & 0xFF) == 168;
     }
 
     // ------------------------------------------------------------------

@@ -86,7 +86,18 @@
       "cancel": "Cancel",
       "search": "Search",
       "reset": "Reset",
-      "import": "Import"
+      "import": "Import",
+      "scanTitle": "Scan & import",
+      "scanCidrPh": "CIDR, e.g. 172.25.2.0/24",
+      "scanStart": "Scan",
+      "scanScanned": "{n} addresses probed",
+      "scanHint": "Read-only probe of the AIBOX port 11223 (never creates/starts containers). Private networks only, up to 512 addresses.",
+      "scanEmpty": "No AIBOX found in this range",
+      "scanExists": "Imported",
+      "scanNew": "New",
+      "scanSelectNone": "Select at least one box to import",
+      "scanConfirm": "Import {n} box(es)? Devices will be synced afterwards and may take a while.",
+      "scanImported": "Import finished: {ok} succeeded, {fail} failed"
     }
   }
 }

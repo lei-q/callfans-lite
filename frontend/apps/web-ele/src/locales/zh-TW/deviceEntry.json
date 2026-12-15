@@ -86,7 +86,18 @@
       "cancel": "Cancel",
       "search": "Search",
       "reset": "Reset",
-      "import": "Import"
+      "import": "Import",
+      "scanTitle": "掃描錄入",
+      "scanCidrPh": "網段，如 172.25.2.0/24",
+      "scanStart": "掃描",
+      "scanScanned": "已探測 {n} 個位址",
+      "scanHint": "只讀探測 AIBOX 的 11223 介面（不會建立/啟動容器）；只支援內網網段，最多 512 個位址。",
+      "scanEmpty": "這個網段裡沒有發現 AIBOX 盒子",
+      "scanExists": "已錄入",
+      "scanNew": "新發現",
+      "scanSelectNone": "請先勾選要錄入的盒子",
+      "scanConfirm": "確認錄入 {n} 台盒子？錄入後會按節點同步設備，可能較慢。",
+      "scanImported": "匯入完成：成功 {ok} 台，失敗 {fail} 台"
     }
   }
 }

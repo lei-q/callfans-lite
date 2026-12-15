@@ -128,3 +128,38 @@ export async function fetchBoxPage(
 ): Promise<BoxPage> {
   return payload<BoxPage>(await client.get('/box', { params }));
 }
+
+/** 扫描到的盒子 */
+export interface BoxScanRow {
+  /** 设备数量（盒子只读接口返回） */
+  devices: number;
+  /** 是否已经录入过（按 address 去重） */
+  exists: boolean;
+  ip: string;
+  /** 盒子只读接口端口 */
+  port: number;
+  /** 目前只识别 AIBOX_L02 */
+  type: string;
+}
+
+export interface BoxScanResult {
+  boxes: BoxScanRow[];
+  cidr: string;
+  /** 实际探测的地址数 */
+  scanned: number;
+}
+
+/**
+ * 扫描内网网段里的 AIBOX 盒子（只读）：TCP 探测 11223 → POST /containers {opType:info}，
+ * 不会创建/启动任何容器；只允许私网、最多 512 个地址。
+ */
+export async function scanBoxes(params: {
+  cidr: string;
+  concurrency?: number;
+  port?: number;
+  timeoutMs?: number;
+}): Promise<BoxScanResult> {
+  return payload<BoxScanResult>(
+    await client.post('/box/scan', params, { timeout: 180_000 }),
+  );
+}
