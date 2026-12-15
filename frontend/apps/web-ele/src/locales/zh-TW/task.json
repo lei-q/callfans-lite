@@ -140,10 +140,7 @@
       "logSeekHint": "點擊日誌行可跳到對應畫面",
       "logOutOfRange": "這一行不在任何錄像的時間範圍內",
       "logNoTime": "這條錄像沒有時間資訊，無法定位",
-      "listBadge": "有錄屏",
-      "eventsTitle": "關鍵事件",
-      "searchPlaceholder": "搜尋日誌（點擊結果跳到對應畫面）",
-      "searchEmpty": "沒有符合的日誌"
+      "listBadge": "有錄屏"
     }
   }
 }

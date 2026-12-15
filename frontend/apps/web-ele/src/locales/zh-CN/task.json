@@ -142,10 +142,7 @@
       "logSeekHint": "点击日志行可跳到对应画面",
       "logOutOfRange": "这一行不在任何录像的时间范围内",
       "logNoTime": "这条录像没有时间信息，无法定位",
-      "listBadge": "有录屏",
-      "eventsTitle": "关键事件",
-      "searchPlaceholder": "搜索日志（点击结果跳到对应画面）",
-      "searchEmpty": "没有匹配的日志"
+      "listBadge": "有录屏"
     }
   }
 }

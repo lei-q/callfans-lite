@@ -141,10 +141,7 @@
       "logSeekHint": "Click a log line to jump to that moment in the recording",
       "logOutOfRange": "This line is outside the time range of any recording",
       "logNoTime": "This recording has no timing info, cannot seek",
-      "listBadge": "Has recording",
-      "eventsTitle": "Key events",
-      "searchPlaceholder": "Search logs (click a result to jump to that moment)",
-      "searchEmpty": "No matching log lines"
+      "listBadge": "Has recording"
     }
   }
 }

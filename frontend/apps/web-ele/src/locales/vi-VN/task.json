@@ -140,10 +140,7 @@
       "logSeekHint": "Bấm vào một dòng nhật ký để nhảy tới đúng thời điểm đó",
       "logOutOfRange": "Dòng này nằm ngoài khoảng thời gian của mọi bản ghi",
       "logNoTime": "Bản ghi này không có thông tin thời gian, không thể tua",
-      "listBadge": "Có bản ghi",
-      "eventsTitle": "Sự kiện chính",
-      "searchPlaceholder": "Tìm trong nhật ký (bấm kết quả để nhảy tới thời điểm đó)",
-      "searchEmpty": "Không có dòng nhật ký phù hợp"
+      "listBadge": "Có bản ghi"
     }
   }
 }
