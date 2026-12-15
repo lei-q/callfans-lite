@@ -1091,3 +1091,12 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 前端弹窗用安全 markdown 渲染（先整体转义，只还原粗体/代码/列表）；同一任务只生成一次，重开抽屉重新生成
 - 验证：`AiBotTest` 28 个通过（新增 summarizeTask 用例）；真实模型在「test-录屏」任务上生成完整解读
   （1 台设备、耗时 2 分 20 秒、成功、关键过程与注意事项）
+
+## 「AI 解读」点不动 / 弹窗不显示（2026-12-15）
+- 现象：任务详情标题旁的「AI 解读」点击无反应。
+- 两个原因：
+  1. 按钮在窗口顶部约 48px 的拖动区（`-webkit-app-region: drag`）内，Electron 把鼠标按下当成拖动窗口，
+     页面收不到 click（JS `.click()` 能触发，真实鼠标不行）。修复：`layout-unified.css` 给
+     `html[data-shell='darwin']` 下的 `.el-overlay/.el-drawer/.el-dialog/.el-popper` 显式 `no-drag`。
+  2. `<el-dialog>` 默认渲染在抽屉内部，浮层尺寸为 0（请求在跑但看不到弹窗）。修复：加 `append-to-body`。
+- 验证：用 CDP `Input.dispatchMouseEvent` 真实鼠标事件点击按钮，弹窗出现（720×186，居中），并生成解读内容。

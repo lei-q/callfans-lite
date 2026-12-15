@@ -285,3 +285,13 @@ form .el-input-number {
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* macOS 桌面壳：顶栏是窗口拖动区（-webkit-app-region: drag）。浮在它上面的抽屉 / 弹窗 / 浮层
+   必须显式声明 no-drag，否则顶部约 48px 内的按钮（例如任务详情标题旁的「AI 解读」、抽屉关闭按钮）
+   会被窗口拖动区吃掉，点了没反应。 */
+html[data-shell='darwin'] .el-overlay,
+html[data-shell='darwin'] .el-drawer,
+html[data-shell='darwin'] .el-dialog,
+html[data-shell='darwin'] .el-popper {
+  -webkit-app-region: no-drag;
+}

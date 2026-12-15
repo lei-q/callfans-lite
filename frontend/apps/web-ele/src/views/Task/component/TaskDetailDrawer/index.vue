@@ -1244,6 +1244,7 @@ onBeforeUnmount(stopAutoRefresh);
 
       <el-dialog
         v-model="summaryVisible"
+        append-to-body
         :title="$t('task.aiSummary.title')"
         width="720px"
       >
