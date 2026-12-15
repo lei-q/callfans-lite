@@ -135,12 +135,7 @@
       "part": "第 {n} 段",
       "unavailable": "錄像位址生成失敗，請稍後重試",
       "retentionHint": "錄像保留 {days} 天，到期自動刪除（每天 04:20 和每次啟動應用時清理）",
-      "expireHint": "將於 {time} 自動刪除",
-      "logPlayerTitle": "執行錄屏",
-      "logSeekHint": "點擊日誌行可跳到對應畫面",
-      "logOutOfRange": "這一行不在任何錄像的時間範圍內",
-      "logNoTime": "這條錄像沒有時間資訊，無法定位",
-      "listBadge": "有錄屏"
+      "expireHint": "將於 {time} 自動刪除"
     }
   }
 }

@@ -13,7 +13,7 @@ import {
 } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { ArrowDown, VideoCamera } from '@element-plus/icons-vue';
+import { ArrowDown } from '@element-plus/icons-vue';
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -49,8 +49,6 @@ import {
   useColumns,
 } from './task-table-config';
 import { openAiBot } from '#/components/AiBot/bot-bus';
-
-import { countTaskRecordings } from '#/api/core/task-recording';
 
 import { getTaskLogPageTaskId } from './task-log-nav';
 import Promotion from './component/Promotion/index.vue';
@@ -239,11 +237,8 @@ const [Grid, gridApi] = useVbenVxeGrid({
             size: page.pageSize,
           });
           const payload = response?.data;
-          const items = payload.records || [];
-          // 列表里标出「有录屏」的任务（异步补标记，不阻塞列表）
-          void markRecordingFlags(items);
           return {
-            items,
+            items: payload.records || [],
             total: payload.total || 0,
           };
         },
@@ -259,20 +254,6 @@ const [Grid, gridApi] = useVbenVxeGrid({
     },
   } as VxeTableGridOptions,
 });
-
-/** 给当前页的任务异步补「有录屏」标记（不阻塞列表） */
-async function markRecordingFlags(rows: any[]) {
-  const ids = rows.map((r) => r?.id).filter(Boolean);
-  if (ids.length === 0) return;
-  try {
-    const map = await countTaskRecordings(ids);
-    rows.forEach((r) => {
-      r.hasRecording = !!map[String(r.id)];
-    });
-  } catch {
-    // 只是标记，失败忽略
-  }
-}
 
 function getStatusEnum(row: Partial<TaskLogRow & TaskRow>) {
   if (row.taskStatusEnum) return row.taskStatusEnum;
@@ -933,13 +914,6 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
           {{ row.taskStatus }}
         </el-tag>
         <span v-else>-</span>
-        <el-tooltip
-          v-if="row.hasRecording"
-          :content="$t('task.recording.listBadge')"
-          placement="top"
-        >
-          <el-icon class="task-rec-badge"><VideoCamera /></el-icon>
-        </el-tooltip>
       </template>
 
       <template #action="{ row }">
@@ -1089,12 +1063,6 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-}
-
-.task-rec-badge {
-  margin-left: 6px;
-  color: var(--el-color-primary);
-  vertical-align: middle;
 }
 
 .task-action-cell {

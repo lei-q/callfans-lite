@@ -72,28 +72,15 @@ public class LiteTaskRecordingService {
                     + "part_no INT NOT NULL,"
                     + "object_name VARCHAR(255) NOT NULL,"
                     + "bytes BIGINT NOT NULL,"
-                    + "started_at VARCHAR(32),"
-                    + "duration_ms BIGINT,"
                     + "create_time VARCHAR(32) NOT NULL)");
-            // 老库补列（录屏与日志联动需要知道每段从什么时候开始录、录了多久）
-            addColumnIfMissing("started_at", "VARCHAR(32)");
-            addColumnIfMissing("duration_ms", "BIGINT");
         } catch (Exception e) {
             log.warn("创建录屏表失败（录屏功能不可用）：" + e.getMessage());
         }
     }
 
-    private void addColumnIfMissing(String column, String type) {
-        try {
-            jdbc.execute("ALTER TABLE lite_task_recording ADD COLUMN " + column + " " + type);
-        } catch (Exception ignored) {
-            // 列已存在
-        }
-    }
-
     /** 一条录像（part）：url 是带签名的本机播放地址，expireAt 是按当前保留天数算出的清理时间。 */
     public record Item(String id, String rpaTaskId, String device, int partNo, long bytes, String createTime,
-                       String startedAt, Long durationMs, String expireAt, String url) { }
+                       String expireAt, String url) { }
 
     // ------------------------------------------------------------------ 录制
 
@@ -152,9 +139,6 @@ public class LiteTaskRecordingService {
                             "--bit-rate", String.valueOf(cfg.bitrate), "--time-limit", String.valueOf(cfg.segmentSeconds), remote);
                     ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
                     if (dedicated) pb.environment().put("ANDROID_ADB_SERVER_PORT", String.valueOf(adbService.dedicatedPort()));
-                    // 这一段开始录的绝对时间：日志行 → 录屏进度就是靠它换算
-                    LocalDateTime startedAt = LocalDateTime.now();
-                    long startedMs = System.currentTimeMillis();
                     Process p;
                     try {
                         p = pb.start();
@@ -185,10 +169,9 @@ public class LiteTaskRecordingService {
                         return;
                     }
                     String object = taskId + "/part-" + part + ".mp4";
-                    long durationMs = Math.max(0, System.currentTimeMillis() - startedMs);
                     try {
                         oss.uploadFile(BUCKET, object, local.toString());
-                        insert(taskId, device, part, object, size, startedAt.format(TS), durationMs);
+                        insert(taskId, device, part, object, size);
                         log.info("任务录屏已保存：task=" + taskId + " part=" + part + " size=" + (size / 1024) + "KB");
                     } catch (Exception e) {
                         log.warn("保存任务录屏失败：task=" + taskId + " part=" + part + "，" + e.getMessage());
@@ -207,9 +190,9 @@ public class LiteTaskRecordingService {
         }
     }
 
-    private void insert(String taskId, String device, int part, String object, long size, String startedAt, long durationMs) {
-        jdbc.update("INSERT INTO lite_task_recording (id, rpa_task_id, device, part_no, object_name, bytes, started_at, duration_ms, create_time) VALUES (?,?,?,?,?,?,?,?,?)",
-                UUID.randomUUID().toString(), taskId, device, part, object, size, startedAt, durationMs, LocalDateTime.now().format(TS));
+    private void insert(String taskId, String device, int part, String object, long size) {
+        jdbc.update("INSERT INTO lite_task_recording (id, rpa_task_id, device, part_no, object_name, bytes, create_time) VALUES (?,?,?,?,?,?,?)",
+                UUID.randomUUID().toString(), taskId, device, part, object, size, LocalDateTime.now().format(TS));
     }
 
     // ------------------------------------------------------------------ 查询 / 清理
@@ -226,30 +209,13 @@ public class LiteTaskRecordingService {
         return listByRpaTaskIds(rpaTaskId == null || rpaTaskId.isBlank() ? List.of() : List.of(rpaTaskId));
     }
 
-    /** 任务 → 录像条数（只返回有录像的任务），用于任务列表的「有录屏」标记。 */
-    public Map<Long, Integer> countBySystemTasks(Collection<Long> ids) {
-        Map<Long, Integer> out = new LinkedHashMap<>();
-        if (ids == null || ids.isEmpty()) return out;
-        List<Object> args = new ArrayList<>(ids);
-        String in = String.join(",", Collections.nCopies(ids.size(), "?"));
-        try {
-            jdbc.query("SELECT l.system_task_id AS sid, COUNT(*) AS c FROM social_system_task_log l"
-                            + " JOIN lite_task_recording r ON r.rpa_task_id = l.rpa_task_id"
-                            + " WHERE l.deleted=0 AND l.system_task_id IN (" + in + ") GROUP BY l.system_task_id",
-                    rs -> { out.put(rs.getLong("sid"), rs.getInt("c")); }, args.toArray());
-        } catch (Exception e) {
-            log.warn("统计任务录屏失败：" + e.getMessage());
-        }
-        return out;
-    }
-
     private List<Item> listByRpaTaskIds(Collection<String> rpaIds) {
         List<Item> out = new ArrayList<>();
         if (rpaIds == null || rpaIds.isEmpty()) return out;
         List<Object> args = new ArrayList<>(rpaIds);
         String in = String.join(",", Collections.nCopies(rpaIds.size(), "?"));
         try {
-            jdbc.query("SELECT id, rpa_task_id, device, part_no, object_name, bytes, started_at, duration_ms, create_time FROM lite_task_recording"
+            jdbc.query("SELECT id, rpa_task_id, device, part_no, object_name, bytes, create_time FROM lite_task_recording"
                             + " WHERE rpa_task_id IN (" + in + ") ORDER BY create_time, device, part_no",
                     rs -> {
                         String object = rs.getString("object_name");
@@ -264,11 +230,8 @@ public class LiteTaskRecordingService {
                         try {
                             expireAt = LocalDateTime.parse(createTime, TS).plusDays(settings.get().retentionDays).format(TS);
                         } catch (Exception ignored) { /* 时间格式不认识就不提示 */ }
-                        long duration = rs.getLong("duration_ms");
-                        Long durationMs = rs.wasNull() ? null : duration;
                         out.add(new Item(rs.getString("id"), rs.getString("rpa_task_id"), rs.getString("device"),
-                                rs.getInt("part_no"), rs.getLong("bytes"), createTime, rs.getString("started_at"),
-                                durationMs, expireAt, url));
+                                rs.getInt("part_no"), rs.getLong("bytes"), createTime, expireAt, url));
                     }, args.toArray());
         } catch (Exception e) {
             log.warn("查询任务录屏失败：" + e.getMessage());

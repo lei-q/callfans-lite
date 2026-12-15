@@ -137,12 +137,7 @@
       "part": "第 {n} 段",
       "unavailable": "录像地址生成失败，请稍后重试",
       "retentionHint": "录像保留 {days} 天，到期自动删除（每天 04:20 和每次启动应用时清理）",
-      "expireHint": "将于 {time} 自动删除",
-      "logPlayerTitle": "执行录屏",
-      "logSeekHint": "点击日志行可跳到对应画面",
-      "logOutOfRange": "这一行不在任何录像的时间范围内",
-      "logNoTime": "这条录像没有时间信息，无法定位",
-      "listBadge": "有录屏"
+      "expireHint": "将于 {time} 自动删除"
     }
   }
 }
