@@ -135,7 +135,12 @@
       "part": "Phần {n}",
       "unavailable": "Không tạo được địa chỉ video, vui lòng thử lại sau.",
       "retentionHint": "Bản ghi được giữ {days} ngày và tự động xóa (dọn lúc 04:20 hằng ngày và mỗi lần mở ứng dụng).",
-      "expireHint": "Tự động xóa lúc {time}"
+      "expireHint": "Tự động xóa lúc {time}",
+      "logPlayerTitle": "Bản ghi màn hình",
+      "logSeekHint": "Bấm vào một dòng nhật ký để nhảy tới đúng thời điểm đó",
+      "logOutOfRange": "Dòng này nằm ngoài khoảng thời gian của mọi bản ghi",
+      "logNoTime": "Bản ghi này không có thông tin thời gian, không thể tua",
+      "listBadge": "Có bản ghi"
     }
   }
 }

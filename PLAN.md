@@ -1077,3 +1077,13 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 顺手修 `import_csv.py`：清理「本机」伪设备/分组/节点的 DELETE 原来无条件执行，只导入表单表时会把本机设备一起删掉；改为只在导入对应表时执行，冻结执行中任务同理。
 - 验证：`POST /social/dynamic/form/page {appId: TikTok}` 返回 22 条任务类型（养号、发帖、直播互动、评论、采集等）；本机设备/分组未被删除。
 - 遗留：CSV 里有 8 个 appId 在本地 `social_application_management` 不存在（2054084623566364675/676/677/678/679/683/684/685/687/688 等），这些表单在界面里看不到；另有 11 行 application_management_id 为空。需要再导入最新的应用管理表。
+
+## 录屏与日志联动（2026-12-15）
+- 后端：`lite_task_recording` 增加 `started_at` / `duration_ms`（启动时 ALTER 补列），每段录制开始时记绝对时间、结束后记时长；
+  新增 `GET /lite/task-recordings/exists?systemTaskIds=1,2,3` 批量返回「任务 → 录像条数」。
+- 日志抽屉（TaskLogViewer）：有录像时顶部出现播放器（多段可切换），提示「点击日志行可跳到对应画面」；
+  点击带时间戳（`MM-DD HH:mm:ss` 或 `yyyy-MM-dd HH:mm:ss`）的日志行，按「行时间 − 该段开始时间」定位到对应分段并 seek。
+  老录像没有开始时间时提示「这条录像没有时间信息」。
+- 任务列表：有录屏的任务在状态旁显示摄像机图标（异步批量查询，不阻塞列表）。
+- 验证：单测 9 个通过；真实应用里打开 `#/tasklog?taskId=…` 播放器正常，点击 `12-14 15:51:06` 的行视频跳到约 17s；
+  任务列表 `test-录屏` 行出现录屏图标。老录像（15:53 那条）手动补了 started_at/duration 用于验证。

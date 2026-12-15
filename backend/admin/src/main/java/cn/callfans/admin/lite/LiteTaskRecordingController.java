@@ -7,7 +7,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 任务执行录屏（任务管理 · 查看任务里的「录屏」页签）。
@@ -32,5 +34,17 @@ public class LiteTaskRecordingController {
         if (systemTaskId != null) return AjaxResult.success(service.listBySystemTask(systemTaskId));
         if (rpaTaskId != null && !rpaTaskId.isBlank()) return AjaxResult.success(service.listByRpaTask(rpaTaskId));
         return AjaxResult.success(List.of());
+    }
+
+    /** 批量查「哪些任务有录屏」：systemTaskIds=1,2,3 → {任务id: 录像条数}（只返回有录像的）。 */
+    @GetMapping("/exists")
+    public AjaxResult<Map<Long, Integer>> exists(@RequestParam("systemTaskIds") String systemTaskIds) {
+        List<Long> ids = Arrays.stream(systemTaskIds.split(","))
+                .map(String::trim)
+                .filter(s -> s.matches("\\d{1,20}"))
+                .limit(100)
+                .map(Long::parseLong)
+                .toList();
+        return AjaxResult.success(service.countBySystemTasks(ids));
     }
 }

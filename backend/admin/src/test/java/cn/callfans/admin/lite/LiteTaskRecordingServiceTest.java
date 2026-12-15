@@ -118,5 +118,7 @@ class LiteTaskRecordingServiceTest {
         assertEquals(1, items.get(0).partNo());
         assertEquals("172.25.1.21:5555", items.get(0).device());
         assertNotNull(items.get(0).url());
+        assertNotNull(items.get(0).startedAt(), "录制开始时间要落库（日志联动靠它）");
+        assertNotNull(items.get(0).durationMs(), "录制时长要落库（日志联动靠它）");
     }
 }

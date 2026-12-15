@@ -136,7 +136,12 @@
       "part": "Part {n}",
       "unavailable": "Failed to generate the video URL. Please try again later.",
       "retentionHint": "Recordings are kept for {days} days and deleted automatically (cleaned daily at 04:20 and on every app start).",
-      "expireHint": "Auto-delete at {time}"
+      "expireHint": "Auto-delete at {time}",
+      "logPlayerTitle": "Execution recording",
+      "logSeekHint": "Click a log line to jump to that moment in the recording",
+      "logOutOfRange": "This line is outside the time range of any recording",
+      "logNoTime": "This recording has no timing info, cannot seek",
+      "listBadge": "Has recording"
     }
   }
 }
