@@ -100,7 +100,8 @@
       "scanImported": "นำเข้าเสร็จ: สำเร็จ {ok} กล่อง ล้มเหลว {fail} กล่อง",
       "scanPortAibox": "พอร์ต AIBOX (ค่าเริ่มต้น 11223)",
       "scanExport": "ส่งออก CSV",
-      "scanReport": "ผลการนำเข้า"
+      "scanReport": "ผลการนำเข้า",
+      "scanImport": "นำเข้า {n} รายการที่เลือก"
     }
   }
 }

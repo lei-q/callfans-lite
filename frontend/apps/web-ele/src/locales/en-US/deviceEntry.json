@@ -100,7 +100,8 @@
       "scanImported": "Import finished: {ok} succeeded, {fail} failed",
       "scanPortAibox": "AIBOX port (default 11223)",
       "scanExport": "Export CSV",
-      "scanReport": "Import result"
+      "scanReport": "Import result",
+      "scanImport": "Import {n} selected"
     }
   }
 }

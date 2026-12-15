@@ -664,7 +664,7 @@ async function doImportScan() {
         />
         <el-table-column
           prop="devices"
-          :label="$t('deviceEntry.box.deviceNum')"
+          :label="$t('deviceEntry.box.devices')"
           width="100"
         />
         <el-table-column width="110">

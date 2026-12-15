@@ -100,7 +100,8 @@
       "scanImported": "匯入完成：成功 {ok} 台，失敗 {fail} 台",
       "scanPortAibox": "AIBOX 連接埠（預設 11223）",
       "scanExport": "匯出 CSV",
-      "scanReport": "匯入結果"
+      "scanReport": "匯入結果",
+      "scanImport": "錄入選中 {n} 台"
     }
   }
 }

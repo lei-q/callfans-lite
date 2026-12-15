@@ -100,7 +100,8 @@
       "scanImported": "Nhập xong: thành công {ok}, thất bại {fail}",
       "scanPortAibox": "Cổng AIBOX (mặc định 11223)",
       "scanExport": "Xuất CSV",
-      "scanReport": "Kết quả nhập"
+      "scanReport": "Kết quả nhập",
+      "scanImport": "Nhập {n} mục đã chọn"
     }
   }
 }
