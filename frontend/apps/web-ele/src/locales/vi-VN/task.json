@@ -136,6 +136,12 @@
       "unavailable": "Không tạo được địa chỉ video, vui lòng thử lại sau.",
       "retentionHint": "Bản ghi được giữ {days} ngày và tự động xóa (dọn lúc 04:20 hằng ngày và mỗi lần mở ứng dụng).",
       "expireHint": "Tự động xóa lúc {time}"
+    },
+    "aiSummary": {
+      "button": "AI tóm tắt",
+      "title": "Tóm tắt kết quả nhiệm vụ",
+      "failed": "Tóm tắt bằng AI thất bại: kiểm tra cấu hình mô hình hoặc thử lại sau",
+      "empty": "Chưa có nội dung tóm tắt"
     }
   }
 }

@@ -128,6 +128,20 @@ export async function resetAiConversation(
   await chatClient.post('/reset', { conversationId });
 }
 
+/** 任务结果解读：后端取任务详情/日志让模型总结（一次性，不进对话历史） */
+export async function summarizeAiTask(
+  taskId: number | string,
+): Promise<string> {
+  const r = unwrap(
+    await chatClient.post(
+      '/task-summary',
+      { taskId: String(taskId) },
+      { ...KEEP_EMPTY, timeout: 150_000 },
+    ),
+  );
+  return r?.summary ?? '';
+}
+
 /** 语音输入：把录音（base64）交给后端转成文字；文字放进输入框由用户确认后再发送 */
 export async function transcribeAiAudio(
   audioBase64: string,

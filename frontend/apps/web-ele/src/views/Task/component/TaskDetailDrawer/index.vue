@@ -9,10 +9,12 @@ import { Close } from '@element-plus/icons-vue';
 import dayjs from 'dayjs';
 
 import { getTaskLogPageApi } from '#/api';
+import { summarizeAiTask } from '#/api/core/ai-bot';
 import {
   getRecordingSettings,
 } from '#/api/core/recording-settings';
 import { listTaskRecordings, type TaskRecording } from '#/api/core/task-recording';
+import { renderMarkdown } from '#/components/AiBot/markdown';
 import { formatProcessUrl } from '#/utils/asset-url';
 
 import {
@@ -595,6 +597,31 @@ function formatSize(bytes: number) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+// ---------------- AI 任务结果解读 ----------------
+const summaryVisible = ref(false);
+const summaryLoading = ref(false);
+const summaryText = ref('');
+const summaryError = ref('');
+const summaryHtml = computed(() =>
+  summaryText.value ? renderMarkdown(summaryText.value) : '',
+);
+
+/** 打开「AI 解读」：后端取任务详情/日志让模型总结（同一任务只生成一次，重开抽屉会重新生成） */
+async function openSummary() {
+  if (!props.task?.id) return;
+  summaryVisible.value = true;
+  if (summaryText.value) return;
+  summaryLoading.value = true;
+  summaryError.value = '';
+  try {
+    summaryText.value = await summarizeAiTask(props.task.id);
+  } catch {
+    summaryError.value = $t('task.aiSummary.failed');
+  } finally {
+    summaryLoading.value = false;
+  }
+}
+
 watch(activeTab, (tab) => {
   if (tab === 'recordings' && recordings.value.length === 0) {
     void loadRecordings();
@@ -642,6 +669,9 @@ watch(
     deviceKeyword.value = '';
     selectedId.value = '';
     recordings.value = [];
+    summaryVisible.value = false;
+    summaryText.value = '';
+    summaryError.value = '';
     void loadData();
     void loadRecordings();
   },
@@ -665,6 +695,15 @@ onBeforeUnmount(stopAutoRefresh);
           <span class="tdd-status" :class="taskStatusClass(task)">
             {{ task.taskStatus || '-' }}
           </span>
+          <el-button
+            class="tdd-ai"
+            :loading="summaryLoading"
+            text
+            type="primary"
+            @click="openSummary"
+          >
+            {{ $t('task.aiSummary.button') }}
+          </el-button>
           <el-button class="tdd-close" text @click="visible = false">
             <el-icon><Close /></el-icon>
           </el-button>
@@ -1202,6 +1241,26 @@ onBeforeUnmount(stopAutoRefresh);
       </el-tabs>
 
       <FilePreview v-model="previewVisible" :document="previewDocument" />
+
+      <el-dialog
+        v-model="summaryVisible"
+        :title="$t('task.aiSummary.title')"
+        width="720px"
+      >
+        <div v-loading="summaryLoading" class="tdd-summary">
+          <div v-if="summaryError" class="tdd-summary-error">
+            {{ summaryError }}
+          </div>
+          <div
+            v-else-if="summaryHtml"
+            class="tdd-summary-body"
+            v-html="summaryHtml"
+          ></div>
+          <div v-else-if="!summaryLoading" class="tdd-empty">
+            {{ $t('task.aiSummary.empty') }}
+          </div>
+        </div>
+      </el-dialog>
     </div>
   </el-drawer>
 </template>
@@ -1854,5 +1913,42 @@ onBeforeUnmount(stopAutoRefresh);
   max-height: 520px;
   background: #000;
   border-radius: 6px;
+}
+
+.tdd-ai {
+  color: var(--el-color-primary);
+}
+
+.tdd-summary {
+  max-height: 60vh;
+  min-height: 120px;
+  overflow: auto;
+}
+
+.tdd-summary-body {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+}
+
+.tdd-summary-body :deep(p) {
+  margin: 0 0 8px;
+}
+
+.tdd-summary-body :deep(ul),
+.tdd-summary-body :deep(ol) {
+  padding-left: 20px;
+  margin: 0 0 8px;
+}
+
+.tdd-summary-body :deep(code) {
+  padding: 1px 4px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 4px;
+}
+
+.tdd-summary-error {
+  font-size: 13px;
+  color: var(--el-color-danger);
 }
 </style>

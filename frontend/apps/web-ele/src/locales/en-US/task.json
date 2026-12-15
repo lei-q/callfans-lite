@@ -137,6 +137,12 @@
       "unavailable": "Failed to generate the video URL. Please try again later.",
       "retentionHint": "Recordings are kept for {days} days and deleted automatically (cleaned daily at 04:20 and on every app start).",
       "expireHint": "Auto-delete at {time}"
+    },
+    "aiSummary": {
+      "button": "AI summary",
+      "title": "Task result summary",
+      "failed": "AI summary failed: check the model settings or try again later",
+      "empty": "No summary yet"
     }
   }
 }

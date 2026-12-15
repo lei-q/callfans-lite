@@ -136,6 +136,12 @@
       "unavailable": "錄像位址生成失敗，請稍後重試",
       "retentionHint": "錄像保留 {days} 天，到期自動刪除（每天 04:20 和每次啟動應用時清理）",
       "expireHint": "將於 {time} 自動刪除"
+    },
+    "aiSummary": {
+      "button": "AI 解讀",
+      "title": "任務結果解讀",
+      "failed": "AI 解讀失敗：請檢查模型設定或稍後重試",
+      "empty": "暫無解讀內容"
     }
   }
 }

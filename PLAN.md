@@ -1083,3 +1083,11 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   和 `6d36673`（关键事件时间轴 + 日志搜索）。
 - 保留：任务执行自动录屏本身、任务详情「任务录屏」页签、录屏设置与保留天数提示。
 - 数据库里已加的 `started_at` / `duration_ms` 列和旧数据保留（不再读写，无害）。
+
+## AI 任务结果解读（2026-12-15）
+- 任务详情抽屉标题旁新增「AI 解读」按钮：`POST /lite/ai/chat/task-summary {taskId}`
+- 后端 `AiAgentService.summarizeTask`：复用 `get_task_detail` / `get_task_logs` 取任务详情、子任务记录和脚本日志尾部（120 行），
+  一次性调模型输出「结论 / 关键产出 / 失败原因（按可能性）/ 建议」；不进对话历史，错误信息脱敏
+- 前端弹窗用安全 markdown 渲染（先整体转义，只还原粗体/代码/列表）；同一任务只生成一次，重开抽屉重新生成
+- 验证：`AiBotTest` 28 个通过（新增 summarizeTask 用例）；真实模型在「test-录屏」任务上生成完整解读
+  （1 台设备、耗时 2 分 20 秒、成功、关键过程与注意事项）

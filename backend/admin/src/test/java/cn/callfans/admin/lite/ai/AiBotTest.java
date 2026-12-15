@@ -557,6 +557,21 @@ class AiBotTest {
         }
     }
 
+    @Test
+    void summarizeTaskUsesToolsAndModel(@TempDir Path home) throws Exception {
+        try (FakeLlm llm = new FakeLlm()) {
+            FakePlatform platform = new FakePlatform();
+            AiAgentService agent = agent(home, llm, platform);
+            llm.say("**结论**：成功，1 台设备，耗时约 2 分钟。");
+
+            String summary = agent.summarizeTask(AUTH, "9001");
+            assertTrue(summary.contains("结论"));
+            assertTrue(platform.calls.contains("GET /social/task/9001"), "要读任务详情");
+            assertTrue(platform.calls.contains("POST /social/task/log"), "要读子任务日志");
+            assertTrue(llm.requests.get(0).contains("get_task_detail") || llm.requests.get(0).contains("task"), "摘要请求带任务数据");
+        }
+    }
+
     private static Path home0() { try { return Files.createTempDirectory("ai-home"); } catch (java.io.IOException e) { throw new RuntimeException(e); } }
 
 }

@@ -45,6 +45,13 @@ public class LiteAiChatController {
         return AiGuard.run(req, log, "机器人对话", () -> agent.send(auth(req), text(body, "conversationId"), body.path("text").asText("")));
     }
 
+    /** 任务结果解读：取任务详情/日志让模型总结（一次性，不进对话历史） */
+    @PostMapping("/task-summary")
+    public ResponseEntity<?> taskSummary(@RequestBody JsonNode body, HttpServletRequest req) {
+        return AiGuard.run(req, log, "任务结果解读", () ->
+                java.util.Map.of("summary", agent.summarizeTask(auth(req), text(body, "taskId"))));
+    }
+
     @PostMapping("/confirm")
     public ResponseEntity<?> confirm(@RequestBody JsonNode body, HttpServletRequest req) {
         return AiGuard.run(req, log, "机器人确认操作", () ->

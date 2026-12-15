@@ -138,6 +138,12 @@
       "unavailable": "录像地址生成失败，请稍后重试",
       "retentionHint": "录像保留 {days} 天，到期自动删除（每天 04:20 和每次启动应用时清理）",
       "expireHint": "将于 {time} 自动删除"
+    },
+    "aiSummary": {
+      "button": "AI 解读",
+      "title": "任务结果解读",
+      "failed": "AI 解读失败：请检查模型配置或稍后重试",
+      "empty": "暂无解读内容"
     }
   }
 }
