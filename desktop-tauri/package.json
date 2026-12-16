@@ -1,0 +1,14 @@
+{
+  "name": "callfans-lite-desktop-tauri",
+  "private": true,
+  "version": "1.0.66",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/cli-darwin-arm64": "^2.13.1"
+  }
+}

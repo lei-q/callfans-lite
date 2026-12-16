@@ -1,0 +1,1 @@
+# 打包时由 scripts/package-desktop-tauri-mac.sh 把内置后端（JRE/jar/redis/streaming-server/node）放在这里。

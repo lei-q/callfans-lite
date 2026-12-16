@@ -1178,3 +1178,15 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   实测同机：直连 ~10KB/s；Electron `net`（Chromium 网络栈，自动用系统代理）拉 4MB 只要 0.4–0.5 秒（4–10MB/s）。
   现在 `updater-download.js` 在 Electron 里用 `net`：安装包优先走代理（失败再直连/镜像），更新源与 SHA256SUMS 直连优先
   （共用代理出口 IP 容易触发 GitHub API 403），单测仍走 node http。
+
+## 桌面壳迁移到 Tauri（2026-12-16 起，按用户要求「之后都用这个框架打包」）
+- 决定：新工程 `desktop-tauri/`（Tauri v2 + Rust），Electron 版（desktop/）在功能对齐前继续用于发版。
+- 已完成第一里程碑：数据目录解析（~/.callfans，旧 ~/CallFans 迁移）、端口挑选、内置后端启动
+  （JRE + jar + Redis，参数与 Electron 版一致）、就绪探测、闪屏 → 跳转应用、单实例、托盘、菜单、
+  关窗即隐藏、退出停后端；`shim.js` 注入 `window.callfansDesktop.platform` 与顶栏拖动（WKWebView 不认
+  `-webkit-app-region`），并先把 `restart_backend` 命令接上。实测：`cargo run` 起窗口 → 显示登录页。
+- 待办：① 应用更新（把 updater.js/updater-download.js 的「镜像 + 续传 + 系统代理 + SHA256 + 空闲门」搬到 Rust）；
+  ② 高性能设置的重启回滚（runtime.json/通知 config-rolled-back、port-changed）；③ 打包脚本与 CI
+  （resources/backend 组装、tauri build、产物改名与现有自动更新命名一致、内置 node 供直播流服务）；
+  ④ 前端壳相关细节（红绿灯位置、菜单中文化核对、麦克风权限 Info.plist）。
+- 环境：本机已装 Rust（rsproxy 镜像），`desktop-tauri` 里 `cargo check` / `cargo run` 可过。
