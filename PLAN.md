@@ -1118,3 +1118,13 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   前端：AIBOX/BMC 端口可调、扫描结果可导出 CSV、导入后显示逐台结果（成功/失败）。
   验证：本地假 BMC（18080）分别模拟 392000 与 3588，接口都能正确识别类型与数量。
 - 按用户要求（2026-12-15）扫描只保留 AIBOX：去掉 BMC（392000/3588）探测与 BMC 端口输入；导出 CSV、导入逐台结果保留。
+
+## Windows 版启动时多一个黑色命令行窗口（2026-12-16）
+- 现象：Windows 安装后打开应用，多出一个标题是 `…\resources\backend\runtime\bin\java.exe` 的黑色命令窗口；
+  关掉它等于杀掉内置后端，界面就白屏。
+- 原因：Electron 主进程是 GUI 程序、自己没有控制台，`child_process.spawn` 启动控制台程序（内置 JRE 的 java.exe）
+  时 Windows 会给它新建一个控制台窗口。
+- 修复：`desktop/main.js` 新增 `HIDE_CONSOLE = { windowsHide: true }`，启动内置后端和停止后端用的 `taskkill` 都带上。
+  Windows 上 Node 用 `CREATE_NO_WINDOW` 启动：窗口不显示，进程仍持有隐藏的控制台，后端再拉起的
+  redis-server / adb / python 子进程继承这个隐藏控制台，也不会各自弹黑框。macOS 该选项被忽略，行为不变。
+- 待验证：本次开发机是 macOS，无法实机验证；Windows 包（1.0.65 起）装完应只看到应用窗口，没有命令窗口。

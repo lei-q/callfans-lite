@@ -47,6 +47,12 @@ function resPath(...p) {
 
 function javaBin() { return resPath('runtime', 'bin', IS_WIN ? 'java.exe' : 'java'); }
 
+// Windows 上：Electron 主进程本身没有控制台，spawn 一个控制台程序（java.exe 这类）时系统会给它新建一个
+// 黑色命令行窗口——装完一启动就多一个黑框，关掉它还等于杀掉后端。windowsHide 让 Node 用 CREATE_NO_WINDOW
+// 启动子进程：窗口不显示，但进程仍持有（隐藏的）控制台，后端再拉起的 redis-server / adb / python
+// 继承这个隐藏控制台，也不会各弹一个黑框。macOS 上该选项被忽略，所以一直传。
+const HIDE_CONSOLE = { windowsHide: true };
+
 // ---------------------------------------------------------------- 端口
 function portFree(p) {
   return new Promise((resolve) => {
@@ -98,7 +104,7 @@ function startBackend() {
   // 所以把 Lite 自己的 runtime/bin（后端启动时会在里面放一个 adb 转发脚本）放在 PATH 最前面。
   const extra = [path.join(HOME, 'runtime', 'bin')].concat(IS_WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin']);
   const envPath = extra.concat((process.env.PATH || '').split(path.delimiter)).filter(Boolean).join(path.delimiter);
-  backend = spawn(javaBin(), args, { cwd: HOME, stdio: ['ignore', out, out], env: { ...process.env, CALLFANS_HOME: HOME, PATH: envPath } });
+  backend = spawn(javaBin(), args, { ...HIDE_CONSOLE, cwd: HOME, stdio: ['ignore', out, out], env: { ...process.env, CALLFANS_HOME: HOME, PATH: envPath } });
   backend.on('error', (e) => fail(`无法启动内置后端：${e.message}`));
   backend.on('exit', (code, sig) => {
     backend = null;
@@ -149,7 +155,7 @@ function stopBackend() {
     if (!b) return resolve();
     const kill = setTimeout(() => { try { b.kill('SIGKILL'); } catch { /* 已退出 */ } }, 20000);
     b.once('exit', () => { clearTimeout(kill); resolve(); });
-    try { IS_WIN ? spawn('taskkill', ['/pid', String(b.pid), '/T']) : b.kill('SIGTERM'); } catch { resolve(); }
+    try { IS_WIN ? spawn('taskkill', ['/pid', String(b.pid), '/T'], HIDE_CONSOLE) : b.kill('SIGTERM'); } catch { resolve(); }
   });
 }
 
