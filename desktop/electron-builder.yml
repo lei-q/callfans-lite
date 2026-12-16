@@ -15,6 +15,7 @@ files:
   - preload.js
   - updater.js
   - updater-core.js
+  - updater-download.js
   - home-dir.js
   - package.json
   - build/icon.png
