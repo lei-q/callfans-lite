@@ -90,14 +90,14 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --force FETCH_HEAD
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: frontend/.node-version   # 22.1.0；pnpm 版本由 scripts/build-frontend.sh 固定为 10.12.4
 
       - name: 构建前端并放入后端静态资源目录
         run: scripts/build-frontend.sh
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -127,7 +127,7 @@ jobs:
           # adb / Appium / scrcpy-server 等运行环境不随包发布（装好后由应用检测并引导下载，见 docs/ENV-CHECK.md）
           if grep -E '(^|/)(adb|adb\.exe|appium)$|platform-tools|node_modules/appium' /tmp/jar.txt; then echo "jar 里不应包含 adb / Appium"; exit 1; fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: backend-jar
           path: backend/admin/target/callfans-standard.jar
@@ -168,7 +168,7 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --force FETCH_HEAD
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: backend-jar
           path: backend/admin/target
@@ -178,7 +178,7 @@ jobs:
       - name: JDK（交叉打包时：目标 arm64 JDK，只取其 jmods）
         id: jdk_target
         if: matrix.family == 'win' && matrix.arch == 'arm64' && runner.arch == 'X64'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: zulu
           java-version: '17'
@@ -186,13 +186,13 @@ jobs:
 
       - name: JDK（本机架构，用于 jlink）
         id: jdk_host
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: ${{ (matrix.family == 'win' && matrix.arch == 'arm64') && 'zulu' || 'temurin' }}
           java-version: '17'
           architecture: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x64' }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '20'
 
@@ -200,7 +200,7 @@ jobs:
       - name: 缓存内置 Redis（官方源码自编译的通用二进制）
         if: matrix.family == 'mac'
         id: redis_cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: dist/redis-server
           key: redis-mac-${{ runner.os }}-${{ hashFiles('scripts/build-redis-mac.sh') }}
@@ -339,7 +339,7 @@ jobs:
             if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: installer-${{ matrix.id }}
           path: |
@@ -356,7 +356,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: installer-*
           merge-multiple: true
