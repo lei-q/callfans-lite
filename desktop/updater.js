@@ -4,7 +4,6 @@
 // 安装包没有开发者签名，所以不用 electron-updater（macOS 的 Squirrel 要求签名），改为：校验哈希后由小脚本在应用退出后替换并重启。
 const fs = require('node:fs');
 const http = require('node:http');
-const https = require('node:https');
 const path = require('node:path');
 const core = require('./updater-core');
 const dl = require('./updater-download');
@@ -17,37 +16,12 @@ const MAX_INSTALLER_BYTES = 1024 * 1024 * 1024;
 // {"downloadMirrors": ["https://xxx/"]} 覆盖。安装包最终仍以 GitHub 上的 SHA256SUMS 校验，镜像拿到的内容对不上会被丢弃。
 const DEFAULT_MIRRORS = ['https://ghfast.top/', 'https://gh-proxy.com/'];
 
-function get(url, { timeout = 15000, headers = {}, maxRedirects = 5 } = {}) {
-  return new Promise((resolve, reject) => {
-    if (!core.isTrustedUrl(url)) return reject(new Error('untrusted url'));
-    const lib = url.startsWith('https:') ? https : http;
-    const req = lib.get(url, { headers: { 'User-Agent': 'CallFans-Lite-Updater', ...headers }, timeout }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        if (maxRedirects <= 0) return reject(new Error('too many redirects'));
-        return resolve(get(new URL(res.headers.location, url).toString(), { timeout, headers, maxRedirects: maxRedirects - 1 }));
-      }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
-      resolve(res);
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-  });
-}
-
-async function getText(url, opts) {
-  const res = await get(url, opts);
-  const chunks = [];
-  let n = 0;
-  for await (const c of res) { n += c.length; if (n > 1024 * 1024) throw new Error('response too large'); chunks.push(c); }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 function createUpdater(o) {
   const stateFile = path.join(o.home, 'config', 'update-state.json');
   const updDir = path.join(o.home, 'updates');
   const feedFile = path.join(o.home, 'config', 'update.json');       // 可选：{"feedUrl": "..."} 覆盖更新源
   const log = o.log || (() => {});
+  log(`自动更新网络：${dl.transport}，下载地址 ${DEFAULT_MIRRORS.length} 个镜像可兜底`);
   let persisted = { lastCheck: 0, skippedVersion: '' };
   try { persisted = { ...persisted, ...JSON.parse(fs.readFileSync(stateFile, 'utf8')) }; } catch { /* 首次 */ }
 
@@ -77,7 +51,7 @@ function createUpdater(o) {
     if (state.status === 'downloaded') return { ...state };
     set({ status: 'checking', error: '' });
     try {
-      const rel = JSON.parse(await getText(feedUrl(), { headers: { Accept: 'application/vnd.github+json' } }));
+      const rel = JSON.parse(await dl.getText(feedUrl(), { headers: { Accept: 'application/vnd.github+json' } }));
       persisted.lastCheck = Date.now(); state.lastCheck = persisted.lastCheck; save();
       const latest = String(rel.tag_name || '').replace(/^v/, '');
       if (rel.draft || rel.prerelease || core.compareVersions(latest, o.currentVersion) <= 0) {
@@ -115,7 +89,10 @@ function createUpdater(o) {
       const u = p.endsWith('/') ? p + primary : `${p}/${primary}`;
       if (dl.isTrustedUrl(u)) urls.push(u);
     }
-    return [...new Set(urls)];
+    // 最后一招：直连再试一次（代理配置坏了/代理本身不通时不至于完全没路）
+    const out = [...new Set(urls)];
+    if (dl.transport.startsWith('electron-net')) out.push({ url: primary, mode: 'direct' });
+    return out;
   }
 
   async function download() {
@@ -125,7 +102,7 @@ function createUpdater(o) {
     const target = path.join(updDir, name);
     set({ status: 'downloading', progress: 0, error: '' });
     try {
-      const sums = core.parseSums(await getText(release.sums.browser_download_url, { timeout: 30000 }));
+      const sums = core.parseSums(await dl.getText(release.sums.browser_download_url, { timeout: 30000 }));
       const want = sums.get(name);
       if (!want) throw new Error('校验和文件里没有这个安装包');
       let lastEmit = 0;

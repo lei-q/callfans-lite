@@ -1174,3 +1174,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   真实网络冒烟：SHA256SUMS.txt 直连成功；dmg 走 ghfast 镜像 Range 2MB 约 195KB/s（直连仅 10KB/s）。
 - 注意：修的是外壳代码，用户要装过一次含此修复的包（1.0.65 起）之后，后续更新才会自动走镜像+续传；
   从 1.0.63/1.0.64 升上来这一次仍需要手动下载安装（可用镜像地址）。
+- 追加（同日，用户反馈"本地开了代理仍然超时"）：Node 的 `https.get` 不读 macOS 系统代理，浏览器走代理很快、应用却直连。
+  实测同机：直连 ~10KB/s；Electron `net`（Chromium 网络栈，自动用系统代理）拉 4MB 只要 0.4–0.5 秒（4–10MB/s）。
+  现在 `updater-download.js` 在 Electron 里用 `net`：安装包优先走代理（失败再直连/镜像），更新源与 SHA256SUMS 直连优先
+  （共用代理出口 IP 容易触发 GitHub API 403），单测仍走 node http。

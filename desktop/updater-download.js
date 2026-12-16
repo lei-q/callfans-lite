@@ -9,6 +9,19 @@ const https = require('node:https');
 
 const DEFAULT_MAX_BYTES = 1024 * 1024 * 1024;
 
+/**
+ * 跑在 Electron 主进程里时用 Electron 的 net（Chromium 网络栈，**走系统代理**）；
+ * 纯 node（单测）时退回 http/https（node 不认 macOS 的系统代理，直连 GitHub 只有几 KB/s）。
+ */
+function electronNet() {
+  try {
+    if (!process.versions.electron) return null;
+    const e = require('electron');
+    return e && typeof e === 'object' && e.net && typeof e.net.request === 'function' ? e.net : null;
+  } catch { return null; }
+}
+const NET = electronNet();
+
 function isTrustedUrl(u) {
   try {
     const x = new URL(u);
@@ -16,8 +29,41 @@ function isTrustedUrl(u) {
   } catch { return false; }
 }
 
-/** GET，只接 200/206；其余状态码 reject。返回的是可读的响应流（不自动消费）。 */
-function request(url, { timeout = 60000, headers = {}, maxRedirects = 5 } = {}) {
+/** 走系统代理的 GET（Electron net）：只接 200/206，自动跟随重定向，timeout 是「无数据」超时。 */
+function requestWithNet(url, { timeout = 60000, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!isTrustedUrl(url)) return reject(new Error('untrusted url'));
+    const req = NET.request({ method: 'GET', url, redirect: 'follow' });
+    const h = { 'User-Agent': 'CallFans-Lite-Updater', ...headers };
+    for (const [k, v] of Object.entries(h)) req.setHeader(k, v);
+    let settled = false;
+    const connectTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { req.abort(); } catch { /* 已结束 */ }
+      reject(new Error('timeout'));
+    }, timeout);
+    req.on('response', (res) => {
+      clearTimeout(connectTimer);
+      if (res.statusCode !== 200 && res.statusCode !== 206) {
+        res.resume();
+        settled = true;
+        return reject(new Error(`HTTP ${res.statusCode}`));
+      }
+      settled = true;
+      let idle = setTimeout(() => { res.emit('error', new Error('timeout')); res.destroy(); }, timeout);
+      res.on('data', () => { clearTimeout(idle); idle = setTimeout(() => { res.emit('error', new Error('timeout')); res.destroy(); }, timeout); });
+      res.on('end', () => clearTimeout(idle));
+      res.on('close', () => clearTimeout(idle));
+      resolve(res);
+    });
+    req.on('error', (e) => { clearTimeout(connectTimer); if (!settled) { settled = true; reject(e); } });
+    req.end();
+  });
+}
+
+/** 纯 node 的 GET（单测/无 electron 时）：只接 200/206，手动跟随重定向。 */
+function requestWithNode(url, { timeout = 60000, headers = {}, maxRedirects = 5 } = {}) {
   return new Promise((resolve, reject) => {
     if (!isTrustedUrl(url)) return reject(new Error('untrusted url'));
     const lib = url.startsWith('https:') ? https : http;
@@ -25,7 +71,7 @@ function request(url, { timeout = 60000, headers = {}, maxRedirects = 5 } = {}) 
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         if (maxRedirects <= 0) return reject(new Error('too many redirects'));
-        return resolve(request(new URL(res.headers.location, url).toString(), { timeout, headers, maxRedirects: maxRedirects - 1 }));
+        return resolve(requestWithNode(new URL(res.headers.location, url).toString(), { timeout, headers, maxRedirects: maxRedirects - 1 }));
       }
       if (res.statusCode !== 200 && res.statusCode !== 206) {
         res.resume();
@@ -36,6 +82,41 @@ function request(url, { timeout = 60000, headers = {}, maxRedirects = 5 } = {}) 
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
   });
+}
+
+/** GET，只接 200/206；其余状态码 reject。返回的是可读的响应流（不自动消费）。
+ *  mode='proxy'：走系统代理（下载安装包用，快）；mode='direct'：直连（GitHub API/校验和用，
+ *  避免共用代理出口 IP 触发 403 限流）；默认有 electron 就走代理。 */
+function request(url, opts = {}) {
+  const mode = opts.mode || (NET ? 'proxy' : 'direct');
+  return mode === 'proxy' && NET ? requestWithNet(url, opts) : requestWithNode(url, opts);
+}
+
+/** 取一段文本（更新源 JSON、SHA256SUMS 这类小文件）：默认直连优先，直连不通/被限流再走代理。 */
+async function getText(url, { timeout = 15000, headers = {}, maxBytes = 1024 * 1024, prefer = 'direct' } = {}) {
+  const modes = NET ? (prefer === 'proxy' ? ['proxy', 'direct'] : ['direct', 'proxy']) : ['direct'];
+  let lastError;
+  for (const mode of modes) {
+    try { return await readText(url, { timeout, headers, maxBytes, mode }); }
+    catch (e) { lastError = e; }
+  }
+  throw lastError;
+}
+
+async function readText(url, { timeout, headers, maxBytes, mode }) {
+  const res = await request(url, { timeout, headers, mode });
+  const chunks = [];
+  let n = 0;
+  try {
+    for await (const c of res) {
+      n += c.length;
+      if (n > maxBytes) throw new Error('response too large');
+      chunks.push(c);
+    }
+  } finally {
+    if (typeof res.destroy === 'function') res.destroy();
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** 从 Content-Range: bytes 100-999/1000 里取总大小 */
@@ -52,9 +133,9 @@ function sizeOf(file) {
  * 下载一次（可能是续传）。返回 { complete, total }：complete=true 表示已拿到完整文件。
  * 失败时抛错，.part 文件保留，下一次调用会自动带 Range 续传。
  */
-async function fetchOnce(url, part, { timeout, maxBytes, onProgress } = {}) {
+async function fetchOnce(url, part, { timeout, maxBytes, onProgress, mode } = {}) {
   const have = sizeOf(part);
-  const res = await request(url, { timeout, headers: have > 0 ? { Range: `bytes=${have}-` } : {} });
+  const res = await request(url, { timeout, mode, headers: have > 0 ? { Range: `bytes=${have}-` } : {} });
   const partial = res.statusCode === 206;
   const start = partial ? have : 0;
   const total = partial
@@ -96,10 +177,13 @@ async function downloadFile({ urls, dest, sha256, timeout = 60000, attemptsPerUr
   if (!dest) throw new Error('缺少目标路径');
   const part = `${dest}.part`;
   const errors = [];
-  for (const url of urls) {
+  // 地址可以写成字符串（默认传输）或 {url, mode}（mode='direct' 强制直连，作为最后一招）
+  for (const entry of urls) {
+    const item = typeof entry === 'string' ? { url: entry } : entry;
+    const url = item.url;
     for (let attempt = 1; attempt <= attemptsPerUrl; attempt++) {
       try {
-        const r = await fetchOnce(url, part, { timeout, maxBytes, onProgress });
+        const r = await fetchOnce(url, part, { timeout, maxBytes, onProgress, mode: item.mode });
         if (!r.complete) { errors.push(`${new URL(url).host} 连接中断`); continue; }
         if (sha256) {
           const got = await sha256File(part);
@@ -120,4 +204,7 @@ async function downloadFile({ urls, dest, sha256, timeout = 60000, attemptsPerUr
   throw new Error(`所有下载地址都失败了（${errors.slice(0, 4).join('；')}）`);
 }
 
-module.exports = { downloadFile, fetchOnce, isTrustedUrl, request, sizeOf, sha256File, totalFromContentRange };
+module.exports = {
+  downloadFile, fetchOnce, getText, isTrustedUrl, request, sizeOf, sha256File, totalFromContentRange,
+  transport: NET ? 'electron-net(系统代理)' : 'node-http(直连)',
+};

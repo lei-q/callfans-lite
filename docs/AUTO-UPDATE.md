@@ -22,6 +22,13 @@
 - 覆盖：`update.json` 里写 `{"downloadMirrors": ["https://你的镜像/"]}`；
 - 校验和文件只从 GitHub 主地址取；镜像是不受信中转，拿到的东西哈希对不上就丢弃。
 
+**走系统代理**：Electron 主进程里的 `https.get`（Node 的 http 栈）**不认 macOS 的系统代理**——用户开了代理，
+浏览器飞快，应用却直连 GitHub，实测只有 ~10KB/s，340MB 的包必然超时。现在更新请求走 Electron 的 `net`
+（Chromium 网络栈，自动用系统代理）：
+- 安装包下载优先走代理（实测 4–10MB/s），失败再试直连/镜像；
+- 更新源和 `SHA256SUMS.txt` **直连优先**，失败再走代理——共用代理出口 IP 容易触发 GitHub API 的 403 限流；
+- 纯 node 环境（单测）仍用 http/https 直连。
+
 **依赖 CI 的产物命名**：`CallFans-Lite-<版本>-<mac|win>-<x64|arm64>.<dmg|exe>` 和 `SHA256SUMS.txt`（见 `docs/CI-CD.md`），改命名要同步改 `desktop/updater-core.js` 的 `pickAssets`。
 
 ## 为什么不用 electron-updater
@@ -42,6 +49,7 @@ macOS 的自动更新（Squirrel.Mac）要求应用有开发者签名，当前�
 
 ## 验证
 
+- Electron 里实测：`net` 通道 `Range` 拉 4MB 用 0.4–0.5 秒（4–10MB/s），同机 node 直连只有 ~10KB/s；更新源直连取到 `v1.0.64`。
 - `cd desktop && npm test`：24 个（版本比较、选包、校验和、https 限制、每日节奏、空闲门；本地假 Release 服务跑通 检测→下载→哈希校验、哈希错误丢弃、缺校验和拒绝、忽略版本、空闲/忙碌时的立即安装、检测失败；`updater-download.test.js` 覆盖断线续传、镜像兜底、哈希不符丢弃）。
 - 后端 `LiteUpdateControllerTest`（空闲/忙碌、非回环与带 Origin 被拒）；前端 `AppUpdate.test.ts`。
 - 对真实的 GitHub Release 验证了检测（1.0.32 发现 1.0.33；1.0.33 判定为最新）。
