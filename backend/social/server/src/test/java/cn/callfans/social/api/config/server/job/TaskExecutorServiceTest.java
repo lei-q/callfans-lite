@@ -167,6 +167,8 @@ class TaskExecutorServiceTest {
         // 超时兜底服务为后加依赖，测试仅需可调用，不校验其内部行为
         setField(target, "taskTimeoutGuardService",
                 mock(cn.callfans.social.api.config.server.impl.task.TaskTimeoutGuardService.class));
+        // 排队诊断也是后加依赖：入队时调它记诊断，测试不校验诊断内容
+        setField(target, "queueDiagnosisService", mock(QueueDiagnosisService.class));
 
         // 默认：准入通过（runNow），让各测试走到 acquireDeviceSlot / RPA 路径
         lenient().when(slotAdmissionService.admit(any(MobileDevice.class)))
@@ -321,7 +323,7 @@ class TaskExecutorServiceTest {
         verify(mobileDeviceService).acquireDeviceSlot("100");
         verify(redisTemplate).delete("task/10.0.0.10");
         verify(boardQueueService).enqueue(eq("192.168.1.10"), eq(msg),
-                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class));
+                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class), any());
         // 不应执行任务
         verify(rpaClient, never()).runProcess(any());
         verify(taskService, never()).saveOrUpdate(any(SystemTask.class));
@@ -345,7 +347,7 @@ class TaskExecutorServiceTest {
         verify(mobileDeviceService).acquireDeviceSlot("100");
         verify(redisTemplate).delete("task/10.0.0.10");
         verify(boardQueueService).enqueue(eq("192.168.1.10"), eq(msg),
-                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class));
+                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class), any());
         verify(rpaClient, never()).runProcess(any());
     }
 
@@ -544,7 +546,7 @@ class TaskExecutorServiceTest {
 
         // 推入板卡 FIFO 队列（替代旧的 toDoTask/{deviceIp}）
         verify(boardQueueService).enqueue(eq("192.168.1.10"), eq(msg),
-                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class));
+                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class), any());
         // 设备池更新为 QUEUE
         assertPoolStatusUpdate(poolMapper, "QUEUE", List.of("IDLE", "ACTIVE", "QUEUE"));
     }
@@ -586,7 +588,7 @@ class TaskExecutorServiceTest {
         verify(dispatchDevicePoolRepository, never()).getService();
         // 任务仍然入板卡队列
         verify(boardQueueService).enqueue(eq("192.168.1.10"), eq(msg),
-                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class));
+                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class), any());
     }
 
     // ============================================================

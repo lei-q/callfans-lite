@@ -4,10 +4,13 @@ import cn.callfans.social.api.config.api.dto.dispatch.InteractionAggregate;
 import cn.callfans.social.api.config.api.entities.DispatchJobTaskInteraction;
 import cn.callfans.social.api.config.api.utils.RedisKeyUtils;
 import cn.callfans.social.api.config.server.mapper.DispatchJobTaskInteractionMapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -83,6 +87,11 @@ class DispatchJobTaskInteractionServiceImplTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() throws Exception {
+        // LambdaQueryWrapper/LambdaUpdateWrapper 的列名解析依赖实体 TableInfo 缓存（正常由 MyBatis 启动时注册）。
+        // 纯单测环境没有它，wrapper 一构造就抛 "can not find lambda cache"，异常被 Service 的 catch 吞掉，
+        // 于是 mapper 一次都没被调用、所有 verify 都变成「zero interactions」。
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), ""), DispatchJobTaskInteraction.class);
         service = new DispatchJobTaskInteractionServiceImpl();
         mapper = (BaseMapper<DispatchJobTaskInteraction>) mock(DispatchJobTaskInteractionMapper.class);
         redisTemplate = mock(RedisTemplate.class);
@@ -158,8 +167,8 @@ class DispatchJobTaskInteractionServiceImplTest {
     void accumulateOnSuccess_cacheHit_commentTask_insertNew() {
         when(valueOps.get(RedisKeyUtils.JOB_TASK_INTERACTION_LIKE_CACHE + SYS_LOG_ID)).thenReturn(17L);
         // SELECT 返回 null → 走 INSERT
-        Mockito.doReturn(null).when(mapper).selectOne(any(LambdaQueryWrapper.class));
-        Mockito.doReturn(true).when(mapper).insert(any(DispatchJobTaskInteraction.class));
+        Mockito.doReturn(null).when(mapper).selectOne(any(), anyBoolean());
+        Mockito.doReturn(1).when(mapper).insert(any(DispatchJobTaskInteraction.class));
 
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
 
@@ -207,8 +216,8 @@ class DispatchJobTaskInteractionServiceImplTest {
     @DisplayName("accumulateOnSuccess:cache 缺 + 评论任务 + 行不存在 → INSERT comment=1 like=0")
     void accumulateOnSuccess_cacheMiss_commentTask_insertNew() {
         when(valueOps.get(anyString())).thenReturn(null);
-        Mockito.doReturn(null).when(mapper).selectOne(any(LambdaQueryWrapper.class));
-        Mockito.doReturn(true).when(mapper).insert(any(DispatchJobTaskInteraction.class));
+        Mockito.doReturn(null).when(mapper).selectOne(any(), anyBoolean());
+        Mockito.doReturn(1).when(mapper).insert(any(DispatchJobTaskInteraction.class));
 
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
 
@@ -224,21 +233,25 @@ class DispatchJobTaskInteractionServiceImplTest {
     @DisplayName("accumulateOnSuccess:INSERT 撞唯一键 → 回退 SELECT 再 UPDATE 累加")
     void accumulateOnSuccess_insertRace_fallbackToUpdate() {
         when(valueOps.get(RedisKeyUtils.JOB_TASK_INTERACTION_LIKE_CACHE + SYS_LOG_ID)).thenReturn(5L);
-        // 第一次 SELECT 返回 null(行不存在)
-        Mockito.doReturn(null)
-                .when(mapper).selectOne(any(LambdaQueryWrapper.class));
+        // 第一次 SELECT 返回 null(行不存在)；撞键后的第二次 SELECT 能读到并发方刚插入的行
+        DispatchJobTaskInteraction raced = new DispatchJobTaskInteraction();
+        raced.setId(999L);
+        raced.setLikeTotal(4L);
+        raced.setCommentCount(0L);
+        Mockito.doReturn(null).doReturn(raced)
+                .when(mapper).selectOne(any(), anyBoolean());
         // INSERT 抛 DuplicateKeyException(并发竞态)
         Mockito.doThrow(new DuplicateKeyException("uk_job_task_id race"))
                 .when(mapper).insert(any(DispatchJobTaskInteraction.class));
-        Mockito.doReturn(true).when(mapper).update(any(LambdaUpdateWrapper.class));
+        Mockito.doReturn(1).when(mapper).update(any(), any(LambdaUpdateWrapper.class));
 
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
 
         // SELECT 应被调用 2 次: 第一次空 → INSERT 撞键 → 第二次再 SELECT
-        verify(mapper, times(2)).selectOne(any(LambdaQueryWrapper.class));
+        verify(mapper, times(2)).selectOne(any(), anyBoolean());
         verify(mapper, times(1)).insert(any(DispatchJobTaskInteraction.class));
         // ★ INSERT 失败后回退到 UPDATE
-        verify(mapper, times(1)).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, times(1)).update(any(), any(LambdaUpdateWrapper.class));
     }
 
     // ========================= accumulateOnSuccess: 走 UPDATE 路径 =========================
@@ -252,8 +265,8 @@ class DispatchJobTaskInteractionServiceImplTest {
         existing.setId(999L);
         existing.setLikeTotal(3L);
         existing.setCommentCount(0L);
-        Mockito.doReturn(existing).when(mapper).selectOne(any(LambdaQueryWrapper.class));
-        Mockito.doReturn(true).when(mapper).update(any(LambdaUpdateWrapper.class));
+        Mockito.doReturn(existing).when(mapper).selectOne(any(), anyBoolean());
+        Mockito.doReturn(1).when(mapper).update(any(), any(LambdaUpdateWrapper.class));
 
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, false);
 
@@ -262,7 +275,7 @@ class DispatchJobTaskInteractionServiceImplTest {
         // UPDATE 应被调用,newLike=3+8=11, newComment=0+0=0
         ArgumentCaptor<LambdaUpdateWrapper<DispatchJobTaskInteraction>> captor =
                 ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
-        verify(mapper, times(1)).update(captor.capture());
+        verify(mapper, times(1)).update(any(), captor.capture());
         LambdaUpdateWrapper<DispatchJobTaskInteraction> uw = captor.getValue();
         assertNotNull(uw, "update 应被调用并传入 wrapper");
         String sqlSet = uw.getSqlSet();
@@ -288,14 +301,14 @@ class DispatchJobTaskInteractionServiceImplTest {
         existing.setId(999L);
         existing.setLikeTotal(3L);
         existing.setCommentCount(1L);
-        Mockito.doReturn(existing).when(mapper).selectOne(any(LambdaQueryWrapper.class));
+        Mockito.doReturn(existing).when(mapper).selectOne(any(), anyBoolean());
         // UPDATE 返回 false(行不存在/软删除)
-        Mockito.doReturn(false).when(mapper).update(any(LambdaUpdateWrapper.class));
+        Mockito.doReturn(0).when(mapper).update(any(), any(LambdaUpdateWrapper.class));
 
         // 不应抛异常,但应触发 WARN 日志
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
 
-        verify(mapper, times(1)).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, times(1)).update(any(), any(LambdaUpdateWrapper.class));
     }
 
     // ========================= accumulateOnSuccess: 早退 / 边界 =========================
@@ -307,9 +320,9 @@ class DispatchJobTaskInteractionServiceImplTest {
 
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, false);
 
-        verify(mapper, never()).selectOne(any(LambdaQueryWrapper.class));
+        verify(mapper, never()).selectOne(any(), anyBoolean());
         verify(mapper, never()).insert(any(DispatchJobTaskInteraction.class));
-        verify(mapper, never()).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, never()).update(any(), any(LambdaUpdateWrapper.class));
         verify(hashOps, never()).increment(anyString(), anyString(), anyLong());
     }
 
@@ -320,9 +333,9 @@ class DispatchJobTaskInteractionServiceImplTest {
 
         service.accumulateOnSuccess(null, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
 
-        verify(mapper, never()).selectOne(any(LambdaQueryWrapper.class));
+        verify(mapper, never()).selectOne(any(), anyBoolean());
         verify(mapper, never()).insert(any(DispatchJobTaskInteraction.class));
-        verify(mapper, never()).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, never()).update(any(), any(LambdaUpdateWrapper.class));
     }
 
     @Test
@@ -332,17 +345,17 @@ class DispatchJobTaskInteractionServiceImplTest {
 
         service.accumulateOnSuccess(JOB_TASK_ID, null, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
 
-        verify(mapper, never()).selectOne(any(LambdaQueryWrapper.class));
+        verify(mapper, never()).selectOne(any(), anyBoolean());
         verify(mapper, never()).insert(any(DispatchJobTaskInteraction.class));
-        verify(mapper, never()).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, never()).update(any(), any(LambdaUpdateWrapper.class));
     }
 
     @Test
     @DisplayName("accumulateOnSuccess:Redis 抛异常 → 吞掉不影响主链路")
     void accumulateOnSuccess_redisFailure_swallowsException() {
         when(valueOps.get(anyString())).thenThrow(new RuntimeException("redis down"));
-        Mockito.doReturn(null).when(mapper).selectOne(any(LambdaQueryWrapper.class));
-        Mockito.doReturn(true).when(mapper).insert(any(DispatchJobTaskInteraction.class));
+        Mockito.doReturn(null).when(mapper).selectOne(any(), anyBoolean());
+        Mockito.doReturn(1).when(mapper).insert(any(DispatchJobTaskInteraction.class));
 
         try {
             service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, true);
@@ -358,7 +371,7 @@ class DispatchJobTaskInteractionServiceImplTest {
     @DisplayName("accumulateOnSuccess:DB 抛异常 → 吞掉不影响主链路")
     void accumulateOnSuccess_dbFailure_swallowsException() {
         when(valueOps.get(anyString())).thenReturn(3L);
-        Mockito.doReturn(null).when(mapper).selectOne(any(LambdaQueryWrapper.class));
+        Mockito.doReturn(null).when(mapper).selectOne(any(), anyBoolean());
         Mockito.doThrow(new RuntimeException("db down"))
                 .when(mapper).insert(any(DispatchJobTaskInteraction.class));
 
@@ -402,7 +415,7 @@ class DispatchJobTaskInteractionServiceImplTest {
 
         // likeDelta=0 comment=0 → 不写库,但 cache 已被删除(幂等)
         verify(mapper, never()).insert(any(DispatchJobTaskInteraction.class));
-        verify(mapper, never()).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, never()).update(any(), any(LambdaUpdateWrapper.class));
         verify(redisTemplate, times(1)).delete(anyString());
     }
 
@@ -416,7 +429,7 @@ class DispatchJobTaskInteractionServiceImplTest {
 
         // cache 抛 → likeDelta=0; isCommentTask=false → 不写库
         verify(mapper, never()).insert(any(DispatchJobTaskInteraction.class));
-        verify(mapper, never()).update(any(LambdaUpdateWrapper.class));
+        verify(mapper, never()).update(any(), any(LambdaUpdateWrapper.class));
     }
 
     @Test
@@ -424,8 +437,8 @@ class DispatchJobTaskInteractionServiceImplTest {
     void accumulateOnSuccess_usesInteractionKeyPrefix() {
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
         when(valueOps.get(keyCaptor.capture())).thenReturn(9L);
-        Mockito.doReturn(null).when(mapper).selectOne(any(LambdaQueryWrapper.class));
-        Mockito.doReturn(true).when(mapper).insert(any(DispatchJobTaskInteraction.class));
+        Mockito.doReturn(null).when(mapper).selectOne(any(), anyBoolean());
+        Mockito.doReturn(1).when(mapper).insert(any(DispatchJobTaskInteraction.class));
 
         service.accumulateOnSuccess(JOB_TASK_ID, PROJECT_ID, EVENT_ID, DEVICE_ID, SYS_LOG_ID, false);
 

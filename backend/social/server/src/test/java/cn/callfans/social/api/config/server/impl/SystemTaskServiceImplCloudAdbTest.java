@@ -5,7 +5,6 @@ import cn.callfans.mobile.api.service.device.IMobileDeviceService;
 import cn.callfans.mobile.server.impl.device.cloud.CloudDeviceRpaAddressResolver;
 import cn.callfans.mobile.server.impl.device.cloud.CloudPhoneLocalAdbGuard;
 import cn.callfans.mobile.server.impl.device.cloud.CloudPhoneMaterialPushService;
-import cn.callfans.mobile.server.impl.device.cloud.CloudPhoneShellService;
 import cn.callfans.social.api.config.api.dto.forest.body.RunJobBody;
 import cn.callfans.social.api.config.api.dto.task.TaskDTO;
 import cn.callfans.social.api.config.api.entities.DynamicForm;
@@ -63,18 +62,11 @@ class SystemTaskServiceImplCloudAdbTest {
      */
     private static final String RPA_ADDRESS = "172.25.0.30:6155";
 
-    /**
-     * FT 任务检查的磁盘目录
-     */
-    private static final String DISK_PATH = "/sdcard/Movies";
-
     private SystemTaskServiceImpl service;
 
     private IMobileDeviceService mobileDeviceService;
 
     private CloudDeviceRpaAddressResolver addressResolver;
-
-    private CloudPhoneShellService shellService;
 
     private CloudPhoneLocalAdbGuard localAdbGuard;
 
@@ -90,14 +82,12 @@ class SystemTaskServiceImplCloudAdbTest {
         service = new SystemTaskServiceImpl();
         mobileDeviceService = mock(IMobileDeviceService.class);
         addressResolver = mock(CloudDeviceRpaAddressResolver.class);
-        shellService = mock(CloudPhoneShellService.class);
         localAdbGuard = mock(CloudPhoneLocalAdbGuard.class);
         materialPushService = mock(CloudPhoneMaterialPushService.class);
 
         ReflectionTestUtils.setField(service, "mobileDeviceService", mobileDeviceService);
         ReflectionTestUtils.setField(service, "accountRepository", mock(AccountRepository.class));
         ReflectionTestUtils.setField(service, "cloudDeviceRpaAddressResolver", addressResolver);
-        ReflectionTestUtils.setField(service, "cloudPhoneShellService", shellService);
         ReflectionTestUtils.setField(service, "cloudPhoneLocalAdbGuard", localAdbGuard);
         ReflectionTestUtils.setField(service, "cloudPhoneMaterialPushService", materialPushService);
     }
@@ -120,17 +110,18 @@ class SystemTaskServiceImplCloudAdbTest {
     }
 
     @Test
-    @DisplayName("云机 FT 任务：磁盘检查与重启走开放平台脚本接口，不碰本地 adb")
-    void shouldUseScriptApiForCloudPhoneFtTask() {
+    @DisplayName("云机 FT 任务：派单阶段不再做磁盘检查/重启，也不碰本地 adb")
+    void shouldNotTouchLocalAdbForCloudFtTask() {
         arrangeCloudPhone();
         when(localAdbGuard.localAdbForbidden(any())).thenReturn(true);
-        when(shellService.diskExists(eq(DEVICE_ID), eq(DISK_PATH))).thenReturn(true);
 
         try (MockedStatic<ExecLocal> execLocal = mockStatic(ExecLocal.class)) {
-            service.createRunJobBody(DEVICE_ID, form(MobileTaskCategory.FT), new TaskDTO(), new SystemTask());
+            RunJobBody body = service.createRunJobBody(DEVICE_ID, form(MobileTaskCategory.FT),
+                    new TaskDTO(), new SystemTask());
 
-            verify(shellService).diskExists(DEVICE_ID, DISK_PATH);
-            verify(shellService, never()).reboot(any());
+            // 磁盘检查/重启已不在派单阶段（CloudPhoneShellService 在这条链路上不再被调用）；
+            // 素材推送改到设备就绪后由 pushMaterialToDevice 走云平台，见下面那条用例
+            assertEquals(List.of(RPA_ADDRESS), body.getPhones_run());
             execLocal.verify(() -> ExecLocal.execCommand(any(AdbCmd.class)), never());
         }
     }
