@@ -1190,3 +1190,11 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   （resources/backend 组装、tauri build、产物改名与现有自动更新命名一致、内置 node 供直播流服务）；
   ④ 前端壳相关细节（红绿灯位置、菜单中文化核对、麦克风权限 Info.plist）。
 - 环境：本机已装 Rust（rsproxy 镜像），`desktop-tauri` 里 `cargo check` / `cargo run` 可过。
+
+## 企业版多用户与数据共享（2026-12-16，设计与计划）
+- 设计文档：`docs/企业版-用户与数据共享方案.md`（企业用户目录、账号/代理/设备分配、成员登录只看自己的数据、
+  团队共享/主机模式、权限模型、数据表、接口、安全、分阶段计划与验收标准）。
+- 关键结论：Lite 是单机应用、本机库不能互通；跨机器共享只有三条路——企业中心化（平台存）、主机模式（本地主机对外服务）、
+  单机多用户（每台一份）。推荐先做「单机多用户」（与平台无关、3–5 天），并行做「团队共享」，中心化等平台提供 API。
+- 可复用：上游已是多用户模型（sys_user、social_user_account、social_user_network、设备授权），
+  且已有 31 处按登录用户收窄的查询；局域网通道（LiteLanShareService）可作团队主机服务的基础。
