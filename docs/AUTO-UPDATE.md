@@ -14,6 +14,14 @@
 
 默认 `https://api.github.com/repos/lei-q/callfans-lite/releases/latest`（公开仓库，匿名即可；只看正式版，不含预发布和草稿）。
 可在 `~/.callfans/config/update.json` 写 `{"feedUrl": "https://..."}` 换成别的源（必须 https）。
+
+**下载地址**：国内直连 GitHub Release 常年几 KB/s，还会中途卡死（原来 30 秒没有新数据就报 `timeout`，340MB 的包基本下不完）。
+现在安装包走「直连 + 镜像前缀」多地址尝试 + **断点续传**：每个地址失败后保留 `.part`，换下一个地址带 `Range` 从断点接着下，
+全部下完才用 `SHA256SUMS.txt` 校验。
+- 默认镜像：`https://ghfast.top/`、`https://gh-proxy.com/`（镜像地址 = 前缀 + 原始 GitHub 地址）；
+- 覆盖：`update.json` 里写 `{"downloadMirrors": ["https://你的镜像/"]}`；
+- 校验和文件只从 GitHub 主地址取；镜像是不受信中转，拿到的东西哈希对不上就丢弃。
+
 **依赖 CI 的产物命名**：`CallFans-Lite-<版本>-<mac|win>-<x64|arm64>.<dmg|exe>` 和 `SHA256SUMS.txt`（见 `docs/CI-CD.md`），改命名要同步改 `desktop/updater-core.js` 的 `pickAssets`。
 
 ## 为什么不用 electron-updater
@@ -34,7 +42,7 @@ macOS 的自动更新（Squirrel.Mac）要求应用有开发者签名，当前�
 
 ## 验证
 
-- `cd desktop && npm test`：14 个（版本比较、选包、校验和、https 限制、每日节奏、空闲门；本地假 Release 服务跑通 检测→下载→哈希校验、哈希错误丢弃、缺校验和拒绝、忽略版本、空闲/忙碌时的立即安装、检测失败）。
+- `cd desktop && npm test`：24 个（版本比较、选包、校验和、https 限制、每日节奏、空闲门；本地假 Release 服务跑通 检测→下载→哈希校验、哈希错误丢弃、缺校验和拒绝、忽略版本、空闲/忙碌时的立即安装、检测失败；`updater-download.test.js` 覆盖断线续传、镜像兜底、哈希不符丢弃）。
 - 后端 `LiteUpdateControllerTest`（空闲/忙碌、非回环与带 Origin 被拒）；前端 `AppUpdate.test.ts`。
 - 对真实的 GitHub Release 验证了检测（1.0.32 发现 1.0.33；1.0.33 判定为最新）。
 

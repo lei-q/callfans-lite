@@ -1163,3 +1163,14 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 前端登录页：去掉「本机已绑定 → 锁定账号类型」的逻辑，个人/企业随时可切；本机上次用的类型只在没有
   「记住账号」时用来预填，并显示一行「上次登录：xx（个人/企业），可直接用其他账号登录切换」。
 - 验证：`LiteCloudIdentitySwitchTest` 3 个通过（首次绑定、换账号整行替换不残留旧菜单、同账号沿用快照、切回个人账号按角色重算）。
+
+## 自动更新下载超时（2026-12-16）
+- 现象：「高性能设置 → 应用更新」点下载，等一会儿报 `下载失败：timeout`（当前 1.0.63 → 1.0.64，mac dmg 340MB）。
+- 原因：直连 GitHub Release 实测 10KB/s 左右、还会卡死；原实现只连直连、30 秒没有新数据就断，且失败就删除临时文件，无法续传。
+- 修复：新增 `desktop/updater-download.js`——「直连 + 镜像前缀（ghfast.top / gh-proxy.com，可在
+  `~/.callfans/config/update.json` 的 `downloadMirrors` 覆盖）」多地址尝试，`.part` 断点续传（Range/206），
+  超时放宽到 60 秒无数据，下完再用 GitHub 上的 `SHA256SUMS.txt` 校验；`desktop/updater.js` 改用它。
+- 验证：`desktop` 单测 24 个通过（新增 4 个：断线续传、镜像兜底、哈希不符丢弃、Content-Range 解析）；
+  真实网络冒烟：SHA256SUMS.txt 直连成功；dmg 走 ghfast 镜像 Range 2MB 约 195KB/s（直连仅 10KB/s）。
+- 注意：修的是外壳代码，用户要装过一次含此修复的包（1.0.65 起）之后，后续更新才会自动走镜像+续传；
+  从 1.0.63/1.0.64 升上来这一次仍需要手动下载安装（可用镜像地址）。

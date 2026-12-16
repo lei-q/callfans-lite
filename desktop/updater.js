@@ -2,17 +2,20 @@
 // 自动更新：每天检测一次 GitHub Release（也可手动检测）→ 有新版本提示用户下载 → 下载并校验 SHA256 →
 // 等没有任务在执行（空闲）时再询问并安装。不依赖 electron 的部分在 updater-core.js。
 // 安装包没有开发者签名，所以不用 electron-updater（macOS 的 Squirrel 要求签名），改为：校验哈希后由小脚本在应用退出后替换并重启。
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
 const core = require('./updater-core');
+const dl = require('./updater-download');
 
 const DEFAULT_FEED = 'https://api.github.com/repos/lei-q/callfans-lite/releases/latest';
 const IDLE_POLL_MS = 60 * 1000;
 const RETRY_AFTER_DECLINE_MS = 60 * 60 * 1000;
 const MAX_INSTALLER_BYTES = 1024 * 1024 * 1024;
+// GitHub 加速镜像（前缀式：镜像地址 + 原始地址）。可在 ~/.callfans/config/update.json 里用
+// {"downloadMirrors": ["https://xxx/"]} 覆盖。安装包最终仍以 GitHub 上的 SHA256SUMS 校验，镜像拿到的内容对不上会被丢弃。
+const DEFAULT_MIRRORS = ['https://ghfast.top/', 'https://gh-proxy.com/'];
 
 function get(url, { timeout = 15000, headers = {}, maxRedirects = 5 } = {}) {
   return new Promise((resolve, reject) => {
@@ -95,41 +98,54 @@ function createUpdater(o) {
     return { ...state };
   }
 
+  /**
+   * 下载地址：直连 + 镜像。GitHub Release 走 github.com → objects.githubusercontent.com，
+   * 国内经常几 KB/s 甚至卡住不动；镜像地址是「镜像前缀 + 原地址」，可在 update.json 里覆盖。
+   */
+  function downloadUrls(primary) {
+    const urls = [primary];
+    let host = '';
+    try { host = new URL(primary).host; } catch { return urls; }
+    if (!/(^|\.)github\.com$|(^|\.)githubusercontent\.com$/.test(host)) return urls;
+    let cfg = {};
+    try { cfg = JSON.parse(fs.readFileSync(feedFile, 'utf8')) || {}; } catch { /* 没配置就用默认镜像 */ }
+    const prefixes = Array.isArray(cfg.downloadMirrors) && cfg.downloadMirrors.length ? cfg.downloadMirrors : DEFAULT_MIRRORS;
+    for (const p of prefixes) {
+      if (typeof p !== 'string' || !p.startsWith('https://')) continue;
+      const u = p.endsWith('/') ? p + primary : `${p}/${primary}`;
+      if (dl.isTrustedUrl(u)) urls.push(u);
+    }
+    return [...new Set(urls)];
+  }
+
   async function download() {
     if (!release || !['available', 'error'].includes(state.status) || !state.latest) return { ...state };
     fs.mkdirSync(updDir, { recursive: true });
     const name = path.basename(release.installer.name);
-    const target = path.join(updDir, name), part = target + '.part';
+    const target = path.join(updDir, name);
     set({ status: 'downloading', progress: 0, error: '' });
     try {
-      const sums = core.parseSums(await getText(release.sums.browser_download_url));
+      const sums = core.parseSums(await getText(release.sums.browser_download_url, { timeout: 30000 }));
       const want = sums.get(name);
       if (!want) throw new Error('校验和文件里没有这个安装包');
-      const res = await get(release.installer.browser_download_url, { timeout: 30000 });
-      const total = Number(res.headers['content-length']) || release.installer.size || 0;
-      if (total > MAX_INSTALLER_BYTES) throw new Error('安装包异常大');
-      const hash = crypto.createHash('sha256');
-      let got = 0, lastEmit = 0;
-      await new Promise((resolve, reject) => {
-        const out = fs.createWriteStream(part, { mode: 0o600 });
-        res.on('data', (c) => {
-          got += c.length;
-          if (got > MAX_INSTALLER_BYTES) return res.destroy(new Error('安装包异常大'));
-          hash.update(c);
-          if (total && Date.now() - lastEmit > 500) { lastEmit = Date.now(); set({ progress: Math.min(99, Math.floor((got * 100) / total)) }); }
-        });
-        res.on('error', reject);
-        out.on('error', reject);
-        out.on('finish', resolve);
-        res.pipe(out);
+      let lastEmit = 0;
+      await dl.downloadFile({
+        urls: downloadUrls(release.installer.browser_download_url),
+        dest: target,
+        sha256: want,
+        timeout: 60000,          // 60 秒没有新数据才算超时（原来 30 秒，慢网下经常误杀）
+        attemptsPerUrl: 2,       // 每个地址两次；失败保留 .part，下一次自动续传
+        maxBytes: MAX_INSTALLER_BYTES,
+        onProgress: (got, total) => {
+          if (!total || Date.now() - lastEmit < 500) return;
+          lastEmit = Date.now();
+          set({ progress: Math.min(99, Math.floor((got * 100) / total)) });
+        },
       });
-      if (hash.digest('hex') !== want) { fs.rmSync(part, { force: true }); throw new Error('安装包校验失败（哈希不一致），已丢弃'); }
-      fs.renameSync(part, target);
       installerPath = target;
       set({ status: 'downloaded', progress: 100 });
       watchIdle();
     } catch (e) {
-      fs.rmSync(part, { force: true });
       set({ status: 'error', error: `下载失败：${e.message}`, progress: 0 });
     }
     return { ...state };
