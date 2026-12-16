@@ -17,7 +17,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
@@ -44,7 +43,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *       （平台禁止密码模式，Lite 不接触密码）。回调就是本机后端 {@code http://127.0.0.1:<端口>/auth/cloud/callback}；
  *       校验 id_token（RS256 签名、iss、aud/azp、nonce、exp）后映射成本机用户并签发本机会话。</li>
  *   <li>注册 / 找回密码：转发到平台 {@code /api/v1/public/consumer/**}，原样透传状态码与错误体（前端按 {@code code} 分支）。</li>
- *   <li>本机只绑定<b>一个</b>平台账号：首个登录的账号绑定到 user_id=1（库里已有管理员数据时沿用它），其他账号被拒绝。</li>
+ *   <li>本机数据（设备、任务）挂在 user_id=1 名下，平台账号<b>可以随时切换</b>：个人、企业账号都能登录，
+ *       换账号时把 cloud_identity 那一行改绑到新账号，菜单权限换成新账号的（新账号权限读不到就拒绝登录，不会换绑）。</li>
  * </ul>
  * 只接受来自本机回环地址的请求；令牌、验证码、密码不进日志；不保存平台的 refresh token（本机会话独立于平台令牌）。
  */
@@ -191,6 +191,7 @@ public class LiteCloudAuthController {
                 "redirect_uri", p.redirectUri(), "code_verifier", p.verifier()));
         JsonNode claims = verifyIdToken(rm, tok.path("id_token").asText(""), p.nonce());
         String access = tok.path("access_token").asText("");
+        String sub = claims.path("sub").asText("");
         // 账号状态 / 资料：停用的账号拒绝登录；取不到资料不阻断（以 id_token 为准）
         JsonNode me = null;
         try {
@@ -201,17 +202,31 @@ public class LiteCloudAuthController {
             if (r.statusCode() == 403 && r.body().contains("account_disabled")) throw new Rejected("该账号已被停用，请联系平台");
             if (r.statusCode() == 200) me = JSON.readTree(r.body());
         } catch (Rejected e) { throw e; } catch (Exception e) { log.warn("读取平台账号资料失败：{}", e.getClass().getSimpleName()); }
-        long userId = mapUser(rm.id(), claims, me);
-        syncMenuPermissions(rm, access, userId);
+        Identity cur = currentIdentity();
+        boolean same = cur != null && sub.equals(cur.sub()) && rm.id().equals(cur.realm());
+        Perms perms = fetchPerms(rm, access, same);   // 可能抛 Rejected：读不到新账号的权限就不换绑
+        long userId = writeIdentity(rm.id(), claims, me, perms);
         return userId;
     }
 
+    /** 本机当前登录/绑定过的平台账号（同一时间只有一行：本机是单用户数据，账号可以随时切换）。 */
+    private record Identity(String sub, String realm) { }
+
+    /** 菜单权限快照；三个值全为 null 表示「沿用库里已有的快照」（同账号、这次没读到时）。 */
+    record Perms(String menuIds, String permVersion, String roles) { }
+
+    private Identity currentIdentity() {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT sub, realm FROM cloud_identity ORDER BY local_user_id LIMIT 1");
+        if (rows.isEmpty()) return null;
+        return new Identity(String.valueOf(rows.get(0).get("sub")), String.valueOf(rows.get(0).get("realm")));
+    }
+
     /**
-     * 菜单权限由 OneCloud 统一配置：企业账号用自己的令牌读 /access/me，取出 social.menu.<id> 存起来；
-     * 个人账号的令牌平台不允许读权限快照，不做过滤（menu_ids 置空 = 全部菜单）。
-     * 读取失败时沿用上次的快照；从没读到过就拒绝登录，避免放开全部菜单。
+     * 菜单权限由 OneCloud 统一配置：企业账号用自己的令牌读 /access/me，取出 lite.menu.<id>（兼容 social.menu./platform.menu.）；
+     * 个人账号的令牌平台不允许读权限快照，改读 /app/me 的角色与应用准入，由 LiteMenuAccess 换算菜单。
+     * 读取失败时：同一个账号沿用上次的快照；换账号或从没读到过就拒绝登录，避免把上一个账号的菜单带过去。
      */
-    private void syncMenuPermissions(R rm, String accessToken, long userId) throws Rejected {
+    private Perms fetchPerms(R rm, String accessToken, boolean sameAccount) throws Rejected {
         boolean consumer = !"business".equals(rm.id());
         try {
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(rm.apiBase() + "/access/me"))
@@ -230,10 +245,8 @@ public class LiteCloudAuthController {
                         }
                     }
                 }
-                jdbc.update("UPDATE cloud_identity SET menu_ids = ?, perm_version = ?, perm_at = now() WHERE local_user_id = ?",
-                        JSON.writeValueAsString(ids), j.path("version").asText(""), userId);
                 log.info("已同步平台菜单权限：{} 项（快照 {}）", ids.size(), j.path("version").asText(""));
-                return;
+                return new Perms(JSON.writeValueAsString(ids), j.path("version").asText(""), null);
             }
             log.warn("读取平台权限快照失败：realm={} HTTP {}", rm.id(), r.statusCode());
         } catch (Exception e) {
@@ -276,12 +289,15 @@ public class LiteCloudAuthController {
             } catch (Exception ignored) { }
             String idsJson;
             try { idsJson = JSON.writeValueAsString(menuIds); } catch (Exception e) { idsJson = "[]"; }
-            jdbc.update("UPDATE cloud_identity SET menu_ids = ?, perm_version = NULL, roles = ?, perm_at = now() WHERE local_user_id = ?",
-                    idsJson, roles, userId);
-            return;
+            return new Perms(idsJson, null, roles);
         }
-        Integer have = jdbc.queryForObject("SELECT count(*) FROM cloud_identity WHERE local_user_id = ? AND perm_at IS NOT NULL", Integer.class, userId);
-        if (have == null || have == 0) throw new Rejected("暂时无法读取您在平台上的菜单权限，请稍后重试");
+        // 企业账号这次没读到权限：同一个账号可以沿用上次的快照；换账号（或从没读到过）就拒绝，
+        // 否则新账号会带着上一个账号的菜单进来
+        if (sameAccount) {
+            Integer have = jdbc.queryForObject("SELECT count(*) FROM cloud_identity WHERE perm_at IS NOT NULL", Integer.class);
+            if (have != null && have > 0) return null;
+        }
+        throw new Rejected("暂时无法读取这个账号在平台上的菜单权限，请稍后重试（想先用回原来的账号，直接重新登录即可）");
     }
 
     /**
@@ -604,19 +620,29 @@ public class LiteCloudAuthController {
 
     private static final class Rejected extends RuntimeException { Rejected(String m) { super(m); } }
 
-    @Transactional
-    long mapUser(String realmId, JsonNode claims, JsonNode me) {
+    /**
+     * 把平台账号写进本机。本机数据（设备、任务）都挂在 user_id=1 名下，账号可以随时切换：
+     * 换账号时同一行改绑，菜单权限整行换成新账号的（新账号的权限读不到时已经在 fetchPerms 里拒绝登录，不会换绑）。
+     */
+    long writeIdentity(String realmId, JsonNode claims, JsonNode me, Perms perms) {
         String sub = claims.path("sub").asText();
         String username = firstNonBlank(me == null ? null : me.path("username").asText(null), claims.path("preferred_username").asText(null),
                 claims.path("email").asText(null), sub);
         String display = firstNonBlank(me == null ? null : me.path("displayName").asText(null), me == null ? null : me.path("name").asText(null),
                 claims.path("name").asText(null), username);
-        List<Map<String, Object>> bound = jdbc.queryForList("SELECT sub, realm, local_user_id FROM cloud_identity");
+        List<Map<String, Object>> bound = jdbc.queryForList("SELECT sub, realm, username, local_user_id FROM cloud_identity ORDER BY local_user_id LIMIT 1");
         if (!bound.isEmpty()) {
-            if (!sub.equals(bound.get(0).get("sub")) || !realmId.equals(bound.get(0).get("realm")))
-                throw new Rejected("这台电脑已绑定另一个平台账号，请用已绑定的账号登录");
-            jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, last_login_at = now() WHERE sub = ?", username, display, sub);
-            return ((Number) bound.get(0).get("local_user_id")).longValue();
+            Map<String, Object> row = bound.get(0);
+            long userId = ((Number) row.get("local_user_id")).longValue();
+            boolean same = sub.equals(String.valueOf(row.get("sub"))) && realmId.equals(String.valueOf(row.get("realm")));
+            if (perms != null) {
+                jdbc.update("UPDATE cloud_identity SET sub = ?, realm = ?, username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, perm_at = now(), last_login_at = now() WHERE local_user_id = ?",
+                        sub, realmId, username, display, perms.menuIds(), perms.permVersion(), perms.roles(), userId);
+            } else {
+                jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, last_login_at = now() WHERE local_user_id = ?", username, display, userId);
+            }
+            if (!same) log.info("已切换平台账号：{} → {}（{}）", mask(String.valueOf(row.get("username"))), mask(username), realmId);
+            return userId;
         }
         Integer users = jdbc.queryForObject("SELECT count(*) FROM sys_user", Integer.class);
         if (users == null || users == 0) {
@@ -629,8 +655,10 @@ public class LiteCloudAuthController {
             jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (1, 1)");
         }
         // 库里已有管理员（升级前的本机账号）：把它绑定给第一个登录的平台账号，数据都在 user_id=1 名下
-        jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, created_at, last_login_at) VALUES (?, ?, ?, ?, 1, now(), now())",
-                sub, realmId, username, display);
+        jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, menu_ids, perm_version, roles, perm_at, created_at, last_login_at) "
+                        + "VALUES (?, ?, ?, ?, 1, ?, ?, ?, now(), now(), now())",
+                sub, realmId, username, display, perms == null ? "[]" : perms.menuIds(),
+                perms == null ? null : perms.permVersion(), perms == null ? null : perms.roles());
         log.info("已把平台账号绑定到本机用户 user_id=1");
         return 1L;
     }

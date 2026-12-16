@@ -37,9 +37,11 @@ const authStore = useAuthStore();
 const busy = ref(false);
 const loginPassword = ref('');
 const loginConsent = ref(false);
-/** 账号类型：个人（C 端）/ 企业（B2B 租户）。本机已绑定账号后锁定为绑定的类型 */
+/** 账号类型：个人（C 端）/ 企业（B2B 租户）。本机不锁定类型，登录哪个账号就切到哪个 */
 const realm = ref<CloudRealm>('consumer');
-const realmLocked = ref(false);
+/** 本机上次登录/绑定过的账号（只用于提示和预填，不锁定：随时可以用另一个类型的账号登录） */
+const boundAccount = ref('');
+const boundRealm = ref<CloudRealm | ''>('');
 /** 二次验证（MFA）步骤：后端返回会话号后，等用户输入验证码 */
 const otpSession = ref('');
 const otpCode = ref('');
@@ -125,7 +127,8 @@ function resetForm(next: Mode) {
 }
 
 onMounted(async () => {
-  // 先填上次登录的账号，再按本机绑定信息校正账号类型
+  // 先填上次登录的账号；账号类型以记住的为准，没记住过才按本机上次用的类型预填。
+  // 本机不再锁定账号：个人、企业账号可以随时切换，登录哪个就用哪个。
   const remembered = loadRemembered();
   if (remembered) {
     identifier.value = remembered.identifier;
@@ -140,10 +143,9 @@ onMounted(async () => {
   const r = await cloudIdentityApi();
   if (r.ok && r.data?.bound) {
     if (r.data.realm) {
-      // 记住的账号类型和本机绑定的一致才保留，否则清掉，避免拿错类型的账号去登录
-      if (r.data.realm !== realm.value) identifier.value = '';
-      realm.value = r.data.realm;
-      realmLocked.value = true;
+      if (!remembered) realm.value = r.data.realm;
+      boundRealm.value = r.data.realm;
+      boundAccount.value = r.data.account || '';
     }
   }
 });
@@ -357,10 +359,14 @@ async function resetPassword() {
       </template>
       <template v-else>
         <p class="cloud-login__sub">请输入平台账号信息，开始管理您的设备和任务</p>
-        <el-radio-group v-model="realm" class="cloud-login__realm" :disabled="realmLocked" @change="identifier = ''">
+        <el-radio-group v-model="realm" class="cloud-login__realm" @change="identifier = ''">
           <el-radio-button value="consumer">个人账号</el-radio-button>
           <el-radio-button value="business">企业账号</el-radio-button>
         </el-radio-group>
+        <p v-if="boundAccount" class="cloud-login__hint">
+          上次登录：{{ boundAccount }}（{{ boundRealm === 'business' ? '企业账号' : '个人账号' }}）。
+          可直接用其他账号登录，登录后即切换到新账号。
+        </p>
         <el-input
           v-model="identifier"
           size="large"
