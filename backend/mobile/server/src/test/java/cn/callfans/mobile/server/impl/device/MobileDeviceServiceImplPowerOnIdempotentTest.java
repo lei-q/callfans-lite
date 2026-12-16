@@ -81,6 +81,11 @@ class MobileDeviceServiceImplPowerOnIdempotentTest {
         trackerField.setAccessible(true);
         trackerField.set(service, mock(PowerStateTracker.class));
 
+        // 开机轨迹只写 Redis 做观测（AiboxTraceRecorder）：单测里不需要，mock 成空转
+        Field traceField = MobileDeviceServiceImpl.class.getDeclaredField("aiboxTraceRecorder");
+        traceField.setAccessible(true);
+        traceField.set(service, mock(AiboxTraceRecorder.class));
+
         // this.update(wrapper) 会落到 ServiceImpl.baseMapper，注入 mock mapper 并打桩。
         Field mapperField = com.baomidou.mybatisplus.extension.service.impl.ServiceImpl.class.getDeclaredField("baseMapper");
         mapperField.setAccessible(true);

@@ -135,11 +135,31 @@ class MobileDeviceServiceImplAiboxShutdownTest {
     }
 
     @Test
-    @DisplayName("盒子实时列表中查不到该 phoneSN → 明确失败原因,不再回落默认 ex")
-    void shutdown_phoneSnMissing_returnsExplicitReason() throws Exception {
+    @DisplayName("盒子实况里根本没有这台 phoneSN（严格读复核过）→ 关机按幂等 noop，库里的开机态能自愈")
+    void shutdown_phoneSnAbsentFromBox_isIdempotentNoop() throws Exception {
         DeviceNodeArmInfoDTO device = buildDevice();
         when(aiBoxL02Client.devices_AiBox(anyString(), any()))
                 .thenReturn(List.of(boxDevice(7, "3", "Up 3 hours")));
+        // 容器被重建 / 本就不在该盒子上：严格读也确认这台 phoneSN 不在
+        when(aiBoxL02Client.devices_AiBoxStrict(anyString()))
+                .thenReturn(List.of(boxDevice(7, "3", "Up 3 hours")));
+
+        Object result = resolve(device, MobileOperationEnum.SHUTDOWN);
+
+        assertNotNull(result, "不应返回 null");
+        assertTrue((Boolean) read(result, "isNoop"), "盒子上没有这台设备，不可能在开机态，关机按幂等成功");
+        assertNull(read(result, "getFailReasonKey"), "幂等成功不是失败，不应带失败原因");
+    }
+
+    @Test
+    @DisplayName("盒子实况查不到、严格读又失败（无法确认）→ 明确失败原因,不再回落默认 ex")
+    void shutdown_phoneSnMissingAndStrictReadFails_returnsExplicitReason() throws Exception {
+        DeviceNodeArmInfoDTO device = buildDevice();
+        when(aiBoxL02Client.devices_AiBox(anyString(), any()))
+                .thenReturn(List.of(boxDevice(7, "3", "Up 3 hours")));
+        // 复核接口失败时不能当成「盒子上没有」——否则会把还在运行的设备标成已关机
+        when(aiBoxL02Client.devices_AiBoxStrict(anyString()))
+                .thenThrow(new cn.callfans.commons.exception.BusinessException("读取盒子设备列表失败"));
 
         Object result = resolve(device, MobileOperationEnum.SHUTDOWN);
 

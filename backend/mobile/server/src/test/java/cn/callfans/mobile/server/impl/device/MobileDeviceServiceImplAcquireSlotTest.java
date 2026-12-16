@@ -99,6 +99,11 @@ class MobileDeviceServiceImplAcquireSlotTest {
         trackerField.setAccessible(true);
         trackerField.set(service, mock(PowerStateTracker.class));
 
+        // 开机轨迹只写 Redis 做观测（AiboxTraceRecorder）：单测里不需要，mock 成空转
+        Field traceField = MobileDeviceServiceImpl.class.getDeclaredField("aiboxTraceRecorder");
+        traceField.setAccessible(true);
+        traceField.set(service, mock(AiboxTraceRecorder.class));
+
         Field redisField = MobileDeviceServiceImpl.class.getDeclaredField("redisTemplate");
         redisField.setAccessible(true);
         redisField.set(service, redisTemplate);
