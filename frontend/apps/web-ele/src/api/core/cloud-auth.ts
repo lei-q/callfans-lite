@@ -41,7 +41,14 @@ async function call<T = any>(method: 'GET' | 'POST', path: string, body?: unknow
 }
 
 export type CloudRealm = 'business' | 'consumer';
-export const cloudStartApi = (realm: CloudRealm, hint?: string) => call<{ url: string }>('GET', `/start?realm=${realm}${hint ? `&hint=${encodeURIComponent(hint)}` : ''}`);
+/**
+ * 生成平台授权地址。mode='browser' 表示要在系统浏览器里登录：回调落在浏览器里，
+ * 应用要靠 cloudPendingApi 轮询领取结果（桌面外壳会把非本机地址的跳转交给默认浏览器）。
+ */
+export const cloudStartApi = (realm: CloudRealm, hint?: string, mode: 'app' | 'browser' = 'app') =>
+  call<{ url: string }>('GET', `/start?realm=${realm}&mode=${mode}${hint ? `&hint=${encodeURIComponent(hint)}` : ''}`);
+/** 浏览器登录的结果：后台登录完成后在这里领取一次（ticket 换本机会话，error 显示原因） */
+export const cloudPendingApi = () => call<{ error?: string; ticket?: string }>('GET', '/pending');
 export interface CloudLoginBody { realm: CloudRealm; username?: string; password?: string; consent?: boolean; session?: string; otp?: string }
 /** code=202 且 step='otp' 表示账号开了二次验证：带着返回的 session 和验证码再调一次 */
 export const cloudLoginApi = (body: CloudLoginBody) => call<{ code?: number; msg?: string; session?: string; step?: string; token?: string }>('POST', '/login', body);

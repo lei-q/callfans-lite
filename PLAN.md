@@ -1128,3 +1128,26 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   Windows 上 Node 用 `CREATE_NO_WINDOW` 启动：窗口不显示，进程仍持有隐藏的控制台，后端再拉起的
   redis-server / adb / python 子进程继承这个隐藏控制台，也不会各自弹黑框。macOS 该选项被忽略，行为不变。
 - 待验证：本次开发机是 macOS，无法实机验证；Windows 包（1.0.65 起）装完应只看到应用窗口，没有命令窗口。
+
+## 企业账号登录不了 / 「用浏览器登录」回不到应用（2026-12-16）
+- **企业账号登录不了，根因在平台侧**：直接访问企业域的授权地址（`realms/business`，client `callfans-lite-business`）
+  返回 HTTP 400，页面写「客户端已禁用」（英文 `Client is disabled`）；把 client_id 换成 `callfans-lite-biz` /
+  `fast-sso-business` / `callfans-business` 都返回「客户端未找到」，说明客户端存在、只是被禁用了。
+  而个人域的 `callfans-lite-desktop` 正常返回登录表单（HTTP 200）。→ 需要平台管理员在 OneCloud 里启用
+  `callfans-lite-business`（并确认回调白名单 `http://127.0.0.1:13200–13209/auth/cloud/callback`）。
+- 应用内表现原来只有一句「平台登录页暂时无法使用，请改用「浏览器登录」」，误导。现在 `LiteCloudAuthController`
+  解析平台错误页（`ssoErrorText`）：「客户端已禁用 / Client is disabled」「客户端未找到 / Client not found」
+  「无效的参数 / Invalid parameter（redirect_uri）」都翻成具体原因和该找谁；`/start` 生成地址后会先探一次，
+  探到错误页直接返回 409 + 原因，不再把人送到一张死页。
+- **「用浏览器登录」回不到应用**：桌面外壳的 `will-navigate` 会把非本机地址的跳转交给系统浏览器，
+  回调 `http://127.0.0.1:<端口>/auth/cloud/callback` 落在浏览器里，应用窗口根本收不到（原来注释里
+  「当前窗口跳到平台登录页」的前提不成立）。现在：`/start?mode=browser` 记录的授权请求，回调时不再 302，
+  而是写一张「登录成功/失败，请回到 CallFans Lite」的提示页（票据不进地址栏），票据/错误留给
+  `GET /auth/cloud/pending`；前端点「用浏览器登录」后每 1.5 秒轮询领取，拿到票据就换本机会话并完成登录，
+  页面显示「已在浏览器打开平台登录页…」和取消按钮。mode=app（缺省）保持原来的 302 行为。
+- 验证：单测 `LiteCloudAuthSsoErrorTest` 5 个通过；本机新 jar 上 `/start?realm=business` 返回
+  409「平台上的「callfans-lite-business」客户端已被禁用…」，应用内密码登录同样返回该文案；
+  无头 Chrome 打开 `/#/login` → 点「用浏览器登录」→ 页面进入等待态并每 1.5s 轮询 → 伪造回调后
+  应用内弹出「平台拒绝了登录请求，请重新登录」。（真机企业账号登录要等平台启用客户端后才能验证。）
+- 另：本机已绑定一个平台账号时，登录页的「个人/企业」会被锁成绑定类型（单机单账号的设计），
+  想换类型需要清掉 `cloud_identity` 绑定，目前没有自助解绑入口。

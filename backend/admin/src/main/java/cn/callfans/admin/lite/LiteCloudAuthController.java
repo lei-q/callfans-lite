@@ -72,16 +72,20 @@ public class LiteCloudAuthController {
     @Value("${callfans.lite.cloud.business.api-base:https://console.callfansai.com/api/v1}") private String bizApiBase;
 
     /** 一个 Realm 的接入参数：个人（consumer）与企业租户（business）各用一个客户端。 */
-    private record R(String id, String issuer, String clientId, String apiBase) { }
+    record R(String id, String issuer, String clientId, String apiBase) { }
 
     private R realm(String id) {
         return "business".equals(id) ? new R("business", bizIssuer, bizClientId, bizApiBase) : new R("consumer", issuer, clientId, apiBase);
     }
 
-    private record Pending(String realm, String verifier, String nonce, String redirectUri, long exp) { }
+    /** mode = app：回调直接 302 回本应用的页面（登录窗口在应用里）；browser：回调写一张「请回到应用」的页面，票据留给应用轮询领取。 */
+    private record Pending(String realm, String verifier, String nonce, String redirectUri, String mode, long exp) { }
     private record Ticket(long userId, long exp) { }
+    /** 浏览器登录完成后留给应用的领取箱（应用轮询 /pending 取走一次）。 */
+    private record AppResult(String ticket, String error, long exp) { }
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
     private final Map<String, Ticket> tickets = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicReference<AppResult> appResult = new java.util.concurrent.atomic.AtomicReference<>();
     private final Map<String, JsonNode> jwksByIssuer = new ConcurrentHashMap<>();
     private final Map<String, Long> jwksAtByIssuer = new ConcurrentHashMap<>();
 
@@ -108,39 +112,76 @@ public class LiteCloudAuthController {
         return url.toString();
     }
 
-    /** 生成授权地址（备用的「用浏览器登录」：前端拿到后在当前窗口跳转）。 */
+    /**
+     * 生成授权地址（「用浏览器登录」）。mode=browser 时回调不跳应用页面，而是把票据留在 /pending 等应用来取
+     * （桌面外壳会把非本机地址的跳转交给系统浏览器，回调落在浏览器里，应用自己是收不到的）。
+     */
     @GetMapping("/start")
     public ResponseEntity<Map<String, Object>> start(@RequestParam(value = "hint", required = false) String hint,
-                                                     @RequestParam(value = "realm", required = false) String realmId, HttpServletRequest req) {
+                                                     @RequestParam(value = "realm", required = false) String realmId,
+                                                     @RequestParam(value = "mode", required = false) String modeId,
+                                                     HttpServletRequest req) {
         if (!allowed(req)) return deny();
         purge();
+        appResult.set(null);   // 新开一次浏览器登录：上一次没被取走的错误/票据作废，免得刚点就被旧结果打断
         R rm = realm(realmId);
+        String mode = "browser".equals(modeId) ? "browser" : "app";
         String state = rand(24), nonce = rand(24), verifier = rand(48);
         String redirect = "http://127.0.0.1:" + req.getLocalPort() + "/auth/cloud/callback";
-        pending.put(state, new Pending(rm.id(), verifier, nonce, redirect, now() + 5 * 60_000L));
-        return ok(Map.of("url", authorizeUrl(rm, state, nonce, verifier, redirect, hint)));
+        pending.put(state, new Pending(rm.id(), verifier, nonce, redirect, mode, now() + 5 * 60_000L));
+        String url = authorizeUrl(rm, state, nonce, verifier, redirect, hint);
+        // 先替用户探一眼：平台把客户端禁用了、回调地址没登记时，拿到的是一张错误页，
+        // 与其让浏览器停在那儿，不如现在就告诉用户找谁开通
+        try {
+            HttpResponse<String> probe = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(8)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (probe.statusCode() != 200) {
+                String sso = ssoErrorText(rm, redirect, probe.body());
+                if (sso != null) { pending.remove(state); return fail(HttpStatus.CONFLICT, sso); }
+            }
+        } catch (Exception ignored) { /* 探不通就照常返回，浏览器打开时再说 */ }
+        return ok(Map.of("url", url));
     }
 
-    /** 授权回调：换令牌、校验、映射本机用户，然后带一次性票据回到前端。 */
+    /**
+     * 授权回调：换令牌、校验、映射本机用户，然后带一次性票据回到前端。
+     * mode=app 时 302 回应用内页面；mode=browser 时（登录发生在系统浏览器里）写一张「请回到应用」的页面，
+     * 票据留给应用轮询 /pending 领取——浏览器里的页面和应用窗口不是同一个页面，跳转回去也通知不到应用。
+     */
     @GetMapping("/callback")
     public void callback(@RequestParam(required = false) String code, @RequestParam(required = false) String state,
                          @RequestParam(required = false) String error, HttpServletRequest req, HttpServletResponse resp) throws IOException {
         if (!allowed(req)) { resp.setStatus(403); return; }
         purge();
         Pending p = state == null ? null : pending.remove(state);
-        if (p == null) { back(resp, null, "登录已超时或链接无效，请重新登录"); return; }
-        if (error != null || code == null) { back(resp, null, "已取消登录"); return; }
+        boolean browser = p != null && "browser".equals(p.mode());
+        if (p == null) { back(resp, browser, null, "登录已超时或链接无效，请重新登录"); return; }
+        if (error != null || code == null) { back(resp, browser, null, "已取消登录"); return; }
         try {
             long userId = completeLogin(p, code);
             String ticket = rand(32);
-            tickets.put(ticket, new Ticket(userId, now() + 60_000L));
-            back(resp, ticket, null);
+            tickets.put(ticket, new Ticket(userId, now() + (browser ? 5 * 60_000L : 60_000L)));
+            back(resp, browser, ticket, null);
         } catch (Rejected e) {
-            back(resp, null, e.getMessage());
+            back(resp, browser, null, e.getMessage());
         } catch (Exception e) {
             log.warn("平台登录失败：{}", e.toString().replaceAll("(?i)(code|token)=[^&\\s]+", "$1=***"));
-            back(resp, null, "登录失败，请稍后重试（需要能访问平台）");
+            back(resp, browser, null, "登录失败，请稍后重试（需要能访问平台）");
         }
+    }
+
+    /** 应用轮询领取浏览器登录的结果（票据或错误），只取走一次。 */
+    @GetMapping("/pending")
+    public ResponseEntity<Map<String, Object>> pendingLogin(HttpServletRequest req) {
+        if (!allowed(req)) return deny();
+        purge();
+        AppResult r = appResult.getAndSet(null);
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (r != null && r.exp() >= now()) {
+            if (r.ticket() != null) out.put("ticket", r.ticket());
+            if (r.error() != null) out.put("error", r.error());
+        }
+        return ok(out);
     }
 
     /** 授权码 → 令牌 → 校验 id_token → 检查账号状态 → 映射本机用户，返回本机 user_id。 */
@@ -279,7 +320,7 @@ public class LiteCloudAuthController {
             R rm = realm(body.realm());
             String state = rand(24), nonce = rand(24), verifier = rand(48);
             String redirect = "http://127.0.0.1:" + req.getLocalPort() + "/auth/cloud/callback";
-            Pending p = new Pending(rm.id(), verifier, nonce, redirect, now() + 5 * 60_000L);
+            Pending p = new Pending(rm.id(), verifier, nonce, redirect, "app", now() + 5 * 60_000L);
             HttpClient c = HttpClient.newBuilder().cookieHandler(new java.net.CookieManager()).followRedirects(HttpClient.Redirect.NEVER)
                     .connectTimeout(Duration.ofSeconds(10)).build();
             LoginSession ls = new LoginSession(c, p, rm, state, now() + 5 * 60_000L);
@@ -350,7 +391,13 @@ public class LiteCloudAuthController {
                 loginSessions.values().remove(ls);
                 return fail(HttpStatus.UNAUTHORIZED, msg);
             }
-            if (r.statusCode() != 200 || !hasForm) { loginSessions.values().remove(ls); return fail(HttpStatus.BAD_GATEWAY, "平台登录页暂时无法使用，请改用「浏览器登录」"); }
+            if (r.statusCode() != 200 || !hasForm) {
+                // 平台那边把客户端禁用了 / 回调没登记时，给的是一张错误页，直接说明原因，别让用户一直重试
+                String sso = ssoErrorText(ls.realm, ls.p.redirectUri(), html);
+                loginSessions.values().remove(ls);
+                return fail(sso == null ? HttpStatus.BAD_GATEWAY : HttpStatus.CONFLICT,
+                        sso == null ? "平台登录页暂时无法使用，请改用「浏览器登录」" : sso);
+            }
             String action = ls.at.resolve(htmlDecode(fm.group(1))).toString();   // 表单 action 可能是相对地址
             String formHtml = fm.group(2);
             Map<String, String> fields = new LinkedHashMap<>();
@@ -590,11 +637,54 @@ public class LiteCloudAuthController {
 
     // ───────────────────────── 工具 ─────────────────────────
 
-    private void back(HttpServletResponse resp, String ticket, String err) throws IOException {
+    private void back(HttpServletResponse resp, boolean browser, String ticket, String err) throws IOException {
+        if (browser) {   // 登录在系统浏览器里完成：结果交给应用轮询领取，这里只显示一张提示页（票据不进地址栏）
+            appResult.set(new AppResult(ticket, err, now() + 5 * 60_000L));
+            page(resp, ticket != null, err);
+            return;
+        }
         String loc = ticket != null ? "/#/auth/cloud-callback?ticket=" + enc(ticket) : "/#/login?cloudError=" + enc(err == null ? "登录失败" : err);
         resp.setStatus(302);
         resp.setHeader("Location", loc);
         resp.setHeader("Cache-Control", "no-store");
+    }
+
+    /** 浏览器回调页：只有「登录成功/失败 + 请回到应用」一句话，不带任何脚本和外部资源。 */
+    private static void page(HttpServletResponse resp, boolean ok, String err) throws IOException {
+        String title = ok ? "登录成功" : "登录失败";
+        String detail = ok ? "请返回 CallFans Lite 应用，它会自动完成登录（这个页面可以关闭）。"
+                : "原因：<b>" + html(err == null ? "登录失败" : err) + "</b><br>请回到 CallFans Lite 应用重试。";
+        String body = "<!doctype html><meta charset=\"utf-8\"><title>" + title + " · CallFans Lite</title>"
+                + "<style>html,body{height:100%;margin:0}body{display:grid;place-items:center;"
+                + "font-family:-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;background:#f5f7fb;color:#222}"
+                + ".c{max-width:420px;padding:28px 32px;background:#fff;border-radius:14px;box-shadow:0 8px 30px rgba(31,51,102,.1);text-align:center}"
+                + ".i{width:44px;height:44px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:22px}"
+                + ".ok{background:#22a06b}.bad{background:#d64545}h2{margin:0 0 8px;font-size:18px}p{margin:6px 0;color:#5b6577;font-size:13px;line-height:1.7}"
+                + "</style><div class=\"c\"><div class=\"i " + (ok ? "ok\">✓" : "bad\">!") + "</div><h2>" + title + "</h2><p>" + detail + "</p></div>";
+        resp.setStatus(200);
+        resp.setContentType("text/html;charset=UTF-8");
+        resp.setHeader("Cache-Control", "no-store");
+        resp.getWriter().write(body);
+    }
+
+    private static String html(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    /**
+     * Keycloak 的授权页如果是错误页（不是登录表单），把原因翻成人话；正常登录页返回 null。
+     * 常见：「客户端已禁用」（平台把 Lite 的客户端关掉了）、「无效的参数：redirect_uri」（回调地址没登记）。
+     */
+    static String ssoErrorText(R rm, String redirect, String body) {
+        if (body == null || body.isEmpty()) return null;
+        String t = body.length() > 300_000 ? body.substring(0, 300_000) : body;
+        if (t.contains("客户端已禁用") || t.contains("Client is disabled"))
+            return "平台上的「" + rm.clientId() + "」客户端已被禁用，这类账号暂时登录不了，请联系平台管理员开通";
+        if (t.contains("客户端未找到") || t.contains("找不到客户端") || t.contains("Client not found"))
+            return "平台没有配置客户端「" + rm.clientId() + "」，请联系平台管理员开通";
+        if (t.contains("无效的参数") || t.contains("Invalid parameter"))
+            return "平台拒绝了回调地址 " + redirect + "，需要平台把它加入客户端「" + rm.clientId() + "」的回调白名单";
+        return null;
     }
 
     private static boolean allowed(HttpServletRequest r) {
@@ -616,6 +706,7 @@ public class LiteCloudAuthController {
         pending.values().removeIf(p -> p.exp() < n);
         loginSessions.values().removeIf(l -> l.exp < n);
         tickets.values().removeIf(t -> t.exp() < n);
+        appResult.updateAndGet(r -> r != null && r.exp() < n ? null : r);
     }
 
     private static long now() { return System.currentTimeMillis(); }

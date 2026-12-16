@@ -13,9 +13,11 @@ import { useAuthStore } from '#/store';
 import {
   cloudDocumentsApi,
   cloudErrorText,
+  cloudExchangeApi,
   cloudForgotApi,
   cloudIdentityApi,
   cloudLoginApi,
+  cloudPendingApi,
   cloudRegisterCompleteApi,
   cloudRegisterStartApi,
   cloudResetApi,
@@ -55,6 +57,9 @@ const challengeId = ref('');
 const maskedTo = ref('');
 const cooldown = ref(0);
 let timer: ReturnType<typeof setInterval> | undefined;
+/** 正在等浏览器里登录完成（桌面外壳把平台登录页交给系统浏览器，回调落在浏览器里，靠轮询拿结果） */
+const browserWaiting = ref(false);
+let pollTimer: ReturnType<typeof setInterval> | undefined;
 
 /** 「记住账号」：只记手机号/邮箱和账号类型，密码永远不会写进本地存储 */
 const REMEMBER_KEY = 'callfans.lite.login.remember';
@@ -142,7 +147,10 @@ onMounted(async () => {
     }
   }
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => {
+  clearInterval(timer);
+  stopBrowserPoll();
+});
 
 /** 登录成功：带着本机会话令牌走原有的登录收尾（取用户信息、菜单、跳首页） */
 async function finishLogin(token: string) {
@@ -194,17 +202,53 @@ async function submitOtp() {
   await finishLogin(r.data.token);
 }
 
-/** 备用：跳到平台登录页登录（账号需要额外验证时用） */
+/**
+ * 备用：跳到平台登录页登录（账号需要额外验证时用）。
+ * 桌面外壳会把这个非本机地址的跳转交给系统浏览器，回调 http://127.0.0.1:<端口>/auth/cloud/callback
+ * 就落在浏览器里——那个页面跟应用窗口不是同一个页面，跳回去也通知不到应用。
+ * 所以后端把结果留在 /auth/cloud/pending，这里轮询领取，拿到了再换本机会话。
+ */
 async function browserLogin() {
   busy.value = true;
-  const r = await cloudStartApi(realm.value, identifier.value.trim());
-  if (!r.ok || !r.data?.url) {
-    busy.value = false;
-    ElMessage.error(cloudErrorText(r));
-    return;
-  }
+  const r = await cloudStartApi(realm.value, identifier.value.trim(), 'browser');
+  busy.value = false;
+  if (!r.ok || !r.data?.url) return ElMessage.error(cloudErrorText(r));
   saveRemembered(); // 去浏览器登录前先记住账号，回来时登录页能自动填好
-  location.href = r.data.url; // 当前窗口跳到平台登录页，登录后回到本机 /auth/cloud/callback
+  window.open(r.data.url, '_blank', 'noopener');
+  startBrowserPoll();
+}
+
+function stopBrowserPoll() {
+  browserWaiting.value = false;
+  clearInterval(pollTimer);
+}
+
+function startBrowserPoll() {
+  stopBrowserPoll();
+  browserWaiting.value = true;
+  const deadline = Date.now() + 5 * 60_000;
+  pollTimer = setInterval(async () => {
+    if (Date.now() > deadline) {
+      stopBrowserPoll();
+      ElMessage.warning('浏览器登录超时，请重试');
+      return;
+    }
+    const p = await cloudPendingApi();
+    if (!p.ok) return;   // 本机服务偶发抖动：下一轮再试
+    if (p.data?.error) {
+      stopBrowserPoll();
+      ElMessage.error(String(p.data.error));
+      return;
+    }
+    if (!p.data?.ticket) return;
+    stopBrowserPoll();
+    const ex = await cloudExchangeApi(p.data.ticket);
+    if (!ex.ok || !ex.data?.token) {
+      ElMessage.error(ex.data && (ex.data as any).msg ? String((ex.data as any).msg) : cloudErrorText(ex));
+      return;
+    }
+    await finishLogin(ex.data.token);
+  }, 1500);
 }
 
 async function openRegister() {
@@ -344,7 +388,11 @@ async function resetPassword() {
           <el-button link type="primary" @click="resetForm('forgot')">忘记密码</el-button>
         </template>
         <span v-else class="cloud-login__hint">企业账号由租户管理员创建，忘记密码请联系管理员重置</span>
-        <el-button link @click="browserLogin">用浏览器登录</el-button>
+        <el-button link :disabled="browserWaiting" @click="browserLogin">用浏览器登录</el-button>
+      </div>
+      <div v-if="browserWaiting" class="cloud-login__wait">
+        <span>已在浏览器打开平台登录页，登录完成后这里会自动完成登录…</span>
+        <el-button link @click="stopBrowserPoll">取消</el-button>
       </div>
     </template>
 
@@ -439,5 +487,17 @@ async function resetPassword() {
 .cloud-login__terms {
   height: auto;
   white-space: normal;
+}
+.cloud-login__wait {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: hsl(var(--primary) / 8%);
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.6;
 }
 </style>
