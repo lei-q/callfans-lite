@@ -215,6 +215,20 @@ public class LiteCloudAuthController {
     /** 菜单权限快照；三个值全为 null 表示「沿用库里已有的快照」（同账号、这次没读到时）。 */
     record Perms(String menuIds, String permVersion, String roles) { }
 
+    /**
+     * 从权限码里取菜单号。平台在「callfans-lite」应用下把菜单权限建成 lite.menu.&lt;菜单号&gt;，
+     * 也兼容 callfans-lite.menu.&lt;号&gt;、social.menu.&lt;号&gt;、platform.menu.&lt;号&gt;、带后缀（.read/.view）和纯数字。
+     * 认不出来返回 null，调用方会连同示例一起记 WARN，方便平台侧核对权限码长什么样。
+     */
+    static Long menuIdFromPermission(String code) {
+        if (code == null) return null;
+        String c = code.trim();
+        if (c.isEmpty() || c.length() > 120) return null;
+        if (c.matches("\\d{1,9}")) return Long.parseLong(c);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|\\.)menu\\.(\\d{1,9})(?:$|\\.)").matcher(c);
+        return m.find() ? Long.parseLong(m.group(1)) : null;
+    }
+
     private Identity currentIdentity() {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT sub, realm FROM cloud_identity ORDER BY local_user_id LIMIT 1");
         if (rows.isEmpty()) return null;
@@ -235,17 +249,23 @@ public class LiteCloudAuthController {
             if (r.statusCode() == 200) {
                 JsonNode j = JSON.readTree(r.body());
                 List<Long> ids = new ArrayList<>();
+                List<String> unknown = new ArrayList<>();
                 for (JsonNode p : j.path("permissions")) {
-                    String code = p.asText("");
-                    // 菜单权限码：lite.menu.<菜单号>（建在 callfans-lite 应用下）；兼容早期绑在社媒中心下的 social.menu. / platform.menu.
-                    for (String pre : new String[]{"lite.menu.", "social.menu.", "platform.menu."}) {
-                        if (code.startsWith(pre)) {
-                            try { ids.add(Long.parseLong(code.substring(pre.length()))); } catch (NumberFormatException ignored) { }
-                            break;
-                        }
-                    }
+                    // 权限码可能是纯字符串，也可能是 {code:...}/{permission:...}/{name:...} 对象
+                    String code = p.isTextual() ? p.asText("")
+                            : firstNonBlank(p.path("code").asText(null), p.path("permission").asText(null), p.path("name").asText(null));
+                    Long id = menuIdFromPermission(code);
+                    if (id != null) ids.add(id);
+                    else if (!code.isBlank() && unknown.size() < 10) unknown.add(code.length() > 80 ? code.substring(0, 80) : code);
                 }
                 log.info("已同步平台菜单权限：{} 项（快照 {}）", ids.size(), j.path("version").asText(""));
+                if (ids.isEmpty()) {
+                    // 企业账号登录后没有菜单时，靠这条看清平台到底回了什么（权限码不是敏感信息，不含令牌）
+                    List<String> fields = new ArrayList<>();
+                    j.fieldNames().forEachRemaining(fields::add);
+                    log.warn("平台权限快照里没有可识别的菜单权限码：realm={} 字段={} 权限码数={} 示例={}",
+                            rm.id(), fields, j.path("permissions").size(), unknown);
+                }
                 return new Perms(JSON.writeValueAsString(ids), j.path("version").asText(""), null);
             }
             log.warn("读取平台权限快照失败：realm={} HTTP {}", rm.id(), r.statusCode());
