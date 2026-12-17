@@ -51,7 +51,7 @@ class LiteCloudIdentitySwitchTest {
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         when(encoder.encode(anyString())).thenReturn("x");
         controller = new LiteCloudAuthController(jdbc, encoder, mock(ISysUserService.class),
-                mock(UserDetailsServiceImpl.class), mock(TokenService.class), mock(LocalMenuService.class), mock(LiteMenuAccess.class), mock(LiteRoleRegistry.class));
+                mock(UserDetailsServiceImpl.class), mock(TokenService.class), mock(LocalMenuService.class), mock(LiteMenuAccess.class), mock(LiteRoleRegistry.class), mock(LiteCloudTokens.class));
     }
 
     private static JsonNode claims(String sub, String username) throws Exception {

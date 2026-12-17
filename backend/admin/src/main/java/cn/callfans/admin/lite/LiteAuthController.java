@@ -38,6 +38,8 @@ public class LiteAuthController {
         /** OneCloud 授予的授权码（决定「云手机」「platform」等项目切换入口是否显示；与后端权限校验用的 permissions 分开） */
         private Set<String> grants;
         private boolean platform;
+        /** 当前登录身份的门户：consumer（个人）/ business（企业）。企业才显示分配入口 */
+        private String realm;
         public SysUser getUser() { return user; }
         public void setUser(SysUser user) { this.user = user; }
         public Set<String> getRoles() { return roles; }
@@ -46,6 +48,8 @@ public class LiteAuthController {
         public void setGrants(Set<String> grants) { this.grants = grants; }
         public boolean isPlatform() { return platform; }
         public void setPlatform(boolean platform) { this.platform = platform; }
+        public String getRealm() { return realm; }
+        public void setRealm(String realm) { this.realm = realm; }
         public Set<String> getPermissions() { return permissions; }
         public void setPermissions(Set<String> permissions) { this.permissions = permissions; }
     }
@@ -55,7 +59,7 @@ public class LiteAuthController {
     public UserInfo<?> getInfo() {
         SysUser user = SecurityUtils.getLoginUser().getUser();
         // 显示的是登录的平台账号，而不是本机用户表里那个旧的「admin」（本机用户 user_id=1 只是承载数据的壳）
-        java.util.List<java.util.Map<String, Object>> idn = jdbc.queryForList("SELECT username, display_name FROM cloud_identity WHERE local_user_id = ? LIMIT 1", user.getUserId());
+        java.util.List<java.util.Map<String, Object>> idn = jdbc.queryForList("SELECT username, display_name, realm FROM cloud_identity WHERE local_user_id = ? ORDER BY last_login_at DESC LIMIT 1", user.getUserId());
         if (!idn.isEmpty()) {
             Object dn = idn.get(0).get("display_name"), un = idn.get(0).get("username");
             if (dn != null && !String.valueOf(dn).isBlank()) user.setNickName(String.valueOf(dn));
@@ -65,6 +69,7 @@ public class LiteAuthController {
         info.setUser(user);
         info.setRoles(permissionService.getRolePermission(user));
         info.setPermissions(permissionService.getMenuPermission(user));
+        if (!idn.isEmpty() && idn.get(0).get("realm") != null) info.setRealm(String.valueOf(idn.get(0).get("realm")));
         info.setGrants(menuAccess.grants(user.getUserId()));
         info.setPlatform(menuAccess.hasPlatform(user.getUserId()));
         return info;

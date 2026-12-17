@@ -63,6 +63,7 @@ public class LiteCloudAuthController {
     private final cn.callfans.framework.local.LocalMenuService menus;
     private final LiteMenuAccess menuAccess;
     private final LiteRoleRegistry roleRegistry;
+    private final LiteCloudTokens tokens;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     @Value("${callfans.lite.cloud.issuer:https://sso.callfansai.com/realms/consumer}") private String issuer;
@@ -93,10 +94,11 @@ public class LiteCloudAuthController {
     public LiteCloudAuthController(JdbcTemplate jdbc, PasswordEncoder encoder, ISysUserService userService,
                                    UserDetailsServiceImpl userDetails, TokenService tokenService,
                                    cn.callfans.framework.local.LocalMenuService menus, LiteMenuAccess menuAccess,
-                                   LiteRoleRegistry roleRegistry) {
+                                   LiteRoleRegistry roleRegistry, LiteCloudTokens tokens) {
         this.menus = menus;
         this.menuAccess = menuAccess;
         this.roleRegistry = roleRegistry;
+        this.tokens = tokens;
         this.jdbc = jdbc; this.encoder = encoder; this.userService = userService;
         this.userDetails = userDetails; this.tokenService = tokenService;
     }
@@ -192,6 +194,8 @@ public class LiteCloudAuthController {
         R rm = realm(p.realm());
         JsonNode tok = tokenRequest(rm, Map.of("grant_type", "authorization_code", "client_id", rm.clientId(), "code", code,
                 "redirect_uri", p.redirectUri(), "code_verifier", p.verifier()));
+        if ("business".equals(rm.id())) tokens.store(rm.id(), tok);   // 供反代平台接口用（refresh 落 0600 文件）
+        else tokens.forget();                                          // 个人账号：清掉企业令牌，分配接口一律拒绝
         JsonNode claims = verifyIdToken(rm, tok.path("id_token").asText(""), p.nonce());
         String access = tok.path("access_token").asText("");
         String sub = claims.path("sub").asText("");

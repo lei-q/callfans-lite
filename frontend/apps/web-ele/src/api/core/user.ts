@@ -25,6 +25,8 @@ export async function getUserInfoApi() {
   const roles = (payload?.roles ?? response?.roles ?? []) as string[];
   const grants = (payload?.grants ?? response?.grants ?? []) as string[];
   const platform = !!(payload?.platform ?? (response as any)?.platform);
+  // 登录门户：consumer（个人）/ business（企业）。企业才显示分配入口
+  const realm = String(payload?.realm ?? (response as any)?.realm ?? '');
   const permissions = (payload?.permissions ??
     response?.permissions ??
     []) as string[];
@@ -35,6 +37,7 @@ export async function getUserInfoApi() {
     avatar: rawUser.avatar || '',
     grants,
     platform,
+    realm,
     desc: rawUser.email || rawUser.remark || '',
     homePath: rawUser.homePath || '/',
     permissions,

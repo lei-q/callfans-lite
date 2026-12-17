@@ -1213,3 +1213,16 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - 验证：单测 7 个（首次绑定、企业管理员 bootstrap、后续账号是成员、按名匹配、重复登录、个人换绑、成员非管理员且管理员生效）；
   后端 `mvn test` 全绿（StorageSyncEngineTest 为已知偶发，单独跑通过）。本机已装新 jar，日志「本机管理员名单：[1]」。
 - 待办：企业管理员/成员的 UI（用户管理页展示角色、切换）、成员登录后的菜单与数据范围回归、P1 平台目录对账。
+
+## 企业版：用户/分配数据以 OneCloud 平台为准（2026-12-17）
+- 需求：分配页（社媒账号 / 代理管理 / 容器资源管理）的用户目录与分配关系都从 OneCloud 平台查，不再用本机
+  `sys_user`；分配只对企业账号开放，个人账号不显示也不可用。
+- 实现：
+  - `LiteCloudTokens`：企业登录后保存 access（内存）+ refresh（`~/.callfans/config/cloud-token.json`，0600），
+    过期自动 refresh；切回个人账号时清空并删文件。
+  - `PlatformProxyService` + `PlatformProxyInterceptor`：当前身份是企业账号时，把 `/platform/accounts/**`、
+    `/platform/allocation/**` 原样反代到 `{callfans.lite.cloud.business.platform-base}`（默认
+    `https://console.callfansai.com`，可用同名的环境变量覆盖），带 Bearer 令牌；平台 401 时返回「平台登录已过期」。
+  - 个人账号：用户目录/分配/按用户查等接口 403「分配功能仅企业账号可用」，其余（账号分页等）仍走本机。
+  - `/auth/getInfo` 增加 `realm`；前端 `AllocationPanel` 非企业账号显示空状态，不再露出分配 UI。
+- 待验证：企业账号登录后实际的平台地址/路径（日志会打目标 URL 和 HTTP 状态码；平台路径若不同改一个配置即可）。
