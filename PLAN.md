@@ -1280,3 +1280,26 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   Permission denied，脚本构建前先清掉它。③ 打完 dmg 后 tauri 会清掉 bundle/macos 的 .app，脚本会再补一次 app-only 构建。
 - 实测：dmg 326MB（Electron 版 386MB），装到 /Applications 后启动正常、后端 21 秒就绪、界面正常。
 - 待办：Tauri 的 CI 打包任务（mac + win）、自动更新搬到 Rust、高性能设置重启回滚。
+
+## 团队共享（主机模式，不区分个人 / 企业账号）（2026-12-17）
+- 需求：任何账号（个人 / 企业）都能把自己的数据「邀请」给别人共享，类似团队——主机建团队、发一次性邀请串；
+  被邀请人在自己电脑的 Lite 里粘贴邀请串，经局域网连到主机，看到 / 操作主机的数据。
+- 架构（跨电脑、仅局域网，复用 `LiteLanShareService` 的思路）：
+  - 主机：额外 Tomcat 连接器（HTTPS 自签证书 `team-tls.p12`，默认端口 13202，只放行 `/team/**`）+ 团队数据表（V35）：
+    `lite_team`（名称 / 默认权限）、`lite_team_invite`（邀请码只存 SHA-256，24h 有效、一次性）、
+    `lite_team_member`（成员令牌只存 SHA-256，可吊销，权限 `operate` / `view`）。
+  - 邀请串 `CFT1.<base64url(JSON)>` = 团队名 + 邀请码 + 主机局域网地址（https）+ 主机证书 DER 的 SHA-256 指纹；
+    成员端连主机时校验证书指纹（防中间人）。
+  - 成员端：`lite_team_host` 保存加入的主机（当前启用的一台按本机用户区分）；`LiteTeamProxyFilter` 在启用主机后把
+    业务数据接口（`/social/**`、`/platform/**`、`/mcc/**`、`/cloud/**`、`/oss/**`、`/lite/storage/**`、`/rpa-local/**`，
+    团队管理 `/social/team/**` 与登录 `/auth/**`、本机设置 `/lite/**` 除外）带上成员令牌转发到主机 `/team/api/**`。
+  - 主机 `/team/api/**`：校验成员令牌与权限（`view` 只能 GET/HEAD/OPTIONS），按白名单放行（不开放主机的本机设置 / 团队管理），
+    然后用主机用户（team.owner_user_id）的本机会话令牌回环调用自己的业务接口，响应按流返回（SSE 也可用）。
+    成员端不落库，写操作统一由主机落库并归属主机用户。
+  - 页面：新增「团队共享」菜单（菜单 3075，app 4，所有登录用户可见，不依赖 OneCloud 授权）→ `views/TeamShare/index.vue`：
+    主机侧建团队 / 选默认权限 / 生成邀请串（只显示一次）/ 成员列表与移除 / 停止共享；
+    成员侧粘贴邀请串加入 / 查看在线状态 / 切换到此主机 / 返回本机数据（切换后自动刷新页面）。
+  - `/auth/getInfo` 增加 `hostMode`（当前是否在看主机数据、团队名与权限）。
+  - 已知限制：WebSocket 类实时通道（设备投屏等）暂不能跨电脑转发。
+- 单测：`LiteTeamTest`（邀请串编解码、访问规则、邀请一次性 / 过期 / 吊销、权限变更、成员端启用停用）、
+  `LiteTeamApiTest`（MockMvc + JDK HttpServer：转发以主机用户身份、只读禁写、本机接口不开放、无效邀请码）。

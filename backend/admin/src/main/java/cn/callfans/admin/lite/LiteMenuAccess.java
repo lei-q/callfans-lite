@@ -14,6 +14,8 @@ import java.util.*;
 @Component
 public class LiteMenuAccess {
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** 「团队共享」菜单（随包新增、与 OneCloud 无关）：所有登录用户都能看到，不区分个人 / 企业账号。 */
+    public static final long TEAM_MENU_ID = 3075L;
     private final JdbcTemplate jdbc;
     private final cn.callfans.framework.local.LocalMenuService catalog;
 
@@ -60,11 +62,16 @@ public class LiteMenuAccess {
             // 个人账号（consumer 域且没有权限快照版本）：按角色 / 应用准入实时计算
             if ("consumer".equals(row.get("realm")) && row.get("perm_version") == null && row.get("roles") != null) {
                 String[] roles = JSON.readValue(String.valueOf(row.get("roles")), String[].class);
-                if (roles.length > 0) return personalMenuIds(Arrays.asList(roles));
+                if (roles.length > 0) {
+                    Set<Long> ids = personalMenuIds(Arrays.asList(roles));
+                    if (!ids.isEmpty()) ids.add(TEAM_MENU_ID);
+                    return ids;
+                }
             }
             if (row.get("menu_ids") == null) return Collections.emptySet();
             Set<Long> out = new HashSet<>();
             for (long id : JSON.readValue(String.valueOf(row.get("menu_ids")), long[].class)) out.add(id);
+            if (!out.isEmpty()) out.add(TEAM_MENU_ID);
             return out;
         } catch (Exception e) {
             return Collections.emptySet();   // 快照损坏：宁可什么都不给，也不要放开
