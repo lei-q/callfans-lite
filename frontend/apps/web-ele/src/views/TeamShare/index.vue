@@ -5,6 +5,8 @@
  *  - 加入的主机：成员粘贴邀请串加入主机后，可把数据源切换到主机（本机后端把数据请求转发到主机），也可随时切回本机。
  */
 import type {
+  PullableResource,
+  PullResourceType,
   TeamHostConnection,
   TeamInvite,
   TeamMember,
@@ -28,6 +30,8 @@ import {
   getTeamMembersApi,
   getTeamStatusApi,
   joinHostApi,
+  listPullableApi,
+  pullToLocalApi,
   removeHostApi,
   revokeTeamMemberApi,
   saveTeamApi,
@@ -256,6 +260,113 @@ async function removeHost(h: TeamHostConnection) {
     // 已提示
   } finally {
     busyId.value = null;
+  }
+}
+
+// ───────────────────────── 把主机资源拉到本机（分配到本机） ─────────────────────────
+
+const pullVisible = ref(false);
+const pullTab = ref<PullResourceType>('account');
+const pullKeyword = ref('');
+const pullLoading = ref(false);
+const pulling = ref(false);
+const pullRows = ref<PullableResource[]>([]);
+const pullTotal = ref(0);
+const pullSelection = ref<PullableResource[]>([]);
+const pullTable = ref<any>();
+
+function pullTypeLabel(tpe: PullResourceType) {
+  if (tpe === 'account') return t('team.pullTabAccount');
+  if (tpe === 'proxy') return t('team.pullTabProxy');
+  return t('team.pullTabDevice');
+}
+
+async function loadPullRows() {
+  if (!activeHost.value) return;
+  pullLoading.value = true;
+  try {
+    const r = await listPullableApi({
+      type: pullTab.value,
+      keyword: pullKeyword.value.trim() || undefined,
+      current: 1,
+      size: 100,
+    });
+    pullRows.value = r?.rows ?? [];
+    pullTotal.value = r?.total ?? 0;
+  } catch {
+    pullRows.value = [];
+    pullTotal.value = 0;
+  } finally {
+    pullLoading.value = false;
+  }
+}
+
+function openPull() {
+  if (!activeHost.value) {
+    ElMessage.warning(t('team.pullNeedActive'));
+    return;
+  }
+  pullTab.value = 'account';
+  pullKeyword.value = '';
+  pullSelection.value = [];
+  pullRows.value = [];
+  pullTotal.value = 0;
+  pullVisible.value = true;
+  loadPullRows();
+}
+
+function onPullTabChange() {
+  pullSelection.value = [];
+  pullKeyword.value = '';
+  loadPullRows();
+}
+
+function onPullSelection(rows: PullableResource[]) {
+  pullSelection.value = rows;
+}
+
+async function submitPull() {
+  const ids = pullSelection.value.map((r) => r.id);
+  if (ids.length === 0) {
+    ElMessage.warning(t('team.pullNoSelection'));
+    return;
+  }
+  const type = pullTab.value;
+  const label = pullTypeLabel(type);
+  try {
+    await ElMessageBox.confirm(
+      t('team.pullConfirm', { n: ids.length, type: label }),
+      t('team.pullConfirmTitle'),
+      {
+        confirmButtonText: t('team.pullConfirmOk'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      },
+    );
+  } catch {
+    return;
+  }
+  pulling.value = true;
+  try {
+    const r = await pullToLocalApi({ type, ids });
+    ElMessage.success(
+      t('team.pullResult', { pulled: r?.pulled ?? 0, skipped: r?.skipped ?? 0 }),
+    );
+    if (r?.failed?.length) {
+      ElMessage.warning(
+        t('team.pullFailed', {
+          n: r.failed.length,
+          msg: r.failed.map((f) => `#${f.hostId} ${f.msg}`).join('；'),
+        }),
+      );
+    }
+    pullSelection.value = [];
+    if (pullTable.value) pullTable.value.clearSelection();
+    pullVisible.value = false;
+  } catch {
+    // 业务错误由请求拦截器弹出
+  } finally {
+    pulling.value = false;
   }
 }
 
@@ -538,7 +649,7 @@ onMounted(load);
                 <span v-else class="team-muted">-</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('team.memberAction')" width="220">
+            <el-table-column :label="t('team.memberAction')" width="360">
               <template #default="{ row }">
                 <el-button
                   v-if="!row.active"
@@ -559,6 +670,16 @@ onMounted(load);
                   {{ t('team.deactivate') }}
                 </el-button>
                 <el-button
+                  v-if="row.active"
+                  size="small"
+                  type="primary"
+                  plain
+                  data-testid="team-pull-open"
+                  @click="openPull"
+                >
+                  {{ t('team.pullBtn') }}
+                </el-button>
+                <el-button
                   size="small"
                   type="danger"
                   plain
@@ -573,6 +694,72 @@ onMounted(load);
           <div class="team-hint">{{ t('team.limitation') }}</div>
         </section>
       </el-card>
+
+      <!-- 把主机资源拉到本机 -->
+      <el-dialog
+        v-model="pullVisible"
+        :title="t('team.pullTitle')"
+        width="760px"
+        destroy-on-close
+      >
+        <div class="team-hint">{{ t('team.pullDesc') }}</div>
+        <el-alert
+          type="info"
+          :closable="false"
+          :title="t('team.pullNote')"
+          class="team-pull-note"
+        />
+        <el-tabs v-model="pullTab" @tab-change="onPullTabChange">
+          <el-tab-pane :label="t('team.pullTabAccount')" name="account" />
+          <el-tab-pane :label="t('team.pullTabProxy')" name="proxy" />
+          <el-tab-pane :label="t('team.pullTabDevice')" name="device" />
+        </el-tabs>
+        <div class="team-row">
+          <el-input
+            v-model="pullKeyword"
+            class="team-invite-input"
+            clearable
+            :placeholder="t('team.pullSearchPlaceholder')"
+            @keyup.enter="loadPullRows"
+            @clear="loadPullRows"
+          />
+          <el-button type="primary" plain :loading="pullLoading" @click="loadPullRows">
+            {{ t('team.pullSearch') }}
+          </el-button>
+          <span class="team-muted">
+            {{ t('team.pullTotal', { total: pullTotal }) }}
+          </span>
+        </div>
+        <el-table
+          ref="pullTable"
+          v-loading="pullLoading"
+          :data="pullRows"
+          size="small"
+          max-height="360"
+          empty-text=" "
+          @selection-change="onPullSelection"
+        >
+          <template #empty>{{ t('team.pullLoadEmpty') }}</template>
+          <el-table-column type="selection" width="44" />
+          <el-table-column :label="t('team.pullName')" min-width="160" prop="name" />
+          <el-table-column :label="t('team.pullDetail')" min-width="300" prop="detail" />
+        </el-table>
+        <template #footer>
+          <span class="team-muted team-pull-count">
+            {{ t('team.pullSelected', { n: pullSelection.length }) }}
+          </span>
+          <el-button @click="pullVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button
+            type="primary"
+            :loading="pulling"
+            :disabled="pullSelection.length === 0"
+            data-testid="team-pull-submit"
+            @click="submitPull"
+          >
+            {{ t('team.pullConfirmOk') }}
+          </el-button>
+        </template>
+      </el-dialog>
     </div>
   </Page>
 </template>
@@ -685,5 +872,13 @@ onMounted(load);
 .team-muted {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.team-pull-note {
+  margin-bottom: 10px;
+}
+
+.team-pull-count {
+  margin-right: 10px;
 }
 </style>

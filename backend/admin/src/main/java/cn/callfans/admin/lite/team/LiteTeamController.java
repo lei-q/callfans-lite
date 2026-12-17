@@ -306,6 +306,75 @@ public class LiteTeamController {
         return Map.of("code", 200);
     }
 
+    /** 成员端「把主机资源拉到本机」：列出主机上可拉取的账号 / 代理 / 设备（分页 + 关键字）。 */
+    @PostMapping("/team/pull/list")
+    public ResponseEntity<Map<String, Object>> pullList(@RequestHeader(value = "X-Team-Token", required = false) String token,
+                                                        @RequestBody(required = false) Map<String, Object> body) {
+        LiteTeamService.Member member = service.authenticate(token);
+        if (member == null) return ResponseEntity.status(401).body(Map.of("code", 401, "msg", "成员身份已失效或已被移除，请让主机重新邀请"));
+        if (!server.isEnabled()) return ResponseEntity.status(404).body(Map.of("code", 404, "msg", "主机没有开启团队共享"));
+        try {
+            String type = body == null || body.get("type") == null ? null : String.valueOf(body.get("type"));
+            String keyword = body == null || body.get("keyword") == null ? null : String.valueOf(body.get("keyword"));
+            int page = intOf(body == null ? null : body.get("current"), intOf(body == null ? null : body.get("page"), 1));
+            int size = intOf(body == null ? null : body.get("size"), 20);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("code", 200);
+            out.putAll(service.listExportable(type, keyword, page, size));
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(400).body(Map.of("code", 400, "msg", e.getMessage()));
+        } catch (Exception e) {
+            log.warn("团队资源列表失败：{}", e.toString());
+            return ResponseEntity.status(500).body(Map.of("code", 500, "msg", "主机读取资源列表失败"));
+        }
+    }
+
+    /** 成员端「把主机资源拉到本机」：按 id 导出资源的完整行（设备额外带 ARM 服务器 / 节点引用）。 */
+    @PostMapping("/team/export")
+    public ResponseEntity<Map<String, Object>> exportRows(@RequestHeader(value = "X-Team-Token", required = false) String token,
+                                                          @RequestBody(required = false) Map<String, Object> body) {
+        LiteTeamService.Member member = service.authenticate(token);
+        if (member == null) return ResponseEntity.status(401).body(Map.of("code", 401, "msg", "成员身份已失效或已被移除，请让主机重新邀请"));
+        if (!server.isEnabled()) return ResponseEntity.status(404).body(Map.of("code", 404, "msg", "主机没有开启团队共享"));
+        try {
+            String type = body == null || body.get("type") == null ? null : String.valueOf(body.get("type"));
+            List<Long> ids = parseIds(body == null ? null : body.get("ids"));
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("code", 200);
+            out.putAll(service.exportRows(type, ids));
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(400).body(Map.of("code", 400, "msg", e.getMessage()));
+        } catch (Exception e) {
+            log.warn("团队资源导出失败：{}", e.toString());
+            return ResponseEntity.status(500).body(Map.of("code", 500, "msg", "主机导出资源失败"));
+        }
+    }
+
+    private static int intOf(Object o, int def) {
+        if (o instanceof Number n) return n.intValue();
+        if (o instanceof String s && !s.isBlank()) {
+            try { return Integer.parseInt(s.trim()); } catch (NumberFormatException ignored) { }
+        }
+        return def;
+    }
+
+    private static List<Long> parseIds(Object raw) {
+        List<Long> out = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object x : list) {
+                Long id = null;
+                if (x instanceof Number n) id = n.longValue();
+                else if (x instanceof String s && s.trim().matches("\\d{1,18}")) id = Long.parseLong(s.trim());
+                if (id == null || id <= 0) throw new IllegalArgumentException("资源 id 不合法");
+                out.add(id);
+            }
+        }
+        if (out.isEmpty()) throw new IllegalArgumentException("请选择要拉到本机的资源");
+        return out;
+    }
+
     /**
      * 成员的数据请求入口：校验成员令牌与权限 → 以主机用户身份转发给本机业务后端 → 原样流式返回。
      * 支持 GET/POST/PUT/DELETE/PATCH，响应按流拷贝（SSE 事件流也能用）。

@@ -75,6 +75,27 @@
     "noHosts": "You have not joined any host",
     "reloadHint": "The page reloads after switching the data source; all lists and tasks follow it.",
     "limitation": "In host mode, features that need a WebSocket real-time channel (e.g. live screen) are not yet available across computers.",
-    "hostCurrent": "Current"
+    "hostCurrent": "Current",
+    "pullBtn": "Pull to local",
+    "pullTitle": "Pull host resources to this computer",
+    "pullDesc": "Selected resources are copied into the local database and assigned to the current local user. Switch back to local data to view and use them. Resources already pulled from the same host are skipped.",
+    "pullNote": "Pulled accounts lose their host device binding and login state; bind them to a local device and log in again. Pulled devices must be reachable from this computer over the network.",
+    "pullTabAccount": "Social accounts",
+    "pullTabProxy": "Proxies",
+    "pullTabDevice": "Devices",
+    "pullSearchPlaceholder": "Search name / account / IP / remark",
+    "pullSearch": "Search",
+    "pullTotal": "{total} total",
+    "pullName": "Name",
+    "pullDetail": "Summary",
+    "pullSelected": "{n} selected",
+    "pullConfirm": "Copy the selected {n} “{type}” to this computer and assign them to the current local user (existing ones are skipped). Continue?",
+    "pullConfirmTitle": "Pull to local",
+    "pullConfirmOk": "Pull to local",
+    "pullResult": "Pulled to local: {pulled} added, {skipped} already present",
+    "pullFailed": "{n} failed: {msg}",
+    "pullNoSelection": "Select resources to pull first",
+    "pullLoadEmpty": "No resources available on the host",
+    "pullNeedActive": "Switch to a host before pulling resources"
   }
 }

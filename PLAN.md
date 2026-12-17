@@ -1317,3 +1317,22 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   - 前端 `EnvCheckPanel`：python 行显示「下载源：国内镜像 / 官方源」切换（默认国内镜像），下方「下载安装」。
 - 测试：`PythonRuntimeInstallerTest`（5）、`LiteEnvServiceTest`（3）、`EnvCheck.test.ts`（3）全过。
 - 未验证：本机访问 npmmirror CDN / GitHub Release 很慢，没跑真实完整下载 + pip 安装；PyPI 只有 1.3.0（开发机装的 1.3.2 来自源码）。
+
+## 团队共享：成员把主机资源拉到本机（分配到本机）（2026-12-17）
+- 需求：成员连上主机共享数据后，勾选主机的社媒账号 / 代理 / 设备，「拉到本机」→ 复制进自己电脑 Lite 的本地库并归属当前本机用户；
+  返回本机数据后可在本机继续查看 / 使用（不再依赖主机在线）。
+- 实现：
+  - 迁移 V36：`lite_team_pulled(host_url, type, host_id, local_id, pulled_at)` 唯一索引去重（同一主机同一资源重复拉取跳过）；
+  - 主机侧 `/team/pull/list`（按类型分页 + 关键字，返回 id/name/detail）与 `/team/export`（按 id 导出完整行；
+    设备额外带出引用的 `mobile_arm_server` / `mobile_arm_node` 行），成员令牌鉴权；
+  - 成员侧 `/social/team/host/pull/list`、`/social/team/host/pull`（`LiteTeamPullController` + `LiteTeamPullService`）：
+    走当前启用主机导出 → 按本机表结构复制行（新自增 id，creator/updator 记本机用户）→ 绑定本机用户
+    （账号 `social_user_account`、代理 `social_user_network`、设备 `mobile_device_org`）；
+    账号复制时清掉主机设备绑定与登录态（`device_*` 置 `-`/空，`login_status=NOT_LOGIN`）；设备把 `arm_id`/`node_id`
+    映射到本机已有的同地址 ARM 服务器/节点，本机没有就补一份；
+  - 前端 TeamShare 页：启用中的主机行加「拉取资源到本机」按钮 → 弹窗按「社媒账号 / 代理 / 设备」页签搜索勾选 →
+    确认后调用拉取，显示新增 / 已存在 / 失败数量。
+- 测试：`LiteTeamPullTest`(5)（主机列表/导出、账号/代理/设备复制与绑定、ARM 引用重映射、去重、类型校验）、
+  `LiteTeamApiTest` 增加 `/team/pull/list`、`/team/export` 鉴权/参数校验用例；`SqliteDataSourceConfigTest` 表数 151→152。
+- 已知限制：拉取是复制不是转移（主机数据不变）；设备是否可用取决于成员本机能连到设备 IP；账号需在本机重新绑设备登录；
+  主机的账号分组 / 设备-代理关联 / 计划等关系表不随资源一起复制。

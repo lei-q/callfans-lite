@@ -141,3 +141,53 @@ export async function removeHostApi(id: number) {
   const r = await teamClient.delete<Body<{ removed: boolean }>>(`/host/${id}`);
   return r.data;
 }
+
+// ───────────────────────── 把主机资源拉到本机（分配到本机） ─────────────────────────
+
+export type PullResourceType = 'account' | 'device' | 'proxy';
+
+export interface PullableResource {
+  detail: string;
+  id: number;
+  name: string;
+}
+
+export interface PullableList {
+  rows: PullableResource[];
+  total: number;
+}
+
+export interface PullToLocalResult {
+  failed: { hostId: number; msg: string }[];
+  items: { hostId: number; localId: number; status: 'created' | 'exists' }[];
+  pulled: number;
+  skipped: number;
+}
+
+/** 列出当前启用主机上可拉到本机的账号 / 代理 / 设备 */
+export async function listPullableApi(payload: {
+  current?: number;
+  keyword?: string;
+  size?: number;
+  type: PullResourceType;
+}) {
+  const r = await teamClient.post<Body<PullableList>>(
+    '/host/pull/list',
+    payload,
+    { timeout: 30_000 },
+  );
+  return r.data;
+}
+
+/** 把选中的主机资源复制进本机库并分配给当前本机用户 */
+export async function pullToLocalApi(payload: {
+  ids: number[];
+  type: PullResourceType;
+}) {
+  const r = await teamClient.post<Body<PullToLocalResult>>(
+    '/host/pull',
+    payload,
+    { timeout: 120_000 },
+  );
+  return r.data;
+}

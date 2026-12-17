@@ -174,4 +174,20 @@ class LiteTeamApiTest {
         hosts.deactivate(8L);
         assertEquals("A", hosts.activeAny().teamName());
     }
+
+    @Test
+    void pullEndpointsRequireValidMemberAndType() throws Exception {
+        String[] joined = inviteAndJoin(null);
+        mvc.perform(post("/team/pull/list").contentType("application/json").header("X-Team-Token", "wrong-token-wrong-token-wrong-token")
+                        .content("{\"type\":\"account\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/team/export").contentType("application/json").header("X-Team-Token", "wrong-token-wrong-token-wrong-token")
+                        .content("{\"type\":\"account\",\"ids\":[1]}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/team/pull/list").contentType("application/json").header("X-Team-Token", joined[1]).content("{\"type\":\"bogus\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/team/export").contentType("application/json").header("X-Team-Token", joined[1]).content("{\"type\":\"account\",\"ids\":[]}"))
+                .andExpect(status().isBadRequest());
+    }
+
 }
