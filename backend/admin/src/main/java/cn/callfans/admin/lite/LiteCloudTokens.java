@@ -1,6 +1,7 @@
 package cn.callfans.admin.lite;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.PostConstruct;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +53,17 @@ public class LiteCloudTokens {
     }
 
     /** 登录成功后调用：记住 access（内存）和 refresh（0600 文件） */
+    /** 应用重启后本机会话还在（页面不用重新登录），但内存里没有令牌：有 refresh token 文件就恢复成企业身份，用的时候再续期 */
+    @PostConstruct
+    void restore() {
+        String rt = load();
+        if (rt != null && !rt.isBlank()) {
+            this.refreshToken = rt;
+            this.realm = "business";
+            log.info("检测到企业平台令牌（refresh），按企业身份处理");
+        }
+    }
+
     public synchronized void store(String realmId, JsonNode tokenResponse) {
         this.realm = realmId;
         this.accessToken = tokenResponse.path("access_token").asText("");

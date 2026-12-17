@@ -1225,7 +1225,10 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
     `https://console.callfansai.com`，可用同名的环境变量覆盖），带 Bearer 令牌；平台 401 时返回「平台登录已过期」。
   - 个人账号：用户目录/分配/按用户查等接口 403「分配功能仅企业账号可用」，其余（账号分页等）仍走本机。
   - `/auth/getInfo` 增加 `realm`；前端 `AllocationPanel` 非企业账号显示空状态，不再露出分配 UI。
-- 待验证：企业账号登录后实际的平台地址/路径（日志会打目标 URL 和 HTTP 状态码；平台路径若不同改一个配置即可）。
+- 实测：`console.callfansai.com` 上试过的四种前缀（/api/v1/platform、/api/v1、/api/platform、/platform）分别 404/404/404/405，
+  说明 OneCloud 控制台没有暴露这些数据接口（/platform 是前端 SPA）。目前策略：平台优先，全部不通就落回本机实现并记 WARN
+  （页面不会挂）；拿到平台真实接口地址后改 `callfans.lite.cloud.business.api-base`/候选前缀即可切过去。
+- 重启后企业身份：`LiteCloudTokens` 启动时读 refresh token 文件恢复成 business（不用重新登录）。
 
 ## 企业账号登录后「操作异常请联系管理员」（2026-12-17）
 - 现象：企业管理员登录后页面报「操作异常请联系管理员」，日志是 `NullPointerException ... SysUser.getRoles() is null`

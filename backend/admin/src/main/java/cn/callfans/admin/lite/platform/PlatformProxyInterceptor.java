@@ -43,7 +43,8 @@ public class PlatformProxyInterceptor implements HandlerInterceptor {
         }
         if (!mirrored) return true;
 
-        if (tokens.isBusiness()) return !proxy.forward(req, resp);   // 企业：平台为准
+        // 企业：平台为准；平台没有对应接口时 forward 返回 false，落回本机实现（不会把页面弄挂）
+        if (tokens.isBusiness()) return !proxy.forward(req, resp);
 
         if (ENTERPRISE_ONLY.contains(uri) || uri.startsWith("/platform/allocation/")) {
             PlatformProxyService.writeJson(resp, 403, "{\"code\":403,\"msg\":\"分配功能仅企业账号可用\"}");
