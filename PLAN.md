@@ -1198,3 +1198,18 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   单机多用户（每台一份）。推荐先做「单机多用户」（与平台无关、3–5 天），并行做「团队共享」，中心化等平台提供 API。
 - 可复用：上游已是多用户模型（sys_user、social_user_account、social_user_network、设备授权），
   且已有 31 处按登录用户收窄的查询；局域网通道（LiteLanShareService）可作团队主机服务的基础。
+
+## 企业版 P0：本机多用户（2026-12-17）
+- 迁移 V31：`cloud_identity.member_role`（owner/admin/member）；从导入的 `social_user_account` / `social_user_network`
+  回填 `sys_user`（本机从 1 个用户补到 23 个，分配关系里的 user_id 都有对应的人了）。
+- 登录映射（`LiteCloudAuthController.writeIdentity`）：
+  - 本机第一次绑定 → 接管 user_id=1（主机用户，看全量）；
+  - 个人账号一台机器只有一个，换账号改绑 user 1；
+  - 企业账号按 用户名/邮箱/手机号 匹配本机用户（忽略大小写、不匹配 user 1），匹配到就复用它的分配关系；
+    匹配不到新建成员；本机还没有企业管理员时，第一个企业账号接管管理员（bootstrap，后续可由 owner 调整，UI 待做）。
+  - 同一个平台账号重复登录始终回到同一个本机用户，各自的菜单权限快照互不覆盖。
+- 管理员名单：`LiteAdminRegistry`（commons）+ `SecurityUtils.isAdmin` 钩子；`LiteRoleRegistry` 启动/登录后把
+  `member_role IN (owner, admin)` 刷进名单——上游 31 处「按用户收窄」的判断里，企业管理员等同 user_id=1 看全量。
+- 验证：单测 7 个（首次绑定、企业管理员 bootstrap、后续账号是成员、按名匹配、重复登录、个人换绑、成员非管理员且管理员生效）；
+  后端 `mvn test` 全绿（StorageSyncEngineTest 为已知偶发，单独跑通过）。本机已装新 jar，日志「本机管理员名单：[1]」。
+- 待办：企业管理员/成员的 UI（用户管理页展示角色、切换）、成员登录后的菜单与数据范围回归、P1 平台目录对账。

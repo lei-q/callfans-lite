@@ -62,6 +62,7 @@ public class LiteCloudAuthController {
     private final TokenService tokenService;
     private final cn.callfans.framework.local.LocalMenuService menus;
     private final LiteMenuAccess menuAccess;
+    private final LiteRoleRegistry roleRegistry;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     @Value("${callfans.lite.cloud.issuer:https://sso.callfansai.com/realms/consumer}") private String issuer;
@@ -91,9 +92,11 @@ public class LiteCloudAuthController {
 
     public LiteCloudAuthController(JdbcTemplate jdbc, PasswordEncoder encoder, ISysUserService userService,
                                    UserDetailsServiceImpl userDetails, TokenService tokenService,
-                                   cn.callfans.framework.local.LocalMenuService menus, LiteMenuAccess menuAccess) {
+                                   cn.callfans.framework.local.LocalMenuService menus, LiteMenuAccess menuAccess,
+                                   LiteRoleRegistry roleRegistry) {
         this.menus = menus;
         this.menuAccess = menuAccess;
+        this.roleRegistry = roleRegistry;
         this.jdbc = jdbc; this.encoder = encoder; this.userService = userService;
         this.userDetails = userDetails; this.tokenService = tokenService;
     }
@@ -650,37 +653,122 @@ public class LiteCloudAuthController {
                 claims.path("email").asText(null), sub);
         String display = firstNonBlank(me == null ? null : me.path("displayName").asText(null), me == null ? null : me.path("name").asText(null),
                 claims.path("name").asText(null), username);
-        List<Map<String, Object>> bound = jdbc.queryForList("SELECT sub, realm, username, local_user_id FROM cloud_identity ORDER BY local_user_id LIMIT 1");
-        if (!bound.isEmpty()) {
-            Map<String, Object> row = bound.get(0);
-            long userId = ((Number) row.get("local_user_id")).longValue();
-            boolean same = sub.equals(String.valueOf(row.get("sub"))) && realmId.equals(String.valueOf(row.get("realm")));
+        boolean consumer = "consumer".equals(realmId);
+
+        // 1) 这个平台账号之前登录过：直接用它对应的本机用户，只刷新资料和权限快照
+        List<Map<String, Object>> mine = jdbc.queryForList(
+                "SELECT local_user_id FROM cloud_identity WHERE sub = ? AND realm = ?", sub, realmId);
+        if (!mine.isEmpty()) {
+            long userId = ((Number) mine.get(0).get("local_user_id")).longValue();
             if (perms != null) {
-                jdbc.update("UPDATE cloud_identity SET sub = ?, realm = ?, username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, perm_at = now(), last_login_at = now() WHERE local_user_id = ?",
-                        sub, realmId, username, display, perms.menuIds(), perms.permVersion(), perms.roles(), userId);
+                jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, perm_at = now(), last_login_at = now() WHERE sub = ? AND realm = ?",
+                        username, display, perms.menuIds(), perms.permVersion(), perms.roles(), sub, realmId);
             } else {
-                jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, last_login_at = now() WHERE local_user_id = ?", username, display, userId);
+                jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, last_login_at = now() WHERE sub = ? AND realm = ?",
+                        username, display, sub, realmId);
             }
-            if (!same) log.info("已切换平台账号：{} → {}（{}）", mask(String.valueOf(row.get("username"))), mask(username), realmId);
             return userId;
         }
-        Integer users = jdbc.queryForObject("SELECT count(*) FROM sys_user", Integer.class);
-        if (users == null || users == 0) {
-            String name = username.replaceAll("[^A-Za-z0-9_.@+-]", "_");
-            if (name.length() > 30) name = name.substring(0, 30);
-            String nick = display.length() > 30 ? display.substring(0, 30) : display;
-            // 本机密码登录已关闭：这里放一个随机、无人知晓的口令，只为满足非空约束
-            jdbc.update("INSERT INTO sys_user (user_id, dept_id, user_name, nick_name, user_type, password, status, del_flag, create_by, create_time) "
-                    + "VALUES (1, 100, ?, ?, '00', ?, '0', '0', 'cloud', now())", name, nick, encoder.encode(rand(32)));
-            jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (1, 1)");
+
+        Integer identities = jdbc.queryForObject("SELECT count(*) FROM cloud_identity", Integer.class);
+        boolean firstOnMachine = identities == null || identities == 0;
+
+        if (firstOnMachine) {
+            // 本机第一次绑定平台账号：接管 user_id=1（历史数据都在这台机器的 1 名下），成为主机用户
+            ensureLocalUser(1L, username, display);
+            insertIdentity(sub, realmId, username, display, 1L, "owner", perms);
+            log.info("已把平台账号绑定到本机用户 user_id=1（主机用户）");
+            return 1L;
         }
-        // 库里已有管理员（升级前的本机账号）：把它绑定给第一个登录的平台账号，数据都在 user_id=1 名下
-        jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, menu_ids, perm_version, roles, perm_at, created_at, last_login_at) "
-                        + "VALUES (?, ?, ?, ?, 1, ?, ?, ?, now(), now(), now())",
-                sub, realmId, username, display, perms == null ? "[]" : perms.menuIds(),
-                perms == null ? null : perms.permVersion(), perms == null ? null : perms.roles());
-        log.info("已把平台账号绑定到本机用户 user_id=1");
-        return 1L;
+
+        if (consumer) {
+            // 个人账号：一台机器只一个，换账号时改绑到主机用户 1（数据仍在原处）
+            int n = jdbc.update("UPDATE cloud_identity SET sub = ?, username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, perm_at = now(), last_login_at = now() WHERE realm = 'consumer' AND local_user_id = 1",
+                    sub, username, display, perms == null ? "[]" : perms.menuIds(),
+                    perms == null ? null : perms.permVersion(), perms == null ? null : perms.roles());
+            if (n == 0) insertIdentity(sub, realmId, username, display, 1L, "owner", perms);
+            log.info("个人账号已绑定到主机用户 user_id=1");
+            return 1L;
+        }
+
+        // 企业账号：按用户名 / 邮箱 / 手机号匹配本机用户；匹配不到就建一个成员用户。
+        // user_id=1 不参与匹配，避免同名的企业账号凭空拿到主机权限。
+        Long matched = matchLocalUser(username, claims);
+        long userId;
+        String role = "member";
+        if (matched != null) {
+            userId = matched;
+            jdbc.update("UPDATE sys_user SET update_time = now() WHERE user_id = ?", userId);
+            log.info("企业账号 {} 匹配到本机用户 user_id={}", mask(username), userId);
+        } else {
+            // 本机还没有企业管理员时，第一个企业账号（通常是部署这套系统的人）接管管理员；
+            // 之后登录的企业账号都是成员，只能看到分配给自己的数据。
+            Integer admins = jdbc.queryForObject("SELECT count(*) FROM cloud_identity WHERE member_role = 'admin'", Integer.class);
+            boolean hasEnterpriseAdmin = admins != null && admins > 0;
+            userId = createLocalUser(username, display);
+            role = hasEnterpriseAdmin ? "member" : "admin";
+            log.info("企业账号 {} 新建本机用户 user_id={}（{}）", mask(username), userId, role);
+        }
+        insertIdentity(sub, realmId, username, display, userId, role, perms);
+        roleRegistry.refresh();
+        return userId;
+    }
+
+    /** 首次绑定：本机还没有 sys_user 时用平台资料建 user_id=1（本机密码登录已关闭，口令随机、无人知晓） */
+    private void ensureLocalUser(long userId, String username, String display) {
+        Integer have = jdbc.queryForObject("SELECT count(*) FROM sys_user WHERE user_id = ?", Integer.class, userId);
+        if (have != null && have > 0) return;
+        String name = safeUserName(username);
+        String nick = display == null || display.isBlank() ? name : display;
+        if (nick.length() > 30) nick = nick.substring(0, 30);
+        jdbc.update("INSERT INTO sys_user (user_id, dept_id, user_name, nick_name, user_type, password, status, del_flag, create_by, create_time) "
+                + "VALUES (?, 100, ?, ?, '00', ?, '0', '0', 'cloud', now())", userId, name, nick, encoder.encode(rand(32)));
+        jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, 1)", userId);
+    }
+
+    /** 用平台资料（用户名 / 邮箱 / 手机号）在本机用户里找人；找不到返回 null */
+    private Long matchLocalUser(String username, JsonNode claims) {
+        List<String> candidates = new ArrayList<>();
+        if (username != null && !username.isBlank()) candidates.add(username.trim());
+        for (String k : new String[]{"preferred_username", "email", "phone_number"}) {
+            String v = claims.path(k).asText("");
+            if (!v.isBlank()) candidates.add(v.trim());
+        }
+        for (String c : candidates) {
+            for (String col : new String[]{"user_name", "email", "phonenumber"}) {
+                List<Long> ids = jdbc.query("SELECT user_id FROM sys_user WHERE del_flag = '0' AND user_id <> 1 AND lower(" + col + ") = lower(?) ORDER BY user_id LIMIT 1",
+                        (rs, i) -> rs.getLong(1), c);
+                if (!ids.isEmpty()) return ids.get(0);
+            }
+        }
+        return null;
+    }
+
+    /** 新建本机成员用户：user_id 自增（sys_user 没有 AUTOINCREMENT，取 MAX+1） */
+    private long createLocalUser(String username, String display) {
+        Long max = jdbc.queryForObject("SELECT COALESCE(MAX(user_id), 0) FROM sys_user", Long.class);
+        long id = (max == null ? 0 : max) + 1;
+        String name = safeUserName(username);
+        String nick = display == null || display.isBlank() ? name : display;
+        if (nick.length() > 30) nick = nick.substring(0, 30);
+        jdbc.update("INSERT INTO sys_user (user_id, dept_id, user_name, nick_name, user_type, password, status, del_flag, create_by, create_time) "
+                + "VALUES (?, 100, ?, ?, '00', '', '0', '0', 'cloud', now())", id, name, nick);
+        return id;
+    }
+
+    private static String safeUserName(String username) {
+        String name = String.valueOf(username == null ? "" : username).replaceAll("[^A-Za-z0-9_.@+-]", "_");
+        if (name.length() > 30) name = name.substring(0, 30);
+        return name.isEmpty() ? "user" : name;
+    }
+
+    private void insertIdentity(String sub, String realmId, String username, String display, long userId, String role, Perms perms) {
+        jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, member_role, menu_ids, perm_version, roles, perm_at, created_at, last_login_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now(), now())",
+                sub, realmId, username, display, userId, role,
+                perms == null ? "[]" : perms.menuIds(),
+                perms == null ? null : perms.permVersion(),
+                perms == null ? null : perms.roles());
     }
 
     // ───────────────────────── 工具 ─────────────────────────

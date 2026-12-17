@@ -124,7 +124,8 @@ public class SecurityUtils
      */
     public static boolean isAdmin(Long userId)
     {
-        return userId != null && 1L == userId;
+        // Lite 企业版：除了内置的 user_id=1，本机管理员名单（cloud_identity.member_role = admin/owner）也算
+        return userId != null && (1L == userId || LiteAdminRegistry.isAdmin(userId));
     }
 
     /**
