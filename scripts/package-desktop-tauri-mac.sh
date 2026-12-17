@@ -39,7 +39,7 @@ fi
 # 2 组装 resources/backend
 echo "== 2/4 组装内置后端（JRE + jar + redis + streaming-server + node）"
 RES="desktop-tauri/src-tauri/resources/backend"
-rm -rf "$RES"; mkdir -p "$RES"
+rm -rf "$RES"; mkdir -p "$RES"; : > "$RES/.gitkeep"   # 资源不入库，只留占位文件
 "$JDK/bin/jlink" --add-modules ALL-MODULE-PATH --output "$RES/runtime" --strip-debug --no-header-files --no-man-pages --compress=2
 cp backend/admin/target/callfans-standard.jar "$RES/callfans-lite.jar"
 cp "$REDIS_BIN" "$RES/redis-server"; chmod 755 "$RES/redis-server"
