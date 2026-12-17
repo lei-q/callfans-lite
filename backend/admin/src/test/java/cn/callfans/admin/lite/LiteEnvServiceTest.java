@@ -24,6 +24,7 @@ class LiteEnvServiceTest {
         when(a.locateAdb()).thenReturn(adbPath);
         LiteScriptRunner r = mock(LiteScriptRunner.class);
         when(r.problem()).thenReturn(problem);
+        when(r.canInstallRuntime()).thenReturn(true);
         // 4723 之外的端口，避免本机恰好有 Appium 在跑
         return new LiteEnvService(provider(a), provider(r), home.toString(), "http://127.0.0.1:1/wd/hub");
     }
@@ -42,6 +43,8 @@ class LiteEnvServiceTest {
         var py = items.stream().filter(i -> i.key().equals("python")).findFirst().orElseThrow();
         assertFalse(py.installed());
         assertTrue(py.detail().contains("Python"));
+        assertTrue(py.canInstall(), "Python 脚本环境可一键安装");
+        assertTrue(py.guide().contains("国内镜像"));
         assertTrue(items.stream().allMatch(i -> i.url().startsWith("https://")));
     }
 
@@ -68,17 +71,20 @@ class LiteEnvServiceTest {
     }
 
     @Test
-    void onlyAdbAndAppiumCanBeInstalledAndControllerIsLoopbackOnly(@TempDir Path home) {
+    void onlyAdbAppiumAndPythonCanBeInstalledAndControllerIsLoopbackOnly(@TempDir Path home) {
         var s = svc(home, null, "");
         assertThrows(IllegalArgumentException.class, () -> s.install("rm"));
+        // python 只接受已知下载源（不合法时同步报错，不启动后台任务）
+        assertThrows(IllegalArgumentException.class, () -> s.install("python", "bogus"));
         var ctl = new LiteEnvController(s);
         MockHttpServletRequest remote = new MockHttpServletRequest();
         remote.setRemoteAddr("10.0.0.5");
         assertEquals(403, ctl.check(remote).getStatusCode().value());
-        assertEquals(403, ctl.install("adb", remote).getStatusCode().value());
+        assertEquals(403, ctl.install("adb", null, remote).getStatusCode().value());
         MockHttpServletRequest local = new MockHttpServletRequest();
         local.setRemoteAddr("127.0.0.1");
-        assertEquals(400, ctl.install("../x", local).getStatusCode().value());
+        assertEquals(400, ctl.install("../x", null, local).getStatusCode().value());
+        assertEquals(400, ctl.install("python", "bogus", local).getStatusCode().value());
         assertEquals(200, ctl.check(local).getStatusCode().value());
     }
 }

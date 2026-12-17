@@ -11,6 +11,10 @@
     "missingTitle": "Runtime environment incomplete",
     "missingDesc": "Missing: {names}. Without them, connecting devices and running script tasks will fail.",
     "goInstall": "Install",
-    "snooze": "Don't remind me"
+    "snooze": "Don't remind me",
+    "sourceLabel": "Download source",
+    "sourceMirror": "China mirror",
+    "sourceOfficial": "Official",
+    "sourceHint": "Switch if downloads are slow"
   }
 }

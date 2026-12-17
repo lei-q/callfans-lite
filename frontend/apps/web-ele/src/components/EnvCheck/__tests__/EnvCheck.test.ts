@@ -97,4 +97,54 @@ describe('envCheckPanel', () => {
     expect(w.find('[data-testid="env-install"]').exists()).toBe(false);
     vi.useRealTimers();
   });
+
+  it('Python 环境可一键安装，默认国内镜像，可切换官方源', async () => {
+    vi.useFakeTimers();
+    api.installEnv.mockResolvedValue({
+      log: [],
+      message: '',
+      state: 'running',
+    });
+    api.envInstallStatus.mockResolvedValue({
+      log: ['done'],
+      message: '安装完成',
+      state: 'done',
+    });
+    const isoTests = [
+      ...items.slice(0, 2),
+      {
+        canInstall: true,
+        detail: 'Python 运行环境没有安装',
+        guide: 'g-python',
+        installed: false,
+        key: 'python',
+        name: 'Python',
+        required: true,
+        url: 'https://p',
+        version: '',
+      },
+    ];
+    api.checkEnv.mockResolvedValue({ items: isoTests, missingRequired: ['python'] });
+    const w = mount(EnvCheckPanel, { global: { plugins: [ElementPlus] } });
+    await flushPromises();
+    const py = w.find('[data-testid="env-python"]');
+    expect(py.find('[data-testid="env-source"]').exists()).toBe(true);
+    expect(py.find('[data-testid="env-install"]').exists()).toBe(true);
+    // 默认国内镜像
+    await py.find('[data-testid="env-install"]').trigger('click');
+    await flushPromises();
+    expect(api.installEnv).toHaveBeenCalledWith('python', 'mirror');
+    // 等这次安装结束（按钮才能再次点击），然后切换到官方源
+    await vi.advanceTimersByTimeAsync(1600);
+    await flushPromises();
+    api.installEnv.mockClear();
+    await w
+      .find('[data-testid="env-python"] .el-radio-button:nth-child(2) input')
+      .setValue(true);
+    await flushPromises();
+    await w.find('[data-testid="env-python"] [data-testid="env-install"]').trigger('click');
+    await flushPromises();
+    expect(api.installEnv).toHaveBeenCalledWith('python', 'official');
+    vi.useRealTimers();
+  });
 });

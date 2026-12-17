@@ -1303,3 +1303,17 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   - 已知限制：WebSocket 类实时通道（设备投屏等）暂不能跨电脑转发。
 - 单测：`LiteTeamTest`（邀请串编解码、访问规则、邀请一次性 / 过期 / 吊销、权限变更、成员端启用停用）、
   `LiteTeamApiTest`（MockMvc + JDK HttpServer：转发以主机用户身份、只读禁写、本机接口不开放、无效邀请码）。
+
+## 运行环境：Python 脚本环境一键安装（2026-12-17）
+- 需求：运行环境里的 Python 脚本环境也加「下载安装」；下载慢可以切换国内镜像。
+- 实现（`PythonRuntimeInstaller` + `LiteEnvService` + `LiteScriptRunner`）：
+  - 下载 python-build-standalone CPython 3.12.16（release 20261215）`install_only_stripped` 免安装包，版本与 sha256 写死；
+    解压到 `~/.callfans/runtime/python`（自写 tar.gz 解压：普通文件 / 目录 / 符号链接，防路径穿越）；
+  - 用它创建虚拟环境 `~/.callfans/runtime/py`（先建到临时目录再原子搬过去，失败清理），再用 pip 安装 `sma-autoui==1.3.0`
+    及依赖到该虚拟环境；`LiteScriptRunner` 改为运行中动态选择 `runtime/py` 里的 python（安装完立即生效，Windows 认 `Scripts/python.exe`）；
+  - 下载源：`auto`（默认，国内镜像优先）/ `mirror`（npmmirror 的 python-build-standalone + 清华 / 阿里 PyPI 镜像）/
+    `official`（GitHub Release + PyPI 官方）；选定的源失败自动换另一个；下载带进度日志、sha256 校验、读超时 60 秒，拒绝非 HTTPS（本机回环测试除外）；
+  - 接口：`POST /lite/env/install/python?source=mirror|official`，`/check` 的 python 项 `canInstall=true`；
+  - 前端 `EnvCheckPanel`：python 行显示「下载源：国内镜像 / 官方源」切换（默认国内镜像），下方「下载安装」。
+- 测试：`PythonRuntimeInstallerTest`（5）、`LiteEnvServiceTest`（3）、`EnvCheck.test.ts`（3）全过。
+- 未验证：本机访问 npmmirror CDN / GitHub Release 很慢，没跑真实完整下载 + pip 安装；PyPI 只有 1.3.0（开发机装的 1.3.2 来自源码）。

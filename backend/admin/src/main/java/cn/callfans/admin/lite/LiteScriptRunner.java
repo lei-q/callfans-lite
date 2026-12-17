@@ -77,7 +77,7 @@ public class LiteScriptRunner {
     private final JdbcTemplate jdbc;
     private final Path home;
     private final Path scriptHome;
-    private final String python, appiumUrl, serverUrl;
+    private final String pythonConfig, appiumUrl, serverUrl;
     private final ObjectProvider<LiteAdbDeviceService> adbProvider;
     private final int timeoutHours;
     private final String redisHost, redisPort, redisPassword;
@@ -105,8 +105,7 @@ public class LiteScriptRunner {
         this.jdbc = jdbc; this.adbProvider = adbProvider;
         this.home = Path.of(home);
         this.scriptHome = scriptHome == null || scriptHome.isBlank() ? null : Path.of(scriptHome).toAbsolutePath().normalize();
-        Path venvPy = this.home.resolve("runtime/py/bin/python");
-        this.python = ("python3".equals(python) && Files.isExecutable(venvPy)) ? venvPy.toString() : python;
+        this.pythonConfig = python == null || python.isBlank() ? "python3" : python;
         this.appiumUrl = appiumUrl;
         this.timeoutHours = timeoutHours;
         this.gate = new Semaphore(Math.max(1, max));
@@ -116,10 +115,29 @@ public class LiteScriptRunner {
         else log.warn("callfans.rpa.baseUrl={} 没有指向本地执行器（{}），「立即执行」仍会去请求旧 RPA 服务", rpaBase, expect);
     }
 
+    /** 配置里没指定具体 python（默认 python3 / python）时才使用 runtime/py 虚拟环境 */
+    private static boolean isDefaultPython(String p) {
+        return p == null || p.isBlank() || "python3".equals(p) || "python".equals(p);
+    }
+
+    /** 实际使用的 Python：默认配置下优先 runtime/py 里安装的虚拟环境（运行中安装完成后立即生效） */
+    String python() {
+        if (isDefaultPython(pythonConfig)) {
+            Path venv = PythonRuntimeInstaller.venvPython(home);
+            if (venv != null) return venv.toString();
+        }
+        return pythonConfig;
+    }
+
+    /** 运维/界面用：缺不缺 Python 运行环境、能不能用「一键下载安装」解决 */
+    public boolean canInstallRuntime() {
+        return scriptHome == null && isDefaultPython(pythonConfig) && PythonRuntimeInstaller.supported();
+    }
+
     /** 环境是否就绪：返回缺什么（空串 = 就绪） */
     public String problem() {
         if (scriptHome != null && !Files.isDirectory(scriptHome.resolve("sma_autoui"))) return "脚本目录里没有 sma_autoui/ 包：" + scriptHome;
-        if (scriptHome == null && !Files.isExecutable(home.resolve("runtime/py/bin/python")) && "python3".equals(python))
+        if (scriptHome == null && isDefaultPython(pythonConfig) && PythonRuntimeInstaller.venvPython(home) == null)
             return "Python 运行环境没有安装（" + home.resolve("runtime/py") + "：需要 Python 3.12 与 sma-autoui 依赖）";
         return "";
     }
@@ -215,7 +233,7 @@ public class LiteScriptRunner {
             if (c != null && (long) c[0] == mtime) { @SuppressWarnings("unchecked") Set<String> r = (Set<String>) c[1]; return r; }
             Path shim = home.resolve("runtime/lite_run.py");
             if (!Files.exists(shim)) return null;
-            ProcessBuilder pb = new ProcessBuilder(python, shim.toString(), script.toString(), "--help").redirectErrorStream(true);
+            ProcessBuilder pb = new ProcessBuilder(python(), shim.toString(), script.toString(), "--help").redirectErrorStream(true);
             pb.environment().put("PYTHONIOENCODING", "utf-8"); pb.environment().put("PYTHONUNBUFFERED", "1");
             pb.environment().put("NETWORK_MODE", "host"); pb.environment().put("PATH", childPath());
             if (scriptHome != null) pb.environment().put("PYTHONPATH", scriptHome.toString());
@@ -365,7 +383,7 @@ public class LiteScriptRunner {
                 byte[] b = in.readAllBytes();
                 if (!Files.exists(shim) || !Arrays.equals(Files.readAllBytes(shim), b)) Files.write(shim, b);
             }
-            List<String> cmd = new ArrayList<>(List.of(python, "-u", shim.toString(), script.toString(),
+            List<String> cmd = new ArrayList<>(List.of(python(), "-u", shim.toString(), script.toString(),
                     "-j", job.id, "-d", t.device, "-p", "Android", "-u", appiumUrl));
             cmd.add("-a"); cmd.add(String.valueOf(adbPort()));
             cmd.add("-s"); cmd.add(String.valueOf(8200 + Math.floorMod(sysPort.getAndIncrement(), 800))); // UIA2 systemPort：并发任务不能撞
@@ -395,7 +413,7 @@ public class LiteScriptRunner {
                 w.flush();
                 t.startTime = System.currentTimeMillis(); t.state = "Running";
                 Process p;
-                try { p = pb.start(); } catch (IOException e) { w.write("[lite] 无法启动 Python：" + e.getMessage()); finish(t, "Failed", "无法启动 Python（" + python + "）"); return; }
+                try { p = pb.start(); } catch (IOException e) { w.write("[lite] 无法启动 Python：" + e.getMessage()); finish(t, "Failed", "无法启动 Python（" + python() + "）"); return; }
                 t.process = p;
                 // 任务开始执行即开始录屏（设备不支持时只记日志，不影响任务）
                 if (recording != null) {

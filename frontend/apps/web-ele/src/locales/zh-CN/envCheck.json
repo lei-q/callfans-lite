@@ -11,6 +11,10 @@
     "missingTitle": "运行环境还没装全",
     "missingDesc": "缺少：{names}。没有它们，连接设备、执行脚本任务会失败。",
     "goInstall": "去安装",
-    "snooze": "不再提醒"
+    "snooze": "不再提醒",
+    "sourceLabel": "下载源",
+    "sourceMirror": "国内镜像",
+    "sourceOfficial": "官方源",
+    "sourceHint": "下载过慢时可切换"
   }
 }

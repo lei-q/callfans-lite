@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-/** 运行环境面板：列出 adb / Node.js / Appium / Python 是否就绪；缺的给「下载安装」（adb、Appium）或下载指引。 */
+/** 运行环境面板：列出 adb / Node.js / Appium / Python 是否就绪；缺的给「下载安装」（adb、Appium、Python）或下载指引。 */
 import type { EnvCheck, EnvItem, EnvJob } from '#/api/core/env-check';
 
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
@@ -16,6 +16,8 @@ const loading = ref(false);
 const data = ref<EnvCheck | null>(null);
 const jobs = reactive<Record<string, EnvJob>>({});
 const timers: Record<string, ReturnType<typeof setInterval>> = {};
+/** Python 下载源：国内镜像（默认，npmmirror + 清华 PyPI）/ 官方源（GitHub + PyPI）；下载过慢可切换 */
+const pythonSource = ref<'mirror' | 'official'>('mirror');
 
 async function load() {
   loading.value = true;
@@ -48,7 +50,10 @@ function poll(key: string) {
 
 async function install(it: EnvItem) {
   try {
-    jobs[it.key] = await installEnv(it.key);
+    jobs[it.key] =
+      it.key === 'python'
+        ? await installEnv(it.key, pythonSource.value)
+        : await installEnv(it.key);
     poll(it.key);
   } catch {
     // 业务错误由请求拦截器弹出
@@ -85,6 +90,22 @@ defineExpose({ load });
       <div class="env-sub">{{ it.detail }}</div>
       <template v-if="!it.installed">
         <div class="env-guide">{{ it.guide }}</div>
+        <div
+          v-if="it.key === 'python' && it.canInstall"
+          class="env-source"
+          data-testid="env-source"
+        >
+          <span class="env-source-label">{{ $t('envCheck.sourceLabel') }}</span>
+          <el-radio-group v-model="pythonSource" size="small">
+            <el-radio-button value="mirror">
+              {{ $t('envCheck.sourceMirror') }}
+            </el-radio-button>
+            <el-radio-button value="official">
+              {{ $t('envCheck.sourceOfficial') }}
+            </el-radio-button>
+          </el-radio-group>
+          <span class="env-sub">{{ $t('envCheck.sourceHint') }}</span>
+        </div>
         <div class="env-actions">
           <el-button
             v-if="it.canInstall"
@@ -147,6 +168,17 @@ defineExpose({ load });
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+.env-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+.env-source-label {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
 }
 .env-log {
   max-height: 110px;

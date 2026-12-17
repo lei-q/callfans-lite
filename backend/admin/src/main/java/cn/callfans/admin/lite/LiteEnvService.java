@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * 运行环境检测与引导：安装包里不带 adb / Appium / Node / Python，装好后在这里检测，缺什么就引导用户下载。
  * adb 一键下载（国内镜像 + 官方源比对哈希）；Appium 在已有 Node 时一键安装到 ~/.callfans/runtime/appium；
- * Node / Python 只给下载指引（体积大、各平台安装方式不同）。
+ * Python 脚本环境一键安装（python-build-standalone CPython 3.12 + 虚拟环境 + pip 安装 sma-autoui 依赖，
+ * 下载源可选国内镜像 / 官方源）；Node 只给下载指引（体积大、各平台安装方式不同）。
  */
 @Service
 public class LiteEnvService {
@@ -77,8 +78,11 @@ public class LiteEnvService {
         // python / 脚本环境
         LiteScriptRunner r = runner.getIfAvailable();
         String problem = r == null ? "脚本执行器未启用" : r.problem();
-        out.add(new Item("python", "Python 脚本环境", true, problem.isEmpty(), "", problem.isEmpty() ? "已就绪" : problem, false,
-                "需要 Python 3.12 与 sma-autoui 依赖和脚本目录，放到 ~/.callfans/runtime/py 与 ~/.callfans/runtime/scripts（或联系管理员提供环境包）。",
+        boolean canInstallPython = r != null && r.canInstallRuntime();
+        out.add(new Item("python", "Python 脚本环境", true, problem.isEmpty(), "", problem.isEmpty() ? "已就绪" : problem, canInstallPython,
+                canInstallPython
+                        ? "点「下载安装」自动下载 Python 3.12（免安装版），创建运行环境并把 sma-autoui 依赖装到 ~/.callfans/runtime/py（约 300MB，需要联网，几分钟）；下载慢可切换下载源（国内镜像 / 官方源）。"
+                        : "需要 Python 3.12 与 sma-autoui 依赖和脚本目录，放到 ~/.callfans/runtime/py 与 ~/.callfans/runtime/scripts（或联系管理员提供环境包）。",
                 "https://www.python.org/downloads/"));
         return out;
     }
@@ -87,9 +91,18 @@ public class LiteEnvService {
 
     public Job job(String key) { return jobs.computeIfAbsent(key, k -> new Job()); }
 
-    /** 启动后台安装；已在运行则直接返回当前状态。 */
+    /** 启动后台安装（下载源默认自动：国内镜像优先，失败换官方源）；已在运行则直接返回当前状态。 */
     public Job install(String key) {
-        if (!key.equals("adb") && !key.equals("appium")) throw new IllegalArgumentException("不支持一键安装：" + key);
+        return install(key, "auto");
+    }
+
+    /**
+     * 启动后台安装。source 只对 python 生效：auto / mirror（国内镜像优先）/ official（官方源优先），
+     * 选定的源失败时会自动换另一个。
+     */
+    public Job install(String key, String source) {
+        if (!key.equals("adb") && !key.equals("appium") && !key.equals("python")) throw new IllegalArgumentException("不支持一键安装：" + key);
+        String src = key.equals("python") ? PythonRuntimeInstaller.normalizeSource(source) : "auto";
         Job j = job(key);
         synchronized (j) {
             if ("running".equals(j.state)) return j;
@@ -97,7 +110,9 @@ public class LiteEnvService {
         }
         Thread t = new Thread(() -> {
             try {
-                if (key.equals("adb")) installAdb(j); else installAppium(j);
+                if (key.equals("adb")) installAdb(j);
+                else if (key.equals("appium")) installAppium(j);
+                else installPython(j, src);
                 j.state = "done"; j.message = "安装完成";
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -137,12 +152,67 @@ public class LiteEnvService {
             throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");
     }
 
+    private void installPython(Job j, String source) throws Exception {
+        Path runtime = home.resolve("runtime");
+        Files.createDirectories(runtime);
+        // 1) 基础 Python 3.12（python-build-standalone，固定版本 + sha256；国内镜像 / 官方源由 source 决定）
+        Path base = PythonRuntimeInstaller.ensureBasePython(runtime, source, j::add);
+        // 2) 虚拟环境 runtime/py（先建到临时目录，成功后整体搬过去，失败不留下半成品）
+        Path venv = runtime.resolve("py");
+        boolean createdVenv = false;
+        Path py = PythonRuntimeInstaller.venvPython(home);
+        if (py == null) {
+            Path tmp = runtime.resolve(".py-venv-tmp");
+            PythonRuntimeInstaller.deleteRecursively(tmp);
+            j.add("创建 Python 虚拟环境（" + venv + "）…");
+            if (run(j, 300, runtime, base.toString(), "-m", "venv", "--clear", tmp.toString()) != 0)
+                throw new IllegalStateException("创建 Python 虚拟环境失败（详见日志）");
+            if (PythonRuntimeInstaller.venvPythonIn(tmp) == null)
+                throw new IllegalStateException("虚拟环境创建后没有找到 python 可执行文件");
+            PythonRuntimeInstaller.deleteRecursively(venv);
+            try {
+                Files.move(tmp, venv, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.io.IOException e) {
+                Files.move(tmp, venv, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            py = PythonRuntimeInstaller.venvPython(home);
+            if (py == null) throw new IllegalStateException("虚拟环境创建后没有找到 python 可执行文件");
+            createdVenv = true;
+        } else {
+            j.add("检测到已有运行时目录 " + venv + "，直接安装 / 修复依赖…");
+        }
+        // 3) pip 安装 sma-autoui 及依赖（按下载源切换国内 / 官方 PyPI 镜像，失败自动换下一个）
+        boolean ok = false;
+        for (String index : PythonRuntimeInstaller.pipIndexes(source)) {
+            j.add("安装 " + PythonRuntimeInstaller.SMA_AUTOUI_SPEC + " 及依赖（pip 源：" + index + "）…");
+            int rc = run(j, 2400, runtime, py.toString(), "-m", "pip", "install", "--disable-pip-version-check",
+                    "--no-input", "--progress-bar", "off", "-i", index, PythonRuntimeInstaller.SMA_AUTOUI_SPEC);
+            if (rc == 0) { ok = true; break; }
+            j.add("这个 pip 源失败了，换下一个…");
+        }
+        if (!ok) {
+            if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
+            throw new IllegalStateException("pip 安装 sma-autoui 依赖失败（网络或权限问题，详见日志）");
+        }
+        int check = run(j, 120, runtime, py.toString(), "-c",
+                "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('sma_autoui') else 1)");
+        if (check != 0) {
+            if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
+            throw new IllegalStateException("依赖安装完成但无法导入 sma_autoui（详见日志）");
+        }
+        j.add("Python 脚本环境已安装：" + py);
+    }
+
     private int run(Job j, int timeoutSec, Path dir, String... cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true);
         Map<String, String> e = pb.environment();
         e.put("PATH", path());
         e.put("APPIUM_HOME", home.resolve("runtime/appium/home").toString());
         e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
+        e.put("PIP_CACHE_DIR", home.resolve("runtime/pip-cache").toString());
+        e.put("PIP_DISABLE_PIP_VERSION_CHECK", "1");
+        e.put("PYTHONUNBUFFERED", "1");
+        e.put("PYTHONIOENCODING", "utf-8");
         Process p = pb.start();
         Thread reader = new Thread(() -> {
             try (var br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {

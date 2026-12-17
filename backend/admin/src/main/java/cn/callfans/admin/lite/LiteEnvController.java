@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
-/** 「运行环境」：检测 adb / Node / Appium / Python 是否就绪，并一键安装 adb、Appium。仅本机回环 + 已登录。 */
+/** 「运行环境」：检测 adb / Node / Appium / Python 是否就绪，并一键安装 adb、Appium、Python 脚本环境。仅本机回环 + 已登录。 */
 @RestController
 @RequestMapping("/lite/env")
 public class LiteEnvController {
@@ -29,9 +29,11 @@ public class LiteEnvController {
         });
     }
 
+    /** key = adb / appium / python；source 仅对 python 生效：auto（默认）/ mirror（国内镜像）/ official（官方源） */
     @PostMapping("/install/{key}")
-    public ResponseEntity<?> install(@PathVariable String key, HttpServletRequest req) {
-        return guard(req, () -> view(env.install(key)));
+    public ResponseEntity<?> install(@PathVariable String key, @RequestParam(value = "source", required = false) String source,
+                                     HttpServletRequest req) {
+        return guard(req, () -> view(env.install(key, source)));
     }
 
     @GetMapping("/install/{key}")
