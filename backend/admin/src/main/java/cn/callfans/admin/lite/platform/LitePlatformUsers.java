@@ -51,7 +51,7 @@ public class LitePlatformUsers {
 
     /** 候选路径：不同版本的 OneCloud 暴露的"用户目录"接口不一样，逐个试并记录各自状态码 */
     private static final String[] CANDIDATES = {
-            "/access/users", "/tenant/users", "/users", "/members", "/tenant/members", "/org/users"
+            "/workspace/users", "/workspace/members", "/access/users", "/tenant/users", "/users", "/members", "/tenant/members", "/org/users"
     };
 
     /** 拉平台用户目录（企业账号才可用），失败抛异常由调用方兜底 */

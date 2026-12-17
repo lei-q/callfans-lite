@@ -1253,3 +1253,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   用企业账号令牌继续探测：`/access/users` 403、`/access/roles` 403、`/access/apps` 405、`/access/groups` 400，
   `/me` 字段只有 [id,name,initials,email,username,realm,status,mfa,role,groups,apps]（没有租户 id）——
   平台目前没有向租户开放"本企业用户目录"接口，需要平台侧开放或新增（如 `GET /api/v1/tenant/users`）。
+- 追加（2026-12-17，用户从 tenant 控制台抓包）：**企业员工目录接口是 `GET /api/v1/workspace/users`**，返回
+  `[{id:"u-…", tenantId:"humility", username:"m-…", name:"…", status:…}]`，**企业账号（business 域）令牌可用（200）**。
+  Lite 的候选路径已把它放第一位；实测拉到 9 个本企业用户并按 id 映射成本机用户（128–136），分配弹窗右侧正常展示。
+  （`/access/users` 是平台员工权限，仍 403，不再使用。）
