@@ -79,14 +79,20 @@ public class AiAgentService {
     private final AiTools tools;
     private final Function<String, PlatformApi> apiFactory;
     private final boolean strictProvider;
+    /** 企业账号 + 平台模型（方案 A）：没有本地配置时自动用平台模型，key 用登录令牌 */
+    private LitePlatformAi platformAi;
+    private cn.callfans.admin.lite.LiteCloudTokens tokens;
     private final Map<String, Conv> convs = new LinkedHashMap<>();
 
     @Autowired
-    public AiAgentService(Environment env, LlmClient llm, cn.callfans.admin.lite.ai.DataQueryService dataQuery) {
+    public AiAgentService(Environment env, LlmClient llm, cn.callfans.admin.lite.ai.DataQueryService dataQuery,
+                          LitePlatformAi platformAi, cn.callfans.admin.lite.LiteCloudTokens tokens) {
         this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))), llm,
                 new AiTools(new DocSearch(docRoots(env), DocSearch.loadManual(docRoots(env))), dataQuery),
                 auth -> new LoopbackPlatformApi(Integer.parseInt(env.getProperty("server.port", "13200")), auth),
                 !"false".equals(env.getProperty("callfans.ai.strict-provider", "true")));
+        this.platformAi = platformAi;
+        this.tokens = tokens;
     }
 
     AiAgentService(AiModelStore store, LlmClient llm, AiTools tools, Function<String, PlatformApi> apiFactory) {
@@ -194,7 +200,7 @@ public class AiAgentService {
             Reply r = llm.chat(model, List.of(Msg.system(SUMMARY_PROMPT), Msg.user(wrap(payload))), null, 1200);
             return r.content() == null ? "" : r.content().trim();
         } catch (LlmException e) {
-            throw AiGuard.bad(OpenAiCompatClient.redact(e.getMessage(), model.apiKey));
+            throw AiGuard.bad(friendly(OpenAiCompatClient.redact(e.getMessage(), model.apiKey)));
         }
     }
 
@@ -215,7 +221,7 @@ public class AiAgentService {
             try {
                 r = llm.chat(model, withSystem(c), tools.specs(), 1500);
             } catch (LlmException e) {
-                return new Turn(c.id, null, views(c), steps, OpenAiCompatClient.redact(e.getMessage(), model.apiKey));
+                return new Turn(c.id, null, views(c), steps, friendly(OpenAiCompatClient.redact(e.getMessage(), model.apiKey)));
             }
             List<ToolCall> calls = r.hasToolCalls() ? r.toolCalls() : List.of();
             c.history.add(Msg.assistant(r.content(), calls));
@@ -309,12 +315,48 @@ public class AiAgentService {
 
     private static String err(String m) { return wrap(JSON.createObjectNode().put("error", AiTools.clean(m, 300))); }
 
-    private AiModelStore.Model activeModel() {
+    /** 网关侧的已知错误翻成人话（不改原文，只替换常见几种） */
+    static String friendly(String msg) {
+        if (msg == null) return null;
+        if (msg.contains("LiteLLM Virtual Key expected")) {
+            return "平台 AI 网关还没有开启 JWT 认证（enable_jwt_auth），暂时不能用企业账号直接调用；请联系平台管理员，或点齿轮填入 API Key";
+        }
+        return msg;
+    }
+
+    AiModelStore.Model activeModel() {
         AiModelStore.Config cfg = store.load().config();
         AiModelStore.Model m = cfg.active();
+        if (m == null) {
+            // 企业账号在平台上有模型：不要求本地配置，直接用平台模型（方案 A：网关开 JWT 认证后令牌即钥匙）
+            m = platformModel();
+        }
         if (m == null) throw AiGuard.bad("还没有配置模型：请先点机器人窗口里的齿轮，填写 CallFans AI 的 API Key 并选择一个模型");
         if (strictProvider && !CallFansAi.isBaseUrl(m.baseUrl)) throw AiGuard.bad("机器人只支持 CallFans AI 的模型服务，请点齿轮重新配置");
-        return m.copy();
+        AiModelStore.Model copy = m.copy();
+        if (copy.platformAuth && tokens != null) copy.apiKey = tokens.accessToken();   // 每次现取，自动续期
+        return copy;
+    }
+
+    /** 仅测试用：注入平台模型目录与令牌 */
+    void usePlatform(LitePlatformAi platformAi, cn.callfans.admin.lite.LiteCloudTokens tokens) {
+        this.platformAi = platformAi;
+        this.tokens = tokens;
+    }
+
+    /** 平台模型：企业账号 + /api/v1/workspace/me/models 有可用模型时返回一个临时配置（不落盘） */
+    private AiModelStore.Model platformModel() {
+        if (platformAi == null || !platformAi.available()) return null;
+        String modelId = platformAi.pickModel();
+        if (modelId == null || modelId.isBlank()) return null;
+        AiModelStore.Model m = new AiModelStore.Model();
+        m.id = "platform";
+        m.name = "平台模型（自动）";
+        m.provider = "openai";
+        m.baseUrl = CallFansAi.API_BASE;
+        m.model = modelId;
+        m.platformAuth = true;
+        return m;
     }
 
     private Conv conv(String id, String authorization) {

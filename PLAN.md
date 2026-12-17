@@ -1257,3 +1257,13 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   `[{id:"u-…", tenantId:"humility", username:"m-…", name:"…", status:…}]`，**企业账号（business 域）令牌可用（200）**。
   Lite 的候选路径已把它放第一位；实测拉到 9 个本企业用户并按 id 映射成本机用户（128–136），分配弹窗右侧正常展示。
   （`/access/users` 是平台员工权限，仍 403，不再使用。）
+
+## AI：企业账号免配置直接用平台模型（方案 A，客户端就绪；2026-12-17）
+- 实测：企业令牌直接调 `https://api.callfansai.com/v1/chat/completions` → 401，LiteLLM 只认 `sk-` 虚拟 key，
+  `enable_jwt_auth` 未开启；`/api/v1/workspace/me` 有 7 个 key 但只返回元数据（id/alias/keyId/status），取不到明文。
+- 用户选定方案 A（网关开 JWT 认证）。Lite 侧已实现：没有本地模型配置且当前是企业账号时，
+  `AiAgentService.activeModel()` 回退到「平台模型（自动）」——模型名取自 `/api/v1/workspace/me/models`（优先 deepseek），
+  `baseUrl=https://api.callfansai.com/v1`，每次请求前用 `LiteCloudTokens` 现取 access token 当 key（自动续期）。
+  网关返回的 `LiteLLM Virtual Key expected` 会翻成「平台 AI 网关还没有开启 JWT 认证…」。
+- 单测：`AiPlatformModelTest` 3 个（无配置回退、本地配置优先、两边都没有仍提示配置）。
+- 生效条件：平台在 LiteLLM 打开 `general_settings.enable_jwt_auth: true` 并把 JWT 用户映射到可用模型。

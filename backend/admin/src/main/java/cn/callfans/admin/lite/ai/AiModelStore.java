@@ -37,11 +37,16 @@ public class AiModelStore {
         public String remark;
         /** 官网链接（仅用于界面跳转） */
         public String website;
+        /**
+         * 用平台登录令牌代替固定 API Key（企业版方案 A）：网关开了 JWT 认证后，
+         * Lite 每次请求前用当前账号的 access token 现取现用，用户不需要配置 key。
+         */
+        public boolean platformAuth;
 
         public boolean hasKey() { return apiKey != null && !apiKey.isBlank(); }
         public Model copy() {
             Model m = new Model();
-            m.id = id; m.name = name; m.provider = provider; m.baseUrl = baseUrl; m.model = model; m.apiKey = apiKey; m.sttModel = sttModel; m.remark = remark; m.website = website;
+            m.id = id; m.name = name; m.provider = provider; m.baseUrl = baseUrl; m.model = model; m.apiKey = apiKey; m.sttModel = sttModel; m.remark = remark; m.website = website; m.platformAuth = platformAuth;
             return m;
         }
     }
