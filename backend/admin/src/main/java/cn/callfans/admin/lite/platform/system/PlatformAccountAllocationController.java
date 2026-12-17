@@ -66,7 +66,11 @@ public class PlatformAccountAllocationController {
                 page.setRecords(rows.subList(from, to));
                 return AjaxResult.success(page);
             } catch (Exception e) {
-                log.warn("平台用户目录不可用，改用本机用户：{}", e.getMessage());
+                // 企业用户以平台为准：拿不到就返回空列表（不再退回本机用户表）
+                log.warn("平台用户目录不可用：{}", e.getMessage());
+                com.baomidou.mybatisplus.extension.plugins.pagination.Page<Map<String, Object>> empty =
+                        new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(Math.max(1, dto.getCurrent()), dto.getSize() <= 0 ? 20 : dto.getSize(), 0);
+                return AjaxResult.success(empty);
             }
         }
         return accounts.findUserPage(dto, request);

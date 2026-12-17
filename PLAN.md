@@ -1248,3 +1248,8 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
 - Lite 侧已落地：`LitePlatformUsers` 按候选路径探测并记录状态码；拿到平台用户后按 邮箱/用户名 映射成本机用户
   （`lite_platform_user` 表，V33），分配弹窗右侧展示本地 user_id，现有本地分配逻辑不变；平台不可用时落回本机用户并 WARN。
 - 需要平台侧二选一：给企业租户开放 `/access/users`（按租户收窄），或提供租户维度的用户目录接口。
+- 追加（2026-12-17）：按用户要求**删除本机回填的企业用户**（V34，只保留 user_id=1 与真正登录过的平台账号），
+  分配弹窗的用户目录改为**只查平台**、拿不到就返回空列表（不再退回本机用户表）。
+  用企业账号令牌继续探测：`/access/users` 403、`/access/roles` 403、`/access/apps` 405、`/access/groups` 400，
+  `/me` 字段只有 [id,name,initials,email,username,realm,status,mfa,role,groups,apps]（没有租户 id）——
+  平台目前没有向租户开放"本企业用户目录"接口，需要平台侧开放或新增（如 `GET /api/v1/tenant/users`）。

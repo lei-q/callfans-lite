@@ -95,6 +95,99 @@ public class LitePlatformUsers {
             log.info("平台用户目录 {}：{} 人（尝试记录：{}）", path, out.size(), tried.toString().trim());
             return out;
         }
+        // 候选都不行：看一眼 /me 里有没有租户 id，再试租户维度的路径（只记字段名，不记值）
+        try {
+            HttpResponse<String> me = http.send(HttpRequest.newBuilder(URI.create(base + "/me")).timeout(Duration.ofSeconds(15))
+                            .header("Authorization", "Bearer " + tokens.accessToken())
+                            .header("Accept", "application/json").GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (me.statusCode() == 200) {
+                JsonNode j = JSON.readTree(me.body());
+                List<String> fields = new ArrayList<>();
+                j.fieldNames().forEachRemaining(fields::add);
+                log.info("/me 字段：{}", fields);
+                for (String key : new String[]{"tenantId", "tenant_id", "tenant", "orgId", "organizationId", "teamId"}) {
+                    String tenant = j.path(key).asText("");
+                    if (tenant.isBlank() || tenant.length() > 64) continue;
+                    for (String path : new String[]{"/tenants/" + tenant + "/users", "/tenant/" + tenant + "/users", "/organizations/" + tenant + "/users"}) {
+                        HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(15))
+                                        .header("Authorization", "Bearer " + tokens.accessToken())
+                                        .header("Accept", "application/json").GET().build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        tried.append(path).append("→").append(r.statusCode()).append(' ');
+                        if (r.statusCode() == 200) {
+                            JsonNode root = JSON.readTree(r.body());
+                            JsonNode arr = root.isArray() ? root : root.path("data");
+                            if (arr.isArray()) {
+                                List<PlatformUser> out = new ArrayList<>();
+                                for (JsonNode n : arr) {
+                                    String id = n.path("id").asText("");
+                                    if (id.isBlank()) continue;
+                                    out.add(new PlatformUser(id,
+                                            firstNotBlank(n.path("name").asText(""), n.path("displayName").asText(""), n.path("email").asText(""), id),
+                                            n.path("email").asText(""),
+                                            n.path("username").asText("")));
+                                }
+                                if (!out.isEmpty()) {
+                                    log.info("平台用户目录 {}：{} 人（尝试记录：{}）", path, out.size(), tried.toString().trim());
+                                    return out;
+                                }
+                            }
+                        }
+                    }
+                }
+                // /me 里有 groups：试一下按组（≈企业/组织）查用户
+                for (String path : new String[]{"/access/groups", "/access/apps", "/access/roles"}) {
+                    HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(15))
+                                    .header("Authorization", "Bearer " + tokens.accessToken())
+                                    .header("Accept", "application/json").GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    tried.append(path).append("→").append(r.statusCode()).append(' ');
+                    if (r.statusCode() == 200) {
+                        JsonNode root = JSON.readTree(r.body());
+                        JsonNode arr = root.isArray() ? root : root.path("data");
+                        if (arr.isArray() && !arr.isEmpty()) {
+                            List<String> first = new ArrayList<>();
+                            arr.get(0).fieldNames().forEachRemaining(first::add);
+                            log.info("{} 可用，{} 条；首条字段 {}", path, arr.size(), first);
+                            for (JsonNode g : arr) {
+                                String gid = firstNotBlank(g.path("id").asText(""), g.path("groupId").asText(""), g.path("key").asText(""));
+                                if (gid.isBlank()) continue;
+                                for (String sub : new String[]{"/access/groups/" + gid + "/users", "/access/groups/" + gid + "/members"}) {
+                                    HttpResponse<String> ur = http.send(HttpRequest.newBuilder(URI.create(base + sub)).timeout(Duration.ofSeconds(15))
+                                                    .header("Authorization", "Bearer " + tokens.accessToken())
+                                                    .header("Accept", "application/json").GET().build(),
+                                            HttpResponse.BodyHandlers.ofString());
+                                    tried.append(sub).append("→").append(ur.statusCode()).append(' ');
+                                    if (ur.statusCode() == 200) {
+                                        JsonNode uroot = JSON.readTree(ur.body());
+                                        JsonNode uarr = uroot.isArray() ? uroot : uroot.path("data");
+                                        if (uarr.isArray() && !uarr.isEmpty()) {
+                                            List<PlatformUser> out = new ArrayList<>();
+                                            for (JsonNode n : uarr) {
+                                                String id = n.path("id").asText("");
+                                                if (id.isBlank()) continue;
+                                                out.add(new PlatformUser(id,
+                                                        firstNotBlank(n.path("name").asText(""), n.path("displayName").asText(""), n.path("email").asText(""), id),
+                                                        n.path("email").asText(""), n.path("username").asText("")));
+                                            }
+                                            if (!out.isEmpty()) {
+                                                log.info("平台用户目录 {}：{} 人（尝试记录：{}）", sub, out.size(), tried.toString().trim());
+                                                return out;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                log.info("探测 /me 返回 HTTP {}", me.statusCode());
+            }
+        } catch (Exception e) {
+            log.info("探测租户用户目录失败：{}", e.getClass().getSimpleName());
+        }
         throw new IllegalStateException("平台用户目录不可用（尝试：" + tried.toString().trim() + "）");
     }
 
