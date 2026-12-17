@@ -36,8 +36,19 @@ public class LiteCloudTokens {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     @Value("${callfans.home:${user.home}/.callfans}") private String homeDir;
-    @Value("${callfans.lite.cloud.business.issuer:https://sso.callfansai.com/realms/business}") private String issuer;
-    @Value("${callfans.lite.cloud.business.client-id:callfans-lite-business}") private String clientId;
+    // 个人（consumer）与企业（business）两套客户端；令牌按登录时的门户保存和续期
+    @Value("${callfans.lite.cloud.issuer:https://sso.callfansai.com/realms/consumer}") private String consumerIssuer;
+    @Value("${callfans.lite.cloud.client-id:callfans-lite-desktop}") private String consumerClientId;
+    @Value("${callfans.lite.cloud.business.issuer:https://sso.callfansai.com/realms/business}") private String businessIssuer;
+    @Value("${callfans.lite.cloud.business.client-id:callfans-lite-business}") private String businessClientId;
+
+    private String issuerOf(String realmId) {
+        return "business".equals(realmId) ? businessIssuer : consumerIssuer;
+    }
+
+    private String clientOf(String realmId) {
+        return "business".equals(realmId) ? businessClientId : consumerClientId;
+    }
 
     public static final class Reauth extends RuntimeException {
         public Reauth(String msg) { super(msg); }
@@ -56,12 +67,16 @@ public class LiteCloudTokens {
     /** 应用重启后本机会话还在（页面不用重新登录），但内存里没有令牌：有 refresh token 文件就恢复成企业身份，用的时候再续期 */
     @PostConstruct
     void restore() {
-        String rt = load();
-        if (rt != null && !rt.isBlank()) {
-            this.refreshToken = rt;
-            this.realm = "business";
-            log.info("检测到企业平台令牌（refresh），按企业身份处理");
-        }
+        try {
+            JsonNode j = JSON.readTree(Files.readString(file()));
+            String rt = j.path("refreshToken").asText("");
+            String savedRealm = j.path("realm").asText("business");
+            if (rt != null && !rt.isBlank()) {
+                this.refreshToken = rt;
+                this.realm = "business".equals(savedRealm) ? "business" : "consumer";
+                log.info("检测到平台令牌（refresh，{}），按 {} 身份处理", rt.length() > 0 ? "已保存" : "", this.realm);
+            }
+        } catch (Exception ignored) { /* 没有令牌文件 */ }
     }
 
     public synchronized void store(String realmId, JsonNode tokenResponse) {
@@ -77,18 +92,19 @@ public class LiteCloudTokens {
         log.info("平台令牌已更新：realm={}，access 有效期 {}s", realmId, expiresIn);
     }
 
-    /** 切回个人账号时清掉企业令牌（个人不参与分配） */
-    public synchronized void forget() {
-        this.realm = null;
-        this.accessToken = null;
-        this.accessExpireAt = 0;
-        this.refreshToken = null;
-        try { Files.deleteIfExists(file()); } catch (Exception ignored) { }
-    }
-
-    /** 当前是不是企业账号登录（个人账号没有平台令牌，也不做分配） */
+    /** 当前是不是企业账号登录（分配相关功能只对企业账号开放） */
     public boolean isBusiness() {
         return "business".equals(realm);
+    }
+
+    /** 有没有可用的平台令牌（个人、企业账号登录后都有；AI 等平台能力用它） */
+    public boolean hasToken() {
+        return realm != null && (!accessTokenIsBlank() || refreshToken != null);
+    }
+
+    private boolean accessTokenIsBlank() {
+        String cur = accessToken;
+        return cur == null || cur.isBlank();
     }
 
     public String accessToken() {
@@ -102,8 +118,8 @@ public class LiteCloudTokens {
         if (refresh == null || refresh.isBlank()) throw new Reauth("平台登录已过期，请重新登录");
         this.refreshToken = refresh;
         try {
-            String form = "grant_type=refresh_token&client_id=" + enc(clientId) + "&refresh_token=" + enc(refresh);
-            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(issuer + "/protocol/openid-connect/token"))
+            String form = "grant_type=refresh_token&client_id=" + enc(clientOf(realm)) + "&refresh_token=" + enc(refresh);
+            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(issuerOf(realm) + "/protocol/openid-connect/token"))
                             .header("Content-Type", "application/x-www-form-urlencoded").timeout(Duration.ofSeconds(15))
                             .POST(HttpRequest.BodyPublishers.ofString(form)).build(),
                     HttpResponse.BodyHandlers.ofString());
@@ -112,7 +128,7 @@ public class LiteCloudTokens {
                 throw new Reauth("平台登录已过期，请重新登录");
             }
             JsonNode tok = JSON.readTree(r.body());
-            store("business", tok);
+            store(realm == null ? "business" : realm, tok);
             return accessToken;
         } catch (Reauth e) {
             throw e;
@@ -127,7 +143,7 @@ public class LiteCloudTokens {
             Path f = file();
             Files.createDirectories(f.getParent());
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("realm", "business");
+            m.put("realm", realm == null ? "business" : realm);
             m.put("refreshToken", refresh);
             m.put("updatedAt", System.currentTimeMillis());
             Files.writeString(f, JSON.writeValueAsString(m));

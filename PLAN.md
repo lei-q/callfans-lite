@@ -1267,3 +1267,7 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   网关返回的 `LiteLLM Virtual Key expected` 会翻成「平台 AI 网关还没有开启 JWT 认证…」。
 - 单测：`AiPlatformModelTest` 3 个（无配置回退、本地配置优先、两边都没有仍提示配置）。
 - 生效条件：平台在 LiteLLM 打开 `general_settings.enable_jwt_auth: true` 并把 JWT 用户映射到可用模型。
+- 追加：**个人账号同样适用**——`LiteCloudTokens` 按登录门户保存令牌（consumer 用 `callfans-lite-desktop`、business 用
+  `callfans-lite-business`，刷新时用各自 issuer/client），`LitePlatformAi.available()` 改为「有平台令牌即可」。
+  本地没有 AI 配置时，个人账号也会走「平台模型（自动）」。待验证：consumer 令牌能否访问 `/api/v1/workspace/me/models`
+  （workspace 可能是租户概念）；不行的话需要平台给个人账号开放模型目录或同样开 JWT。

@@ -42,9 +42,9 @@ public class LitePlatformAi {
         this.tokens = tokens;
     }
 
-    /** 只有企业账号才有平台令牌 */
+    /** 登录了平台账号（个人或企业）就有令牌，都可以用平台模型 */
     public boolean available() {
-        return tokens != null && tokens.isBusiness();
+        return tokens != null && tokens.hasToken();
     }
 
     /** 当前账号可用的模型 id 列表（10 分钟缓存） */
