@@ -757,6 +757,8 @@ public class LiteCloudAuthController {
         if (nick.length() > 30) nick = nick.substring(0, 30);
         jdbc.update("INSERT INTO sys_user (user_id, dept_id, user_name, nick_name, user_type, password, status, del_flag, create_by, create_time) "
                 + "VALUES (?, 100, ?, ?, '00', '', '0', '0', 'cloud', now())", id, name, nick);
+        // 没有角色行的话，上游 DataScopeAspect 会 NPE（见 V32 迁移）
+        jdbc.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, 1)", id);
         return id;
     }
 

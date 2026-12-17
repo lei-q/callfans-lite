@@ -143,7 +143,8 @@ public class LoginUser implements UserDetails
     }
 
     public boolean isAdmin() {
-        return this.userId != null && this.userId == 1L;
+        // Lite 企业版：内置 user_id=1 之外，本机管理员名单（cloud_identity.member_role = owner/admin）也算
+        return this.userId != null && (this.userId == 1L || cn.callfans.commons.utils.LiteAdminRegistry.isAdmin(this.userId));
     }
     /**
      * 指定用户是否解锁,锁定的用户无法进行身份验证

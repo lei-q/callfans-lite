@@ -116,6 +116,10 @@ public class DataScopeAspect
         StringBuilder sqlString = new StringBuilder();
         List<String> conditions = new ArrayList<String>();
 
+        // 没有角色行时不做数据范围拼接（Lite 的可见性由 SecurityUtils.isAdmin + social_user_account 决定）
+        if (user.getRoles() == null || user.getRoles().isEmpty()) {
+            return sqlString;
+        }
         for (SysRole role : user.getRoles()) {
             String dataScope = role.getDataScope();
             if (!DATA_SCOPE_CUSTOM.equals(dataScope) && conditions.contains(dataScope)) {

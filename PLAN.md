@@ -1226,3 +1226,13 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   - 个人账号：用户目录/分配/按用户查等接口 403「分配功能仅企业账号可用」，其余（账号分页等）仍走本机。
   - `/auth/getInfo` 增加 `realm`；前端 `AllocationPanel` 非企业账号显示空状态，不再露出分配 UI。
 - 待验证：企业账号登录后实际的平台地址/路径（日志会打目标 URL 和 HTTP 状态码；平台路径若不同改一个配置即可）。
+
+## 企业账号登录后「操作异常请联系管理员」（2026-12-17）
+- 现象：企业管理员登录后页面报「操作异常请联系管理员」，日志是 `NullPointerException ... SysUser.getRoles() is null`
+  与 `/platform/asset/account/page 权限校验失败`。
+- 原因：新建的本机企业用户没有 `sys_user_role` 行——上游 `DataScopeAspect` 会遍历 `user.getRoles()` 直接 NPE；
+  `SysPermissionService` 又只把 `*:*:*` 给 `user_id=1`，所以企业管理员调带 `@PreAuthorize` 的接口 403。
+- 修复：V32 给所有本机用户补「超级管理员」角色行（Lite 本机 RBAC 只用来兜历史代码，菜单由 OneCloud 决定）；
+  `DataScopeAspect` 对空角色做保护；登录新建用户时同时写角色行；`SysPermissionService` / `LoginUser.isAdmin()`
+  把 `LiteAdminRegistry`（owner/admin）与 user_id=1 同等看待（普通成员仍按 social_user_account 收窄数据）。
+- 验证：本机 24 用户 24 角色行；后端测试全绿。
