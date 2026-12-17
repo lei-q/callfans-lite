@@ -1271,3 +1271,12 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   `callfans-lite-business`，刷新时用各自 issuer/client），`LitePlatformAi.available()` 改为「有平台令牌即可」。
   本地没有 AI 配置时，个人账号也会走「平台模型（自动）」。待验证：consumer 令牌能否访问 `/api/v1/workspace/me/models`
   （workspace 可能是租户概念）；不行的话需要平台给个人账号开放模型目录或同样开 JWT。
+
+## Tauri 打包（2026-12-17）：macOS 脚本跑通
+- 新增 `scripts/package-desktop-tauri-mac.sh`：组装 `desktop-tauri/src-tauri/resources/backend`（jlink JRE、jar、redis、
+  streaming-server、node）→ `tauri build --bundles app,dmg` → 产物为 `dist/CallFans-Lite-<ver>-mac-<arch>.dmg` + `dist/CallFans Lite.app`。
+- 修了两处问题：① Rust 主进程的 backend_dir 原先写死相对路径，打包后要按 `resource_dir()/backend` 解析（开发时回落到
+  `resources/backend`）；② 重复构建时 tauri-build 覆盖 `target/release/backend` 里 jlink 的只读/符号链接文件会报
+  Permission denied，脚本构建前先清掉它。③ 打完 dmg 后 tauri 会清掉 bundle/macos 的 .app，脚本会再补一次 app-only 构建。
+- 实测：dmg 326MB（Electron 版 386MB），装到 /Applications 后启动正常、后端 21 秒就绪、界面正常。
+- 待办：Tauri 的 CI 打包任务（mac + win）、自动更新搬到 Rust、高性能设置重启回滚。

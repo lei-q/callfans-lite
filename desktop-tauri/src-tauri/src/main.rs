@@ -57,7 +57,8 @@ fn resolve_home() -> PathBuf {
 
 struct Shell {
     home: PathBuf,
-    backend_dir: PathBuf,
+    /// 内置后端资源目录：打包后是 <app>/Contents/Resources/backend；开发时可用 CALLFANS_BACKEND_DIR 指定
+    backend_dir: Mutex<PathBuf>,
     port: Mutex<u16>,
     origin: Mutex<String>,
     child: Mutex<Option<Child>>,
@@ -86,7 +87,8 @@ fn java_bin(backend: &Path) -> PathBuf {
 
 fn start_backend(shell: &Shell, port: u16) -> std::io::Result<()> {
     let home = &shell.home;
-    let backend = &shell.backend_dir;
+    let backend = shell.backend_dir.lock().unwrap().clone();
+    let backend = &backend;
     let logs = home.join("logs");
     fs::create_dir_all(&logs)?;
     let out = OpenOptions::new().create(true).append(true).open(logs.join("backend-console.log"))?;
@@ -288,9 +290,7 @@ fn restart_backend(app: tauri::AppHandle) -> serde_json::Value {
 fn main() {
     let shell = Arc::new(Shell {
         home: resolve_home(),
-        backend_dir: env::var_os("CALLFANS_BACKEND_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("resources/backend")),
+        backend_dir: Mutex::new(PathBuf::from("resources/backend")),
         port: Mutex::new(PREFERRED_PORT),
         origin: Mutex::new(String::new()),
         child: Mutex::new(None),
@@ -303,6 +303,17 @@ fn main() {
             let shell = shell.clone();
             move |app| {
                 let version = app.package_info().version.to_string();
+                // 打包后资源在 <App>/Contents/Resources/backend；开发时回落到仓库里的 resources/backend
+                let bdir = if let Some(p) = env::var_os("CALLFANS_BACKEND_DIR") {
+                    PathBuf::from(p)
+                } else {
+                    let res = app.path().resource_dir().map(|d| d.join("backend")).unwrap_or_else(|_| PathBuf::from("resources/backend"));
+                    if res.is_dir() { res } else {
+                        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("backend");
+                        if dev.join("callfans-lite.jar").exists() { dev } else { res }
+                    }
+                };
+                *shell.backend_dir.lock().unwrap() = bdir;
                 app.manage(shell.clone());
 
                 let mut builder = WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
