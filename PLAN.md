@@ -1239,3 +1239,12 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   `DataScopeAspect` 对空角色做保护；登录新建用户时同时写角色行；`SysPermissionService` / `LoginUser.isAdmin()`
   把 `LiteAdminRegistry`（owner/admin）与 user_id=1 同等看待（普通成员仍按 social_user_account 收窄数据）。
 - 验证：本机 24 用户 24 角色行；后端测试全绿。
+
+## 企业版：分配弹窗的用户目录改接 OneCloud（2026-12-17）
+- 从 staff 控制台抓包确认平台用户目录接口：`GET https://console.callfansai.com/api/v1/access/users`（Bearer，返回数组：
+  id/name/initials/email），同一套 API 还有 `/access/me`、`/access/permissions`。
+- 实测：**企业账号（business realm）的令牌调 `/access/users` 得到 403（空响应体）**；其他候选 `/tenant/users`、`/users`、
+  `/members`、`/tenant/members`、`/org/users` 均 404——说明该接口是平台员工（staff）权限，租户账号用不了。
+- Lite 侧已落地：`LitePlatformUsers` 按候选路径探测并记录状态码；拿到平台用户后按 邮箱/用户名 映射成本机用户
+  （`lite_platform_user` 表，V33），分配弹窗右侧展示本地 user_id，现有本地分配逻辑不变；平台不可用时落回本机用户并 WARN。
+- 需要平台侧二选一：给企业租户开放 `/access/users`（按租户收窄），或提供租户维度的用户目录接口。
