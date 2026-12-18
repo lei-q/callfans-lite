@@ -324,17 +324,45 @@ public class LiteAdbDeviceService {
 
     public boolean adbAvailable() { return locateAdb() != null; }
 
-    /** 用户确认录入：把待确认设备写进平台；返回实际录入的数量。 */
+    /** 用户确认录入：把待确认设备写进平台；返回实际录入的数量（默认绑定到本机管理员 user 1）。 */
     public synchronized int acceptDevices(Collection<String> serials) {
+        return acceptDevices(serials, 1L);
+    }
+
+    /**
+     * 用户确认录入：把待确认设备写进平台并绑定到当前录入用户（mobile_device_org，否则非管理员在设备管理页看不到）。
+     * 若待确认列表因扫描竞态已被清空，只要该设备仍在 adb 在线列表里（或已经录入过）也能完成录入/补齐绑定。
+     */
+    public synchronized int acceptDevices(Collection<String> serials, long userId) {
         String adb = locateAdb();
         if (adb == null) throw new IllegalStateException("没有找到 adb，请先在「运行环境」里安装 adb 后再录入设备");
         long sid = ensureLocalServer();
         int n = 0;
+        Set<String> live = null;
         for (String serial : serials) {
             if (serial == null || !SERIAL.matcher(serial).matches()) continue;
             DeviceIntake.Candidate c = intake.accept(serial);
-            if (c == null) continue;
-            upsertOnline(adb, sid, new AdbDevice(serial, "device", Map.of()), c.info());
+            if (c == null) {
+                Long existingId = findDeviceId(serial, sid);
+                if (existingId != null) {
+                    bindDeviceToUser(existingId, userId);
+                    n++;
+                    continue;
+                }
+                if (live == null) {
+                    live = new HashSet<>();
+                    String out = run(6, adb, "devices", "-l");
+                    if (out != null) for (AdbDevice d : parseDevices(out)) if ("device".equals(d.state())) live.add(d.serial());
+                }
+                if (!live.contains(serial)) continue;   // 设备已断开/未授权：不当作已录入
+                AdbDevice d = new AdbDevice(serial, "device", Map.of());
+                Map<String, String> info = details(adb, d);
+                boolean lan = serial.contains(":");
+                c = new DeviceIntake.Candidate(serial, info.get("name"), info.get("brand"), info.get("manufacturer"),
+                        info.get("model"), info.get("android"), info.get("size"), info.get("battery"), lan, System.currentTimeMillis());
+            }
+            long deviceId = upsertOnline(adb, sid, new AdbDevice(serial, "device", Map.of()), c.info());
+            bindDeviceToUser(deviceId, userId);
             Set<String> next = new HashSet<>(onlineSerials);
             next.add(serial);
             onlineSerials = Set.copyOf(next);
@@ -347,6 +375,27 @@ public class LiteAdbDeviceService {
         return n;
     }
 
+    private Long findDeviceId(String serial, long sid) {
+        try {
+            List<Long> ids = jdbc.queryForList("SELECT id FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0 ORDER BY id LIMIT 1", Long.class, serial, sid);
+            return ids.isEmpty() ? null : ids.get(0);
+        } catch (Exception e) { return null; }
+    }
+
+    /** 设备录入后绑定到当前用户，保证设备管理页（非管理员按 mobile_device_org 收窄）能查到。 */
+    private void bindDeviceToUser(long deviceId, long userId) {
+        try {
+            String uid = String.valueOf(userId);
+            Integer exist = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_device_org WHERE device_id=? AND user_id=?", Integer.class, deviceId, uid);
+            if (exist == null || exist == 0) {
+                jdbc.update("INSERT INTO mobile_device_org (user_id, device_id, create_time, is_has_all, creator_id, updator_id, update_time, version, dept_id) "
+                        + "VALUES (?,?,now(),0,?,?,now(),0,0)", uid, deviceId, uid, uid);
+            }
+        } catch (Exception e) {
+            log.warn("绑定真机到用户失败（deviceId=" + deviceId + "，userId=" + userId + "）：" + e.getMessage());
+        }
+    }
+
     /** 用户拒绝录入：拔掉之前不再提示。 */
     public synchronized void ignoreDevices(Collection<String> serials) {
         for (String serial : serials) if (serial != null && SERIAL.matcher(serial).matches()) intake.ignore(serial);
@@ -357,7 +406,7 @@ public class LiteAdbDeviceService {
         if (serial != null && SERIAL.matcher(serial).matches()) intake.ignore(serial);
     }
 
-    private void upsertOnline(String adb, long sid, AdbDevice d, Map<String, String> known) {
+    private long upsertOnline(String adb, long sid, AdbDevice d, Map<String, String> known) {
         List<Map<String, Object>> ex = jdbc.queryForList("SELECT id, device_status, device_name FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", d.serial(), sid);
         long now = System.currentTimeMillis();
         boolean lan = d.serial().contains(":");
@@ -374,6 +423,8 @@ public class LiteAdbDeviceService {
             if (clusterEvents != null) {
                 try { clusterEvents.onLocalDeviceChanged(d.serial(), info.get("name"), "ONLINE", "device_added"); } catch (Exception ignored) { }
             }
+            Long newId = findDeviceId(d.serial(), sid);
+            return newId == null ? 0L : newId;
         } else {
             Object id = ex.get(0).get("id");
             boolean wasOffline = !"ONLINE".equals(ex.get(0).get("device_status"));
@@ -391,6 +442,7 @@ public class LiteAdbDeviceService {
                         info.get("battery"), info.get("size"), info.get("android"), id);
                 lastDetailRefresh.put(d.serial(), now);
             }
+            return ((Number) id).longValue();
         }
     }
 

@@ -104,7 +104,10 @@ public class LiteDeviceEntryController {
         return guard(req, () -> {
             List<String> serials = strings(body, "serials");
             if (serials.isEmpty()) throw bad("请选择要录入的设备");
-            int n = adb().acceptDevices(serials);
+            long uid = 1L;
+            try { Long cur = cn.callfans.commons.utils.SecurityUtils.getUserId(); if (cur != null && cur > 0) uid = cur; } catch (Exception ignored) { }
+            int n = adb().acceptDevices(serials, uid);
+            if (n <= 0) throw bad("没有录入任何设备：设备可能已断开、未授权 USB 调试，或已被移除");
             return Map.of("recorded", n);
         });
     }
