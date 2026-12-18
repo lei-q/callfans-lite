@@ -75,12 +75,72 @@ public class LiteTeamServer {
     public String fingerprint() { return fingerprint; }
     public List<String> urls() { return urls; }
 
+    /**
+     * 证书 SAN 里仍然属于本机当前网卡的局域网 IP：只要还有交集就复用旧证书（保持指纹不变，已加入的成员不会掉线）；
+     * 主机主 IP 真的变了、旧证书不覆盖任何当前局域网地址时才重新签发。
+     */
+    static List<String> usableLanIps(java.util.Collection<String> certSanIps, List<String> currentLanIps) {
+        List<String> out = new ArrayList<>();
+        if (certSanIps == null || currentLanIps == null) return out;
+        for (String ip : currentLanIps) if (certSanIps.contains(ip) && !out.contains(ip)) out.add(ip);
+        return out;
+    }
+
+    /** 读取已有 p12 证书 SAN 里的 IP 列表（证书过期/损坏返回空集合，调用方会重新签发）。 */
+    static Set<String> certSanIps(Path p12, String pass) {
+        Set<String> out = new LinkedHashSet<>();
+        try (InputStream in = Files.newInputStream(p12)) {
+            KeyStore ks = KeyStore.getInstance("PKCS12");
+            ks.load(in, pass.toCharArray());
+            Certificate cert = ks.getCertificate(ALIAS);
+            if (!(cert instanceof java.security.cert.X509Certificate x)) return out;
+            x.checkValidity();
+            var sans = x.getSubjectAlternativeNames();
+            if (sans != null) {
+                for (List<?> entry : sans) {
+                    if (entry.size() >= 2 && Integer.valueOf(7).equals(entry.get(0)) && entry.get(1) != null) {
+                        out.add(String.valueOf(entry.get(1)));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            return new LinkedHashSet<>();
+        }
+        return out;
+    }
+
     public synchronized void enable() throws IOException {
         if (connector != null) return;
         if (!(ctx.getWebServer() instanceof TomcatWebServer tws)) throw new IOException("当前 Web 服务器不支持团队共享");
-        List<String> san = new ArrayList<>(LiteLanShareService.lanAddresses());
-        if (!san.contains("127.0.0.1")) san.add("127.0.0.1");
-        Path[] ks = ensureKeystore(san);
+        List<String> lan = new ArrayList<>(LiteLanShareService.lanAddresses());
+        Path dir = Paths.get(home, "config");
+        Path p12 = dir.resolve("team-tls.p12"), passFile = dir.resolve("team-tls.pass");
+        List<String> advertised = null;
+        if (Files.isRegularFile(p12) && Files.isRegularFile(passFile)) {
+            try {
+                String oldPass = Files.readString(passFile, StandardCharsets.UTF_8).trim();
+                Set<String> oldSan = certSanIps(p12, oldPass);
+                List<String> usable = usableLanIps(oldSan, lan);
+                if (!lan.isEmpty() && !usable.isEmpty()) {
+                    advertised = new ArrayList<>(usable);
+                    if (oldSan.contains("127.0.0.1")) advertised.add("127.0.0.1");
+                } else if (lan.isEmpty() && oldSan.contains("127.0.0.1")) {
+                    advertised = new ArrayList<>(List.of("127.0.0.1"));
+                }
+            } catch (Exception ignored) { }
+        }
+        Path[] ks;
+        if (advertised != null) {
+            ks = new Path[]{p12, passFile};
+            log.info("团队共享沿用已有证书（指纹不变，SAN 可用地址：" + String.join(",", advertised) + "）");
+        } else {
+            // 没有旧证书，或旧证书不再覆盖当前任何局域网 IP（主机主 IP 变了/证书过期）：重新签发
+            try { Files.deleteIfExists(p12); Files.deleteIfExists(passFile); Files.deleteIfExists(dir.resolve("team-tls.ips")); } catch (Exception ignored) { }
+            List<String> san = new ArrayList<>(lan);
+            if (!san.contains("127.0.0.1")) san.add("127.0.0.1");
+            ks = ensureKeystore(san);
+            advertised = new ArrayList<>(san);
+        }
         String pass = Files.readString(ks[1], StandardCharsets.UTF_8).trim();
         String fp;
         try {
@@ -110,7 +170,10 @@ public class LiteTeamServer {
             throw new IOException("无法在端口 " + port + " 上开启团队共享（端口可能被占用）：" + e.getMessage(), e);
         }
         List<String> u = new ArrayList<>();
-        for (String ip : LiteLanShareService.lanAddresses()) u.add("https://" + ip + ":" + port);
+        for (String ip : advertised) {
+            if ("127.0.0.1".equals(ip)) continue;
+            u.add("https://" + ip + ":" + port);
+        }
         u.add("https://127.0.0.1:" + port);
         connector = c;
         fingerprint = fp;

@@ -6,6 +6,21 @@ import { resetAllStores, useAccessStore } from '@vben/stores';
 
 import { ElMessage } from 'element-plus';
 
+/** 相同错误短时间只弹一次（例如主机不可达/证书校验失败时页面并发多个请求，避免刷屏）。 */
+const lastErrorToast = new Map<string, number>();
+function showErrorToast(msg: string) {
+  const now = Date.now();
+  const last = lastErrorToast.get(msg) || 0;
+  if (now - last < 1500) return;
+  lastErrorToast.set(msg, now);
+  if (lastErrorToast.size > 50) {
+    for (const [key, at] of lastErrorToast) {
+      if (now - at > 10_000) lastErrorToast.delete(key);
+    }
+  }
+  ElMessage.error(msg);
+}
+
 import { APP_LOGIN_PATH } from '#/constants/auth';
 import { clearDynamicRoutes } from '#/router/guard';
 import { getAppRouter } from '#/utils/app-router';
@@ -72,7 +87,7 @@ async function rejectBlobJsonBusinessError(blob: Blob, response: any) {
         );
       }
       if (msg) {
-        ElMessage.error(msg);
+        showErrorToast(msg);
       }
       return Promise.reject(
         Object.assign(
@@ -253,7 +268,7 @@ async function responseInterceptorFulfilled(response: any) {
       // 非 200 业务错误：统一 reject
       const errMsg =
         typeof msg === 'string' && msg ? msg : `请求失败 (code: ${code})`;
-      ElMessage.error(errMsg);
+      showErrorToast(errMsg);
       return Promise.reject(
         Object.assign(new Error(errMsg), {
           response,
@@ -281,7 +296,7 @@ function responseInterceptorRejected(error: any) {
   const data = error?.response?.data;
   const errorMessage =
     data?.msg || data?.message || error?.message || '网络请求失败';
-  ElMessage.error(errorMessage);
+  showErrorToast(errorMessage);
   return Promise.reject(error);
 }
 
