@@ -1,0 +1,107 @@
+package cn.callfans.admin.lite.cluster;
+
+import cn.callfans.admin.lite.team.LiteTeamServer;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class LiteClusterPeerTest {
+    private static final ObjectMapper JSON = LiteClusterCodec.json();
+
+    @Test
+    void inviteCodecRoundTripAndValidation() {
+        LiteClusterCodec.NodeInvite inv = new LiteClusterCodec.NodeInvite("jingao-mac", "node-a", "ABCD2345",
+                List.of("https://172.25.59.1:13202"), ClusterTestSupport.fp('a'));
+        String encoded = LiteClusterCodec.encode(inv);
+        assertTrue(encoded.startsWith("CFC1."));
+        LiteClusterCodec.NodeInvite dec = LiteClusterCodec.decode(encoded);
+        assertEquals("node-a", dec.nodeId());
+        assertEquals("ABCD2345", dec.code());
+        assertEquals("https://172.25.59.1:13202", dec.urls().get(0));
+        assertEquals(ClusterTestSupport.fp('a'), dec.fingerprint());
+        assertThrows(IllegalArgumentException.class, () -> LiteClusterCodec.decode("CFT1.xxx"));
+        assertThrows(IllegalArgumentException.class, () -> LiteClusterCodec.decode(encoded.substring(0, encoded.length() - 4)));
+    }
+
+    @Test
+    void inviteConsumedOnceAndMutualTokensWork() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterIdentity idA = new LiteClusterIdentity(jdbc, "node-a", "node-a-id-0001");
+        LiteTeamServer srvA = ClusterTestSupport.server("https://172.25.59.1:13202", ClusterTestSupport.fp('a'));
+        LiteClusterPeerService peersA = new LiteClusterPeerService(jdbc, idA, srvA);
+
+        LiteClusterPeerService.InviteView inv = peersA.createInvite(1L, 24L);
+        assertFalse(inv.code().isBlank());
+        assertEquals("node-a-id-0001", inv.nodeId());
+        assertTrue(inv.invite().startsWith("CFC1."));
+
+        LiteClusterCodec.NodeInfo joiner = new LiteClusterCodec.NodeInfo("node-b", "leiq-mac",
+                List.of("https://172.25.59.2:13202"), ClusterTestSupport.fp('b'));
+        String bTokenForA = LiteClusterCodec.randomToken();
+        Map<String, Object> resp = peersA.handleJoin(inv.code(), joiner, bTokenForA);
+        String aTokenForB = String.valueOf(resp.get("token"));
+        assertEquals(200, resp.get("code"));
+        assertFalse(aTokenForB.isBlank());
+
+        // B 用 aTokenForB 调 A：A 校验通过，且 A 记下的 token_out 是 B 给 A 用的令牌
+        LiteClusterPeerService.Peer authed = peersA.authenticate(aTokenForB);
+        assertNotNull(authed);
+        assertEquals("node-b", authed.nodeId());
+        assertEquals(bTokenForA, authed.tokenOut());
+        assertNull(peersA.authenticate("wrong-token-wrong-token-wrong"));
+
+        // 邀请码一次性
+        assertThrows(IllegalArgumentException.class, () -> peersA.handleJoin(inv.code(), joiner, bTokenForA));
+        assertEquals(1, peersA.listView().size());
+    }
+
+    @Test
+    void joinClientStoresPeerWithOutboundAndInboundTokens() throws Exception {
+        JdbcTemplate jdbcB = ClusterTestSupport.db();
+        LiteClusterIdentity idB = new LiteClusterIdentity(jdbcB, "leiq-mac", "node-b-id-0002");
+        LiteTeamServer srvB = ClusterTestSupport.server("https://172.25.59.2:13202", ClusterTestSupport.fp('b'));
+        LiteClusterPeerService peersB = spy(new LiteClusterPeerService(jdbcB, idB, srvB));
+
+        AtomicReference<String> tokenForPeerSent = new AtomicReference<>();
+        AtomicReference<String> urlCalled = new AtomicReference<>();
+        String aTokenForB = "a-token-for-b-1234567890abcdef";
+        LiteClusterCodec.NodeInvite inv = new LiteClusterCodec.NodeInvite("jingao-mac", "node-a", "CODE2345",
+                List.of("https://172.25.59.1:13202"), ClusterTestSupport.fp('a'));
+        doAnswer(invocation -> {
+            String url = invocation.getArgument(0);
+            String body = invocation.getArgument(4);
+            urlCalled.set(url);
+            JsonNode req = JSON.readTree(body);
+            assertEquals("CODE2345", req.path("code").asText());
+            tokenForPeerSent.set(req.path("tokenForPeer").asText());
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("code", 200);
+            out.put("token", aTokenForB);
+            out.put("permission", "operate");
+            out.put("node", LiteClusterCodec.nodeJson(new LiteClusterCodec.NodeInfo("node-a", "jingao-mac",
+                    List.of("https://172.25.59.1:13202"), ClusterTestSupport.fp('a'))));
+            return new LiteClusterPeerService.HttpResult(200, JSON.writeValueAsString(out));
+        }).when(peersB).callUrl(anyString(), anyString(), eq("POST"), eq("/team/cluster/join"), anyString(), isNull(), anyInt());
+
+        Map<String, Object> joined = peersB.join(LiteClusterCodec.encode(inv));
+        assertEquals("node-a", joined.get("nodeId"));
+        assertEquals("https://172.25.59.1:13202", urlCalled.get());
+        LiteClusterPeerService.Peer a = peersB.byNodeId("node-a");
+        assertNotNull(a);
+        assertEquals(aTokenForB, a.tokenOut(), "B 调 A 用的令牌");
+        assertTrue(a.online());
+        // A 调 B 时会带 B 在请求里给出的 tokenForPeer
+        assertNotNull(peersB.authenticate(tokenForPeerSent.get()), "B 校验 A 回调用的令牌");
+        assertFalse(tokenForPeerSent.get().equals(aTokenForB));
+    }
+}

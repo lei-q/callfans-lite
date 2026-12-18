@@ -49,8 +49,17 @@ public class LiteAdbDeviceService {
     private long nodeId = -1;
     private final Map<String, Long> lastDetailRefresh = new HashMap<>();
     private final Set<String> warnedUnauthorized = new HashSet<>();
+    /** 当前 adb devices 里状态为 device 的序列号快照（供集群判断设备是否真正在本机）。 */
+    private volatile Set<String> onlineSerials = Set.of();
     /** 检测到但还没确认录入平台的设备；用户点「录入」后才写进 mobile_device。 */
     private final DeviceIntake intake = new DeviceIntake();
+
+    /** 注入集群事件服务（可选；单测环境/未加载集群时为空）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterEventService clusterEvents;
+
+    /** 本机 adb 当前在线（状态 device）的序列号。 */
+    public Set<String> ownedSerials() { return onlineSerials; }
 
     public LiteAdbDeviceService(JdbcTemplate jdbc,
                                 @Value("${callfans.adb.path:}") String configuredAdb,
@@ -94,7 +103,7 @@ public class LiteAdbDeviceService {
 
     // ------------------------------------------------------------------ adb
 
-    String locateAdb() {
+    public String locateAdb() {
         if (adbPath != null) return adbPath;
         List<String> cands = new ArrayList<>();
         boolean win = System.getProperty("os.name", "").toLowerCase().contains("win");
@@ -126,10 +135,10 @@ public class LiteAdbDeviceService {
     }
 
     /** 执行命令并返回标准输出；超时或失败返回 null。 */
-    String run(int timeoutSec, String... args) { return run(timeoutSec, false, args); }
+    public String run(int timeoutSec, String... args) { return run(timeoutSec, false, args); }
 
     /** dedicated=true 时命令发给 Lite 专用的 adb server。 */
-    String run(int timeoutSec, boolean dedicated, String... args) {
+    public String run(int timeoutSec, boolean dedicated, String... args) {
         try {
             ProcessBuilder pb = new ProcessBuilder(args).redirectErrorStream(true);
             if (dedicated) pb.environment().put("ANDROID_ADB_SERVER_PORT", String.valueOf(dedicatedPort));
@@ -289,12 +298,16 @@ public class LiteAdbDeviceService {
             if (!seen.contains(serial)) intake.absent(serial);
         }
         // 不在列表里的本机设备置离线（下面的循环之后再同步分组）
+        onlineSerials = Set.copyOf(online);
         List<Map<String, Object>> mine = jdbc.queryForList(
-                "SELECT id, device_code FROM mobile_device WHERE arm_id = ? AND deleted = 0 AND device_status <> 'OFFLINE'", sid);
+                "SELECT id, device_code, device_name FROM mobile_device WHERE arm_id = ? AND deleted = 0 AND device_status <> 'OFFLINE'", sid);
         for (Map<String, Object> r : mine) {
             if (!online.contains(String.valueOf(r.get("device_code")))) {
                 jdbc.update("UPDATE mobile_device SET device_status='OFFLINE', update_time=now() WHERE id=?", r.get("id"));
                 log.info("设备已离线：" + r.get("device_code"));
+                if (clusterEvents != null) {
+                    try { clusterEvents.onLocalDeviceChanged(String.valueOf(r.get("device_code")), r.get("device_name") == null ? null : String.valueOf(r.get("device_name")), "OFFLINE", "adb_disconnected"); } catch (Exception ignored) { }
+                }
             }
         }
         jdbc.update("UPDATE mobile_device SET node_id=?, node_ip='127.0.0.1' WHERE arm_id=? AND deleted=0 AND (node_id IS NULL OR node_id<>?)", nodeId, sid, nodeId);
@@ -322,6 +335,9 @@ public class LiteAdbDeviceService {
             DeviceIntake.Candidate c = intake.accept(serial);
             if (c == null) continue;
             upsertOnline(adb, sid, new AdbDevice(serial, "device", Map.of()), c.info());
+            Set<String> next = new HashSet<>(onlineSerials);
+            next.add(serial);
+            onlineSerials = Set.copyOf(next);
             n++;
         }
         if (n > 0) {
@@ -342,7 +358,7 @@ public class LiteAdbDeviceService {
     }
 
     private void upsertOnline(String adb, long sid, AdbDevice d, Map<String, String> known) {
-        List<Map<String, Object>> ex = jdbc.queryForList("SELECT id, device_status FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", d.serial(), sid);
+        List<Map<String, Object>> ex = jdbc.queryForList("SELECT id, device_status, device_name FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", d.serial(), sid);
         long now = System.currentTimeMillis();
         boolean lan = d.serial().contains(":");
         if (ex.isEmpty()) {
@@ -355,11 +371,20 @@ public class LiteAdbDeviceService {
                     info.get("android"), info.get("size"), info.get("battery"), lan ? "LOCAL_LAN" : "LOCAL_USB", sid, nodeId);
             lastDetailRefresh.put(d.serial(), now);
             log.info("已录入真机：" + d.serial() + "（" + info.get("name") + "）");
+            if (clusterEvents != null) {
+                try { clusterEvents.onLocalDeviceChanged(d.serial(), info.get("name"), "ONLINE", "device_added"); } catch (Exception ignored) { }
+            }
         } else {
             Object id = ex.get(0).get("id");
             boolean wasOffline = !"ONLINE".equals(ex.get(0).get("device_status"));
             jdbc.update("UPDATE mobile_device SET device_status='ONLINE', update_time=now() WHERE id=?", id);
-            if (wasOffline) log.info("设备重新上线：" + d.serial());
+            if (wasOffline) {
+                log.info("设备重新上线：" + d.serial());
+                if (clusterEvents != null) {
+                    Object nm = ex.get(0).get("device_name");
+                    try { clusterEvents.onLocalDeviceChanged(d.serial(), nm == null ? null : String.valueOf(nm), "ONLINE", "adb_connected"); } catch (Exception ignored) { }
+                }
+            }
             if (wasOffline || now - lastDetailRefresh.getOrDefault(d.serial(), 0L) > 60_000) {   // 电量等一分钟刷新一次
                 Map<String, String> info = known == null ? details(adb, d) : known;
                 jdbc.update("UPDATE mobile_device SET battery=?, resolution_ratio=COALESCE(?, resolution_ratio), system_version=COALESCE(?, system_version) WHERE id=?",

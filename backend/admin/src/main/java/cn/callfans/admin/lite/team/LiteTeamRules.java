@@ -39,19 +39,24 @@ public final class LiteTeamRules {
 
     /** 这个请求路径属于成员端要转到主机的数据接口吗？ */
     public static boolean shouldProxy(String path) {
-        if (bad(path) || path.startsWith("/social/team/") || path.equals("/social/team")) return false;
+        if (bad(path) || isLocalOnly(path)) return false;
         for (String p : PROXY_PREFIXES) if (path.startsWith(p)) return true;
         return false;
     }
 
     /** 主机端是否允许把该路径转发给本机业务后端（防止成员调用主机的本机设置 / 团队管理接口）。 */
     public static boolean hostAllows(String path) {
-        if (bad(path)) return false;
-        if (path.startsWith("/social/team/") || path.equals("/social/team")) return false;
+        if (bad(path) || isLocalOnly(path)) return false;
         // 主机的本机设置 / 配置 / 登录 / 更新等只放行设备操作（投屏、工具、实时画面）
         if (path.startsWith("/social/lite/") && !path.startsWith("/social/lite/device/")) return false;
         if (path.startsWith("/auth/") || path.startsWith("/team/")) return false;
         for (String p : HOST_ALLOWED_PREFIXES) if (path.startsWith(p)) return true;
         return false;
+    }
+
+    /** 始终走本机的管理接口：团队管理与集群控制面（不能被数据代理转发到主机）。 */
+    private static boolean isLocalOnly(String path) {
+        return path.startsWith("/social/team/") || path.equals("/social/team")
+                || path.startsWith("/social/cluster/") || path.equals("/social/cluster");
     }
 }

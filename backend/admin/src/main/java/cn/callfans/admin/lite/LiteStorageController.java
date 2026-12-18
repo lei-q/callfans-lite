@@ -18,6 +18,8 @@ import java.nio.file.Files;
 @RestController
 public class LiteStorageController {
     private final OssUtil oss;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterJobRouter clusterRouter;
 
     public LiteStorageController(OssUtil oss) { this.oss = oss; }
 
@@ -29,7 +31,16 @@ public class LiteStorageController {
         String object = full.substring(("/lite/storage/" + bucket + "/").length());
         if (oss.isMinio()) { resp.setStatus(HttpStatus.NOT_FOUND.value()); return; }
         if (!oss.verify(bucket, object, exp, sig)) { resp.setStatus(HttpStatus.FORBIDDEN.value()); return; }
-        if (!oss.isObjectExist(bucket, object)) { resp.setStatus(HttpStatus.NOT_FOUND.value()); return; }
+        if (!oss.isObjectExist(bucket, object)) {
+            // 跨节点任务录屏：本机不落盘，向设备归属节点流式代理（支持 Range）
+            if ("task-recordings".equals(bucket) && clusterRouter != null
+                    && clusterRouter.isRemoteRecordingObject(object)
+                    && clusterRouter.proxyRecordingFile(object, range, resp)) {
+                return;
+            }
+            resp.setStatus(HttpStatus.NOT_FOUND.value());
+            return;
+        }
 
         long total = Files.size(oss.resolve(bucket, object));
         resp.setContentType(object.toLowerCase().endsWith(".mp4") ? "video/mp4" : "application/octet-stream");

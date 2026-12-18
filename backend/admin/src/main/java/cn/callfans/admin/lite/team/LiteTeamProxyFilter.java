@@ -37,6 +37,8 @@ public class LiteTeamProxyFilter extends OncePerRequestFilter {
     private static final int STREAM_LIMIT = 64 * 1024 * 1024;
 
     private final LiteTeamHostService hosts;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterTicketRegistry clusterTickets;
 
     public LiteTeamProxyFilter(LiteTeamHostService hosts) {
         this.hosts = hosts;
@@ -91,6 +93,39 @@ public class LiteTeamProxyFilter extends OncePerRequestFilter {
         b.header("X-Team-Token", host.memberToken());
         b.method(req.getMethod(), body.length == 0 ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
         HttpResponse<InputStream> r = client.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+        if (clusterTickets != null && "POST".equalsIgnoreCase(req.getMethod()) && uri.endsWith("/stream-ticket") && r.statusCode() == 200) {
+            // 主节点签发的投屏票据登记到本机，浏览器连本机 /lite-ws/device/{id} 时桥接到主节点
+            String raw;
+            try (InputStream in = r.body()) { raw = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+            try {
+                var j = (com.fasterxml.jackson.databind.node.ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw);
+                String ticket = j.path("ticket").asText("");
+                long hostDeviceId = hostDeviceId(uri);
+                if (!ticket.isEmpty() && hostDeviceId > 0) {
+                    int size = 720, fps = 30;
+                    if (query != null) for (String kv : query.split("&")) {
+                        int i = kv.indexOf('=');
+                        if (i <= 0) continue;
+                        try {
+                            if ("size".equals(kv.substring(0, i))) size = Integer.parseInt(kv.substring(i + 1));
+                            if ("fps".equals(kv.substring(0, i))) fps = Integer.parseInt(kv.substring(i + 1));
+                        } catch (NumberFormatException ignored) { }
+                    }
+                    clusterTickets.putTeam(ticket, hostDeviceId, host.hostUrl(), host.fingerprint(), host.memberToken(), hostDeviceId, size, fps);
+                    j.put("path", "/lite-ws/device/" + hostDeviceId);
+                }
+                byte[] out = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(j);
+                resp.setStatus(200);
+                resp.setContentType("application/json;charset=UTF-8");
+                resp.getOutputStream().write(out);
+                return;
+            } catch (Exception e) {
+                resp.setStatus(200);
+                resp.setContentType("application/json;charset=UTF-8");
+                resp.getWriter().write(raw);
+                return;
+            }
+        }
         resp.setStatus(r.statusCode());
         r.headers().firstValue("Content-Type").ifPresent(v -> resp.setContentType(v));
         r.headers().firstValue("Content-Disposition").ifPresent(v -> resp.setHeader("Content-Disposition", v));
@@ -111,6 +146,14 @@ public class LiteTeamProxyFilter extends OncePerRequestFilter {
         InputStream in = req.getInputStream();
         byte[] buf = in.readNBytes(STREAM_LIMIT);
         return buf;
+    }
+
+    private static long hostDeviceId(String uri) {
+        try {
+            String[] seg = uri.split("/");
+            for (int i = 0; i + 1 < seg.length; i++) if ("device".equals(seg[i])) return Long.parseLong(seg[i + 1]);
+        } catch (Exception ignored) { }
+        return -1;
     }
 
     private static boolean sslProblem(Throwable t) {

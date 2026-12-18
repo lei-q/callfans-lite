@@ -74,7 +74,23 @@ public class LiteDeviceScreenService {
         List<Map<String, Object>> r = jdbc.queryForList(
                 "SELECT d.device_code, d.device_status, d.asset_source, d.device_ip, d.device_port, s.chip_code "
                         + "FROM mobile_device d LEFT JOIN mobile_arm_server s ON s.id = d.arm_id WHERE d.id=? AND d.deleted=0", deviceId);
-        if (r.isEmpty()) throw new DeviceUnavailable("设备不存在");
+        if (r.isEmpty()) {
+            // 集群远端设备虚拟引用：只对 WiFi（ip:port）直连场景在本机直接投屏/截图；USB 远端设备由代理过滤器转发给归属节点
+            try {
+                List<Map<String, Object>> refs = jdbc.queryForList(
+                        "SELECT device_key, connection_type FROM lite_cluster_device_ref WHERE id=?", deviceId);
+                if (!refs.isEmpty()) {
+                    String key = String.valueOf(refs.get(0).get("device_key")).trim();
+                    String type = String.valueOf(refs.get(0).get("connection_type"));
+                    int c = key.lastIndexOf(':');
+                    if ("wifi".equalsIgnoreCase(type) && c > 0 && IPV4.matcher(key.substring(0, c)).matches() && key.substring(c + 1).matches("\\d{1,5}")) {
+                        int port = Integer.parseInt(key.substring(c + 1));
+                        if (port >= 1 && port <= 65535) return new Target(key, false);
+                    }
+                }
+            } catch (Exception ignored) { }
+            throw new DeviceUnavailable("设备不存在");
+        }
         Map<String, Object> d = r.get(0);
         String src = String.valueOf(d.get("asset_source"));
         String chip = String.valueOf(d.get("chip_code"));

@@ -2298,5 +2298,28 @@
   "icon": "lucide:users",
   "logoPath": "",
   "originId": ""
+ },
+ {
+  "menuId": 3076,
+  "parentId": 0,
+  "appId": 4,
+  "menuName": "集群共享",
+  "menuNameZhTw": "叢集共享",
+  "menuNameEnUs": "Cluster Sharing",
+  "menuNameViVn": "Chia sẻ cụm",
+  "menuNameThTh": "การแชร์คลัสเตอร์",
+  "orderNum": 8,
+  "path": "/ClusterShare",
+  "component": "/ClusterShare",
+  "query": "",
+  "isFrame": "1",
+  "isCache": "0",
+  "menuType": "C",
+  "visible": "0",
+  "status": "0",
+  "perms": "",
+  "icon": "lucide:network",
+  "logoPath": "",
+  "originId": ""
  }
 ]

@@ -50,9 +50,12 @@ public class LiteScriptRunner {
 
     public static final class Job {
         public final String id, name, scriptName;
+        /** 集群任务提示（写在任务日志首行；普通任务为 null）。 */
+        public final String notice;
         public final long createTime = System.currentTimeMillis();
         public final List<Task> tasks = new CopyOnWriteArrayList<>();
-        Job(String id, String name, String scriptName) { this.id = id; this.name = name; this.scriptName = scriptName; }
+        Job(String id, String name, String scriptName) { this(id, name, scriptName, null); }
+        Job(String id, String name, String scriptName, String notice) { this.id = id; this.name = name; this.scriptName = scriptName; this.notice = notice; }
 
         /** 聚合优先级 FAILED > TIMEOUT > CANCELED > SUCCESSFUL；还有未结束的则 Running/Waiting */
         public String state() {
@@ -273,6 +276,11 @@ public class LiteScriptRunner {
 
     /** 提交作业。返回 jobId；脚本/环境有问题时抛 IllegalArgumentException（带可读原因） */
     public Job run(String jobName, String processId, List<String> phones, List<String[]> variables) {
+        return run(jobName, processId, phones, variables, null);
+    }
+
+    /** 提交作业（可带集群任务提示，写在每个任务日志首行）。 */
+    public Job run(String jobName, String processId, List<String> phones, List<String[]> variables, String notice) {
         String prob = problem();
         if (!prob.isEmpty()) throw new IllegalArgumentException(prob);
         Path script = resolveScript(processId);
@@ -282,7 +290,7 @@ public class LiteScriptRunner {
         for (String[] v : variables) if (v[0] == null || !SAFE_NAME.matcher(v[0]).matches()) throw new IllegalArgumentException("变量名不合法：" + v[0]);
 
         String id = UUID.randomUUID().toString();
-        Job job = new Job(id, jobName == null ? "" : jobName, script.getFileName().toString());
+        Job job = new Job(id, jobName == null ? "" : jobName, script.getFileName().toString(), notice);
         jobs.put(id, job);
         int n = 0;
         for (String phone : phones) {
@@ -408,6 +416,7 @@ public class LiteScriptRunner {
             env.put("NETWORK_MODE", "host");
             env.put("SMA_ARTIFACT_DIR", logDir.resolve(t.id + "-artifacts").toString());
             try (BufferedWriter w = Files.newBufferedWriter(t.logFile, StandardCharsets.UTF_8)) {
+                if (job.notice != null && !job.notice.isBlank()) { w.write("[lite] " + job.notice); w.newLine(); }
                 w.write("[lite] 启动: " + String.join(" ", shown)); w.newLine();
                 for (String note : notes) { w.write("[lite] " + note); w.newLine(); }
                 w.flush();
@@ -507,6 +516,19 @@ public class LiteScriptRunner {
     }
 
     public Job job(String id) { return jobs.get(id); }
+
+    /** 该设备是否有运行中或排队中的脚本任务（集群 WiFi 直连前的忙碌判定）。 */
+    public boolean isDeviceBusy(String device) {
+        if (device == null) return false;
+        if (busyDevices.contains(device)) return true;
+        for (Job j : jobs.values()) {
+            for (Task t : j.tasks) {
+                if (device.equals(t.device) && ("Waiting".equals(t.state) || "Running".equals(t.state))) return true;
+            }
+        }
+        return false;
+    }
+
     /** 排队中 + 运行中的设备任务数（自动更新据此判断是否空闲）。 */
     public int activeCount() {
         int n = 0;
@@ -601,5 +623,5 @@ public class LiteScriptRunner {
         pool.shutdownNow();
     }
 
-    static String text(JsonNode n, String f) { return n != null && n.hasNonNull(f) ? n.get(f).asText() : null; }
+    public static String text(JsonNode n, String f) { return n != null && n.hasNonNull(f) ? n.get(f).asText() : null; }
 }

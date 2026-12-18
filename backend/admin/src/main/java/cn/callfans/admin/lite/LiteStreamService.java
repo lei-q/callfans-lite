@@ -57,6 +57,15 @@ public class LiteStreamService {
         this.maxStreams = maxStreams;
     }
 
+    /** 该设备序列号当前是否有活跃的实时投屏会话（集群忙碌判定）。 */
+    public boolean hasActiveStream(String serial) {
+        if (serial == null) return false;
+        for (Session s : sessions.values()) {
+            if (!s.closed && s.key.startsWith(serial + "|")) return true;
+        }
+        return false;
+    }
+
     /** 签发一次性票据（调用方已通过登录鉴权）。同时校验设备存在且可用，让错误尽早返回给前端。 */
     public String issueTicket(long deviceId, int size, int fps) {
         screen.serialOf(deviceId);
@@ -69,7 +78,7 @@ public class LiteStreamService {
     }
 
     /** 握手时消费票据；无效、过期、已用过、设备不匹配都返回 null。 */
-    int[] consumeTicket(String id, long deviceId) {
+    public int[] consumeTicket(String id, long deviceId) {
         if (id == null) return null;
         Ticket t = tickets.remove(id);
         if (t == null || t.expiresAt() < System.currentTimeMillis() || t.deviceId() != deviceId) return null;

@@ -210,7 +210,7 @@ public class LiteTeamHostService {
         return clients.computeIfAbsent(fp, LiteTeamHostService::buildPinnedClient);
     }
 
-    static HttpClient buildPinnedClient(String fp) {
+    public static HttpClient buildPinnedClient(String fp) {
         try {
             TrustManager tm = new X509TrustManager() {
                 @Override

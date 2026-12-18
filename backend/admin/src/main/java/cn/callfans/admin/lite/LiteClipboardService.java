@@ -38,6 +38,13 @@ public class LiteClipboardService {
 
     // ------------------------------------------------------------------ 对外接口
 
+    /** 该设备当前是否有活跃的剪贴板会话（集群忙碌判定）。 */
+    public boolean hasActiveSession(String serial) {
+        if (serial == null) return false;
+        for (String k : sessions.keySet()) if (k.startsWith(serial + "|")) return true;
+        return false;
+    }
+
     public String get(long deviceId) {
         LiteDeviceScreenService.Target t = screen.serialOf(deviceId);
         return withSession(t, s -> s.getClipboard(4000));

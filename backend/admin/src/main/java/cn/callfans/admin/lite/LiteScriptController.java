@@ -18,9 +18,17 @@ import java.util.*;
 @RequestMapping("/rpa-local")
 @ConditionalOnProperty(name = "callfans.lite.script.enabled", havingValue = "true")
 public class LiteScriptController {
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private final LiteScriptRunner runner;
+    /** 跨节点任务转发（集群模块存在时注入；单测环境可为空）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterJobRouter clusterRouter;
 
     public LiteScriptController(LiteScriptRunner runner) { this.runner = runner; }
+
+    private static Object parse(String raw) {
+        try { return JSON.readValue(raw, Object.class); } catch (Exception e) { return Map.of("code", 200, "msg", raw); }
+    }
 
     private static boolean allowed(HttpServletRequest r) {
         String a = r.getRemoteAddr();
@@ -38,6 +46,10 @@ public class LiteScriptController {
         if (body.has("variables")) body.get("variables").forEach(v -> vars.add(new String[]{LiteScriptRunner.text(v, "name"), LiteScriptRunner.text(v, "value")}));
         Map<String, Object> out = new LinkedHashMap<>();
         try {
+            if (clusterRouter != null) {
+                Map<String, Object> forwarded = clusterRouter.tryRun(body);
+                if (forwarded != null) return ResponseEntity.ok(forwarded);
+            }
             var job = runner.run(LiteScriptRunner.text(body, "job_name"), LiteScriptRunner.text(body, "process_id"), phones, vars);
             out.put("success", true); out.put("job_id", job.id); out.put("data", Map.of("job_id", job.id)); out.put("msg", "");
         } catch (IllegalArgumentException e) {
@@ -51,6 +63,10 @@ public class LiteScriptController {
         if (!allowed(req)) return deny();
         String id = LiteScriptRunner.text(body, "job_id");
         boolean ok = id != null && runner.cancel(id);
+        if (!ok && id != null && clusterRouter != null) {
+            String raw = clusterRouter.proxyStop(id);
+            if (raw != null) return ResponseEntity.ok(parse(raw));
+        }
         return ResponseEntity.ok(Map.of("success", ok, "job_id", id == null ? "" : id, "msg", ok ? "" : "作业不存在"));
     }
 
@@ -70,6 +86,10 @@ public class LiteScriptController {
     public ResponseEntity<Object> tasks(@RequestParam String job, HttpServletRequest req) {
         if (!allowed(req)) return deny();
         var j = runner.job(job);
+        if (j == null && clusterRouter != null) {
+            String raw = clusterRouter.proxyTasks(job);
+            if (raw != null) return ResponseEntity.ok(parse(raw));
+        }
         List<Object> rs = new ArrayList<>();
         if (j != null) j.tasks.forEach(t -> rs.add(taskView(j, t)));
         return ResponseEntity.ok(Map.of("results", rs));
@@ -78,15 +98,25 @@ public class LiteScriptController {
     @GetMapping("/jobs/")
     public ResponseEntity<Object> byName(@RequestParam String name, HttpServletRequest req) {
         if (!allowed(req)) return deny();
+        var j = runner.jobByName(name);
+        if (j.isEmpty() && clusterRouter != null) {
+            String raw = clusterRouter.proxyByName(name);
+            if (raw != null) return ResponseEntity.ok(parse(raw));
+        }
         List<Object> rs = new ArrayList<>();
-        runner.jobByName(name).ifPresent(j -> j.tasks.forEach(t -> rs.add(taskView(j, t))));
+        j.ifPresent(job -> job.tasks.forEach(t -> rs.add(taskView(job, t))));
         return ResponseEntity.ok(Map.of("results", rs));
     }
 
     @PostMapping("/socials/execute/state")
     public ResponseEntity<Object> state(@RequestBody JsonNode body, HttpServletRequest req) {
         if (!allowed(req)) return deny();
-        var j = runner.job(LiteScriptRunner.text(body, "job_id"));
+        String jobId = LiteScriptRunner.text(body, "job_id");
+        var j = runner.job(jobId);
+        if (j == null && clusterRouter != null) {
+            String raw = clusterRouter.proxyState(jobId);
+            if (raw != null) return ResponseEntity.ok(parse(raw));
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("job_id", j == null ? "" : j.id); out.put("state", j == null ? "Failed" : j.state());
         out.put("msg", j == null ? "作业不存在" : j.tasks.isEmpty() ? "" : j.tasks.get(0).remark);
@@ -97,6 +127,10 @@ public class LiteScriptController {
     public ResponseEntity<Object> link(@RequestParam String job_id, HttpServletRequest req) {
         if (!allowed(req)) return deny();
         var j = runner.job(job_id);
+        if (j == null && clusterRouter != null) {
+            String raw = clusterRouter.proxyLink(job_id);
+            if (raw != null) return ResponseEntity.ok(parse(raw));
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         String lk = runner.link(job_id);
         out.put("job_id", job_id); out.put("state", j == null ? "Failed" : j.state()); out.put("data", lk == null ? "" : lk); out.put("msg", lk == null ? "" : lk);

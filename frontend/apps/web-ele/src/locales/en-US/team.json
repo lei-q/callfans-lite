@@ -74,7 +74,7 @@
     "hostRemoved": "Removed",
     "noHosts": "You have not joined any host",
     "reloadHint": "The page reloads after switching the data source; all lists and tasks follow it.",
-    "limitation": "In host mode, features that need a WebSocket real-time channel (e.g. live screen) are not yet available across computers.",
+    "limitation": "In host mode, live screen is bridged to the host through the local backend; see Cluster Sharing for cross-node devices and tasks.",
     "hostCurrent": "Current",
     "pullBtn": "Pull to local",
     "pullTitle": "Pull host resources to this computer",

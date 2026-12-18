@@ -27,6 +27,12 @@ public class LiteStreamWebSocketConfig implements WebSocketConfigurer {
     private final LiteStreamService streams;
     private final LiteLanShareService lan;
     private final LiteBgsRelay relay;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterTicketRegistry clusterTickets;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterWsBridge clusterWsBridge;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterWsHandler clusterWsHandler;
     /** 启动设备端服务要几秒钟，不能占着 WebSocket 的 IO 线程。 */
     private final ExecutorService starter = Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "lite-stream-start"); t.setDaemon(true); return t; });
 
@@ -49,6 +55,13 @@ public class LiteStreamWebSocketConfig implements WebSocketConfigurer {
         // 手机扫码观看：凭令牌，只读，固定 720 / 30fps（软解 + WebGL 渲染下手机也跟得上）；Origin 必须与 Host 一致（同源页面）
         registry.addHandler(new LanHandler(), "/lan-ws/*").addInterceptors(new LanAuth()).setAllowedOriginPatterns("*");
         registry.addHandler(relay.new Handler(), "/lan-bgs/*").addInterceptors(new BgsAuth()).setAllowedOriginPatterns("*");
+        // 集群/团队主机侧的实时投屏入口（走团队 HTTPS 端口 13202，由对端节点或团队成员带令牌订阅）
+        if (clusterWsHandler != null) {
+            registry.addHandler(clusterWsHandler.handler(), "/team/cluster/ws/device/*")
+                    .addInterceptors(clusterWsHandler.clusterAuth()).setAllowedOriginPatterns("*");
+            registry.addHandler(clusterWsHandler.handler(), "/team/cluster/ws/device-id/*")
+                    .addInterceptors(clusterWsHandler.teamAuth()).setAllowedOriginPatterns("*");
+        }
     }
 
     /** 官方通道中转的握手：令牌必须有效且允许操作，且设备支持官方通道；上游节点地址来自数据库。 */
@@ -111,7 +124,19 @@ public class LiteStreamWebSocketConfig implements WebSocketConfigurer {
             try { id = Long.parseLong(path.substring(path.lastIndexOf('/') + 1)); } catch (RuntimeException e) { return false; }
             String ticket = UriComponentsBuilder.fromUri(req.getURI()).build().getQueryParams().getFirst("ticket");
             int[] p = streams.consumeTicket(ticket, id);
-            if (p == null) return deny(resp);
+            if (p == null) {
+                // 远端设备：票据由归属节点/主节点签发，本机在代理 stream-ticket 时登记了映射
+                cn.callfans.admin.lite.cluster.ClusterTicketRegistry.RemoteTicket rt =
+                        clusterTickets == null ? null : clusterTickets.take(ticket, id);
+                if (rt == null) return deny(resp);
+                attrs.put("deviceId", id);
+                attrs.put("size", rt.size());
+                attrs.put("fps", rt.fps());
+                attrs.put("baseline", false);
+                attrs.put("readonly", false);
+                attrs.put("clusterRemote", rt);
+                return true;
+            }
             attrs.put("deviceId", id);
             attrs.put("size", p[0]);
             attrs.put("fps", p[1]);
@@ -126,6 +151,17 @@ public class LiteStreamWebSocketConfig implements WebSocketConfigurer {
         public void afterConnectionEstablished(WebSocketSession s) {
             long id = (Long) s.getAttributes().get("deviceId");
             int size = (Integer) s.getAttributes().get("size"), fps = (Integer) s.getAttributes().get("fps");
+            Object remote = s.getAttributes().get("clusterRemote");
+            if (remote instanceof cn.callfans.admin.lite.cluster.ClusterTicketRegistry.RemoteTicket rt) {
+                if (clusterWsBridge == null) {
+                    try { s.close(new CloseStatus(4005, "集群投屏未启用")); } catch (Exception ignored) { }
+                    return;
+                }
+                clusterWsBridge.attach(s, rt, size, fps,
+                        Boolean.TRUE.equals(s.getAttributes().get("baseline")),
+                        Boolean.TRUE.equals(s.getAttributes().get("readonly")));
+                return;
+            }
             starter.execute(() -> {
                 try {
                     streams.attach(id, size, fps, s);
@@ -140,11 +176,28 @@ public class LiteStreamWebSocketConfig implements WebSocketConfigurer {
         protected void handleBinaryMessage(WebSocketSession s, BinaryMessage m) {
             byte[] b = new byte[m.getPayloadLength()];
             m.getPayload().get(b);
+            if (s.getAttributes().get("clusterRemote") != null) {
+                if (clusterWsBridge != null) clusterWsBridge.onBrowserBinary(s.getId(), b);
+                return;
+            }
             streams.onClientMessage(s, b);
         }
 
-        @Override public void afterConnectionClosed(WebSocketSession s, CloseStatus st) { streams.detach(s); }
-        @Override public void handleTransportError(WebSocketSession s, Throwable e) { streams.detach(s); }
+        @Override public void afterConnectionClosed(WebSocketSession s, CloseStatus st) {
+            if (s.getAttributes().get("clusterRemote") != null) {
+                if (clusterWsBridge != null) clusterWsBridge.detach(s.getId());
+                return;
+            }
+            streams.detach(s);
+        }
+
+        @Override public void handleTransportError(WebSocketSession s, Throwable e) {
+            if (s.getAttributes().get("clusterRemote") != null) {
+                if (clusterWsBridge != null) clusterWsBridge.detach(s.getId());
+                return;
+            }
+            streams.detach(s);
+        }
     }
 
     private static boolean deny(ServerHttpResponse resp) { resp.setStatusCode(org.springframework.http.HttpStatus.FORBIDDEN); return false; }

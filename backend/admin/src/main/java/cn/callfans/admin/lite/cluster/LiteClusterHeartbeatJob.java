@@ -1,0 +1,141 @@
+package cn.callfans.admin.lite.cluster;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 节点心跳与故障告知（20–50 节点规模）：
+ * 每 10 秒（可配）并发向所有直连 peer 发 /team/cluster/heartbeat（超时 3 秒、并发池 8、单轮总超时 15 秒）；
+ * 连续 3 次失败判离线并记录/向直连 peer 推送 NODE_OFFLINE，设备派生离线；1 次成功恢复 ONLINE；
+ * 心跳携带 deviceVersion/deviceHash，摘要变化时拉取对端共享设备快照对齐。
+ */
+@Service
+public class LiteClusterHeartbeatJob {
+    private static final Logger log = LoggerFactory.getLogger(LiteClusterHeartbeatJob.class);
+    private static final ObjectMapper JSON = LiteClusterCodec.json();
+
+    private final LiteClusterPeerService peers;
+    private final LiteClusterDeviceService devices;
+    private final LiteClusterEventService events;
+    private final LiteClusterRouteService routes;
+    private final int failThreshold;
+    private final int timeoutSec;
+    private final long roundTimeoutMs;
+    private final Map<String, Integer> fails = new ConcurrentHashMap<>();
+    private final ExecutorService pool = Executors.newFixedThreadPool(8, new ThreadFactory() {
+        private final AtomicInteger seq = new AtomicInteger();
+        @Override public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "lite-cluster-heartbeat-" + seq.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        }
+    });
+
+    public LiteClusterHeartbeatJob(LiteClusterPeerService peers, LiteClusterDeviceService devices,
+                                   LiteClusterEventService events, LiteClusterRouteService routes,
+                                   @Value("${callfans.lite.cluster.heartbeat-fail-threshold:3}") int failThreshold,
+                                   @Value("${callfans.lite.cluster.heartbeat-timeout-ms:3000}") int timeoutMs) {
+        this.peers = peers;
+        this.devices = devices;
+        this.events = events;
+        this.routes = routes;
+        this.failThreshold = Math.max(1, failThreshold);
+        this.timeoutSec = Math.max(1, (int) Math.ceil(Math.max(200, timeoutMs) / 1000.0));
+        this.roundTimeoutMs = 15_000L;
+    }
+
+    @PreDestroy
+    void shutdown() { pool.shutdownNow(); }
+
+    @Scheduled(fixedDelayString = "${callfans.lite.cluster.heartbeat-ms:10000}",
+            initialDelayString = "${callfans.lite.cluster.heartbeat-initial-ms:8000}")
+    public void tick() {
+        List<LiteClusterPeerService.Peer> list = peers.activePeers();
+        if (list.isEmpty()) return;
+        String selfId = peers.identity().nodeId();
+        List<Callable<Void>> tasks = new ArrayList<>();
+        for (LiteClusterPeerService.Peer p : list) {
+            if (p.nodeId().equals(selfId)) continue;
+            tasks.add(() -> { probe(p); return null; });
+        }
+        if (tasks.isEmpty()) return;
+        try {
+            List<Future<Void>> futures = pool.invokeAll(tasks, roundTimeoutMs, TimeUnit.MILLISECONDS);
+            for (Future<Void> f : futures) {
+                if (f.isCancelled()) log.debug("心跳单轮总超时（{}ms），部分节点本轮未完成", roundTimeoutMs);
+                else {
+                    try { f.get(); } catch (Exception ignored) { }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void probe(LiteClusterPeerService.Peer p) {
+        long start = System.currentTimeMillis();
+        LiteClusterPeerService.HttpResult r;
+        try {
+            r = peers.call(p, "GET", "/team/cluster/heartbeat", null, timeoutSec);
+        } catch (Exception e) {
+            r = new LiteClusterPeerService.HttpResult(0, e.getClass().getSimpleName());
+        }
+        int latency = (int) Math.max(0, System.currentTimeMillis() - start);
+        if (r.ok()) {
+            JsonNode j;
+            try { j = JSON.readTree(r.body()); } catch (Exception e) { j = null; }
+            if (j == null || !j.isObject()) { failed(p); return; }
+            Long version = j.hasNonNull("deviceVersion") ? j.get("deviceVersion").asLong() : null;
+            String hash = j.hasNonNull("deviceHash") ? j.get("deviceHash").asText("") : "";
+            fails.remove(p.nodeId());
+            boolean wasOnline = p.online();
+            peers.markOnline(p.nodeId(), true, latency, version, hash);
+            if (!wasOnline) {
+                log.info("集群节点恢复在线：{}（{}ms）", p.name(), latency);
+                try { events.recordLocalNodeState(p, true, "heartbeat_ok"); } catch (Exception ignored) { }
+            }
+            boolean changed = version != null && (p.remoteDeviceVersion() == null || !version.equals(p.remoteDeviceVersion()))
+                    || !hash.equals(p.remoteDeviceHash() == null ? "" : p.remoteDeviceHash());
+            if (changed) syncSnapshot(p);
+        } else {
+            failed(p);
+        }
+    }
+
+    private void failed(LiteClusterPeerService.Peer p) {
+        int n = fails.merge(p.nodeId(), 1, Integer::sum);
+        if (n >= failThreshold && p.online()) {
+            log.warn("集群节点离线：{}（连续 {} 次心跳失败）", p.name(), n);
+            peers.markOnline(p.nodeId(), false, null, null, null);
+            try { routes.markOwnerOffline(p.nodeId()); } catch (Exception ignored) { }
+            try { events.recordLocalNodeState(p, false, "heartbeat_timeout"); } catch (Exception ignored) { }
+        }
+    }
+
+    private void syncSnapshot(LiteClusterPeerService.Peer p) {
+        try {
+            LiteClusterPeerService.HttpResult r = peers.call(p, "GET", "/team/cluster/devices", null, timeoutSec);
+            if (!r.ok()) return;
+            JsonNode j = JSON.readTree(r.body());
+            JsonNode arr = j.path("devices");
+            if (arr.isArray()) events.reconcileSnapshot(p, arr);
+        } catch (Exception e) {
+            log.debug("拉取节点 {} 设备快照失败：{}", p.name(), e.toString());
+        }
+    }
+
+    /** 测试辅助：清空失败计数。 */
+    void resetFails() { fails.clear(); }
+}

@@ -20,17 +20,23 @@ import java.util.List;
 @ConditionalOnProperty(name = "callfans.lite.script.enabled", havingValue = "true")
 public class LiteTaskRecordingController {
     private final LiteTaskRecordingService service;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterJobRouter clusterRouter;
 
     public LiteTaskRecordingController(LiteTaskRecordingService service) {
         this.service = service;
     }
 
-    /** 按任务查（systemTaskId 或 rpaTaskId 二选一）；都没有时返回空列表。 */
+    /** 按任务查（systemTaskId 或 rpaTaskId 二选一）；本机记录 + 跨节点录屏元数据合并返回。 */
     @GetMapping
-    public AjaxResult<List<LiteTaskRecordingService.Item>> list(@RequestParam(required = false) Long systemTaskId,
-                                                                @RequestParam(required = false) String rpaTaskId) {
-        if (systemTaskId != null) return AjaxResult.success(service.listBySystemTask(systemTaskId));
-        if (rpaTaskId != null && !rpaTaskId.isBlank()) return AjaxResult.success(service.listByRpaTask(rpaTaskId));
-        return AjaxResult.success(List.of());
+    public AjaxResult<List<Object>> list(@RequestParam(required = false) Long systemTaskId,
+                                         @RequestParam(required = false) String rpaTaskId) {
+        List<Object> out = new java.util.ArrayList<>();
+        if (systemTaskId != null) out.addAll(service.listBySystemTask(systemTaskId));
+        else if (rpaTaskId != null && !rpaTaskId.isBlank()) out.addAll(service.listByRpaTask(rpaTaskId));
+        if (clusterRouter != null && (systemTaskId != null || (rpaTaskId != null && !rpaTaskId.isBlank()))) {
+            try { out.addAll(clusterRouter.proxyRecordings(systemTaskId, rpaTaskId)); } catch (Exception ignored) { }
+        }
+        return AjaxResult.success(out);
     }
 }

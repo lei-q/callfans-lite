@@ -20,6 +20,8 @@ import java.util.Map;
 @ConditionalOnProperty(name = "callfans.lite.script.enabled", havingValue = "true")
 public class LiteTaskLogController {
     private final LiteScriptRunner runner;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.ClusterJobRouter clusterRouter;
 
     public LiteTaskLogController(LiteScriptRunner runner) { this.runner = runner; }
 
@@ -27,6 +29,16 @@ public class LiteTaskLogController {
     public ResponseEntity<Map<String, Object>> taskLog(@RequestParam("task_id") String taskId,
                                                        @RequestParam(value = "offset", defaultValue = "0") long offset) {
         var c = runner.readLog(taskId, offset);
+        if (c == null && clusterRouter != null) {
+            String raw = clusterRouter.proxyLog(taskId, offset);
+            if (raw != null) {
+                try {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> parsed = new com.fasterxml.jackson.databind.ObjectMapper().readValue(raw, Map.class);
+                    return ResponseEntity.ok(parsed);
+                } catch (Exception ignored) { }
+            }
+        }
         Map<String, Object> m = new LinkedHashMap<>();
         if (c == null) { m.put("log", ""); m.put("offset", offset); m.put("finished", true); m.put("found", false); }
         else { m.put("log", c.text()); m.put("offset", c.offset()); m.put("finished", c.finished()); m.put("found", true); }

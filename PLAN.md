@@ -1336,3 +1336,59 @@ electron-builder 出 exe（NSIS）与 dmg；内置 JRE（jlink）+ Python；签�
   `LiteTeamApiTest` 增加 `/team/pull/list`、`/team/export` 鉴权/参数校验用例；`SqliteDataSourceConfigTest` 表数 151→152。
 - 已知限制：拉取是复制不是转移（主机数据不变）；设备是否可用取决于成员本机能连到设备 IP；账号需在本机重新绑设备登录；
   主机的账号分组 / 设备-代理关联 / 计划等关系表不随资源一起复制。
+
+## 多机集群共享（2026-12-18，按用户确认的 4 项决策实施）
+- 需求/决策：每个 Lite 是一个节点，互为主从；局域网发现 + 一次性节点邀请串（`CFC1.`）；数据面保持「全量数据互代理到选定主节点」；
+  设备投屏区分 USB 中继与 WiFi（`ip:port`）adb 直连（失败自动回退中继）；跨节点找设备走「本机缓存直连 → 递归查链（visited/4 跳/2s/8s）→
+  命中后双向注册并缓存直连路由」；任务统一交给设备归属节点执行；节点心跳 5s / 2s / 连续 3 次判离线，设备上下线事件互相告知并落离线记录。
+  完整方案见 `TODO_system-architect.md`。
+- 迁移 V37：`lite_cluster_node / invite / peer / route / job / event / device_ref / bind_ticket` 8 张表（表数 152→160）。
+- 后端（`admin/.../lite/cluster/`）：
+  - `LiteClusterIdentity`（节点身份）、`LiteClusterCodec`（`CFC1.` 邀请串）、`LiteClusterDiscovery`（UDP 13203 广播发现，仅展示）；
+  - `LiteClusterPeerService`：一次性邀请码、握手时双向交换令牌（`token_out` 明文只在本机库、`token_in_hash` 校验），固定证书指纹 HTTPS 客户端；
+  - `LiteClusterRouteService`：路由缓存 + 递归查链 + 一次性绑定票据 + `/team/cluster/bind` 双向注册 + exists 校验/滑动续期；
+  - `LiteClusterEventService` + `LiteClusterHeartbeatJob`：心跳状态机、设备上下线事件幂等传播（TTL 2 跳）、节点离线派生设备离线、离线记录配对/清理/分页查询；
+  - 设备面：`ClusterDeviceRouter` + `ClusterDeviceProxyFilter` 把远端设备（`lite_cluster_device_ref` 或拉取到本机的设备副本）的
+    截图/输入/剪贴板/工具/文件/stream-ticket 代理到归属节点 `/team/cluster/api/device/{key}/**`；WiFi 设备投屏/控制类接口先试
+    `ClusterAdbDirect`（TCP 预检 + 默认 adb server `adb connect`，20s 成功缓存 / 15s 失败冷却），成功本机直连，失败回退中继；
+  - 实时投屏：`ClusterTicketRegistry` + `ClusterWsBridge` + `LiteClusterWsHandler`（`/team/cluster/ws/device/{key}`、`/team/cluster/ws/device-id/{id}`）
+    由本机后端发起固定指纹 WSS 桥接（浏览器帧原样透传），归属节点用代理 `WebSocketSession` 复用现有 `LiteStreamService` 的 scrcpy 会话/慢观看者/5s 空闲关闭；
+    同时补上团队主机模式的 WS 投屏（`LiteTeamProxyFilter` 记录主节点票据并改写 path，`LiteTeamRules` 排除 `/social/cluster/**`）；
+  - 任务面：`ClusterJobRouter` + `LiteClusterRpaController`：`/rpa-local/jobs/run` 的 `phones_run` 归属同一远端节点时转发到
+    `/team/cluster/rpa/jobs/run`（幂等键 `X-Cluster-Job-Key`），记 `lite_cluster_job(job_id→owner)`，后续状态/详情/按名查询/链接/停止/日志按映射转发；
+    多节点或本机+远端混合任务直接返回失败提示（MVP 限制）；
+  - 设备状态：`LiteAdbDeviceService` 暴露 `ownedSerials()` 并接入集群设备上下线事件钩子；`LiteDeviceScreenService.serialOf` 支持 WiFi 直连的集群虚拟引用。
+- 前端：新增菜单 3076「集群共享」（`views/ClusterShare/index.vue`、`api/core/cluster.ts`、`locales/{zh-CN,en-US}/cluster.json`）：
+  本机节点/改名/集群开关、节点邀请与加入、局域网发现列表、节点列表（在线/延迟/权限/移除）、共享设备（投屏打开 `LiteScreen`）、路由表（重新校验）、
+  离线记录分页筛选；8s 轮询刷新在线状态。
+- 测试：新增 13 个用例（`LiteClusterPeerTest` 3、`LiteClusterRouteTest` 2（d→c→b→a 查链/双向注册/缓存命中/防环/票据一次性）、
+  `LiteClusterHeartbeatEventTest` 2、`ClusterDeviceRouterTest` 2、`ClusterJobRouterTest` 2、`LiteClusterApiTest` 2）；
+  回归 `LiteTeam*Test`、`SqliteDataSourceConfigTest`、`LiteAdbDeviceServiceTest`、`LiteDeviceScreenServiceTest`、`LiteScriptRunnerTest`、
+  `DynamicAppMenuTest` 等共 72 个用例全过；前端 `vite build --mode lite` 通过。
+- 本机实测：打包 jar 安装到 `/Applications/CallFans Lite.app` 启动成功，V37 迁移执行（结构版本 37），集群 UDP 13203 已监听，
+  `/team/cluster/heartbeat` 无令牌返回 401。真机双机联调（USB 中继/WiFi 直连/跨节点任务）尚未做，实时 WS 桥接未做双机端到端验证；
+  跨节点任务录屏查看/多设备跨节点 job/云机跨节点暂未纳入。
+
+## 多机集群共享：评审后调整（2026-12-18，/grill-me 共识冻结）
+- 规模拓扑：按 20–50 节点、互通内网/VPN 调整；UDP 广播只做同网段发现，跨网段用邀请串/手工地址。
+- 权限：保持现状——本机任意登录用户可管理集群，节点邀请固定 `operate`；每个节点独立控制入站权限。
+- 设备共享与 busy：迁移 V38 新增 `lite_cluster_device_share`；设备默认共享、可按设备关闭（`POST /social/cluster/devices/{key}/share`），
+  关闭后立即从快照/查链/新任务/新投屏移除并推送 `DEVICE_UNSHARED`，对端删引用/路由并断开远端投屏（已运行任务不杀）；
+  快照/`exists` 返回 `busy`（运行/排队任务、实时投屏或剪贴板会话活跃），WiFi 直连只在 `wifi && !busy` 时尝试，否则回退归属节点中继。
+- 查链：改为并行向按延迟排序的前 min(邻居数, 4) 个未访问邻居 fan-out；`queryId` 2 秒去重；3 跳、单跳 2s、整体 6s、失败负缓存 5s；
+  直连路由命中直接返回（exists 校验缓存改为 5s，路由滑动续期）。
+- 心跳与事件：心跳 10s 间隔 / 3s 超时 / 连续 3 次失败判离线 / 1 次成功恢复，线程池并发 8、单轮总超时 15s；事件只向直连对端推送，
+  不再多跳传播，其余靠心跳摘要变化拉 `/team/cluster/devices` 快照对齐（快照缺失设备自动清引用/路由/投屏）。
+- 多设备跨节点 job：D 生成逻辑父 job_id（UUID），按归属节点拆子 job（含本机子 job）并行下发；`lite_cluster_job` 增加 `parent_job_id`；
+  tasks/state/by-name/link/stop 聚合（状态优先级 Running > Waiting > Failed > Timeout > Canceled > Successful）；
+  任一归属节点失败则原子回滚已启动子 job 并保留已启动子 job 映射；日志按子 job 前缀路由。
+- 跨节点任务录屏：归属节点新增 `/team/cluster/rpa/recordings`（按 rpaTaskId 元数据）与 `/team/cluster/rpa/recording-file`（Range 流）；
+  发起节点 `/lite/task-recordings` 合并本地+远端列表，`/lite/storage/task-recordings/**` 本机无文件时用本机签名校验后流式代理归属节点（不落盘）。
+- B 路径提示：远端设备聚合项带 `remoteTaskHint`，集群页新增数据归属提示；转发任务到归属节点时任务日志首行写入
+  「集群任务由节点 D 发起，在设备归属节点执行，脚本内勿依赖本节点账号/任务数据回调」。
+- 审计：新增 `lite_cluster_audit`（节点/动作/对象/结果/时间，保留 30 天或 5000 条）；记录对端设备写操作、任务 run/stop、绑定/退出/权限/移除/设备共享开关；
+  API `GET /social/cluster/audit`，集群页新增操作审计表。
+- 测试：集群用例 17 个全过（新增多节点拆分聚合、原子回滚、queryId 去重/负缓存/停止共享、UNSHARED 事件、busy 判定、录屏聚合代理相关分组）；
+  回归 76 个用例全过；前端 vite build 通过；打包安装本机运行成功，V38 迁移执行（结构版本 38）。
+- 仍未做：双机真机端到端联调（2 台同局域网电脑 + USB/WiFi 真机 + Windows 节点 + WiFi 不可达回退场景）待用户环境实测；
+  云机/ARM/盒子跨节点单列不在本期。

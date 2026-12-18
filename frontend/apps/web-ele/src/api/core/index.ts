@@ -21,4 +21,5 @@ export * from './platform-asset';
 export * from './platform-notify';
 export * from './lite-switch';
 export * from './team';
+export * from './cluster';
 export * from './notice';
