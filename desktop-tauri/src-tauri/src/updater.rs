@@ -190,22 +190,107 @@ fn truncate_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// 本机系统代理（macOS 读取 scutil --proxy；Windows 读取 IE/系统代理注册表；同时兼容环境变量）。
+/// reqwest 只认 HTTP_PROXY 等环境变量，不会自动使用 macOS/Windows 的系统代理设置。
+fn system_proxy_url() -> Option<String> {
+    for key in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"] {
+        if let Ok(v) = std::env::var(key) {
+            let v = v.trim();
+            if !v.is_empty() { return Some(normalize_proxy(v)); }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = Command::new("scutil").arg("--proxy").output() {
+            if let Some(u) = parse_macos_proxy(&String::from_utf8_lossy(&out.stdout)) {
+                return Some(u);
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(u) = windows_proxy_url() { return Some(u); }
+    }
+    None
+}
+
+fn normalize_proxy(v: &str) -> String {
+    if v.contains("://") { v.to_string() } else { format!("http://{v}") }
+}
+
+/// 解析 `scutil --proxy` 输出：优先 HTTPS 代理，其次 HTTP 代理。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_macos_proxy(text: &str) -> Option<String> {
+    let mut map = std::collections::HashMap::new();
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            map.insert(k.trim().to_string(), v.trim().to_string());
+        }
+    }
+    let pick = |enable: &str, host_key: &str, port_key: &str| -> Option<String> {
+        if map.get(enable).map(|s| s.as_str()) != Some("1") { return None; }
+        let host = map.get(host_key)?.trim();
+        if host.is_empty() { return None; }
+        let port = map.get(port_key).map(|s| s.trim()).filter(|s| !s.is_empty())?;
+        Some(format!("http://{host}:{port}"))
+    };
+    pick("HTTPSEnable", "HTTPSProxy", "HTTPSPort")
+        .or_else(|| pick("HTTPEnable", "HTTPProxy", "HTTPPort"))
+}
+
+#[cfg(target_os = "windows")]
+fn windows_proxy_url() -> Option<String> {
+    let out = Command::new("reg")
+        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"])
+        .output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut enabled = false;
+    let mut server = String::new();
+    for line in text.lines() {
+        if line.contains("ProxyEnable") && line.contains("0x1") { enabled = true; }
+        if line.contains("ProxyServer") {
+            if let Some(v) = line.split("REG_SZ").nth(1) { server = v.trim().to_string(); }
+        }
+    }
+    if !enabled || server.is_empty() { return None; }
+    // 可能是 host:port，也可能是按协议分号分隔的 http=...;https=...
+    for part in server.split(';') {
+        let v = part.trim();
+        let target = if let Some(rest) = v.strip_prefix("https=") { rest }
+            else if let Some(rest) = v.strip_prefix("http=") { rest }
+            else if v.contains('=') { continue } else { v };
+        if !target.is_empty() { return Some(normalize_proxy(target)); }
+    }
+    None
+}
+
+fn apply_proxy(builder: reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder {
+    match system_proxy_url().and_then(|u| reqwest::Proxy::all(&u).ok()) {
+        Some(p) => builder.proxy(p),
+        None => builder,
+    }
+}
+
 fn http_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(timeout_secs))
-        .user_agent("CallFans-Lite-Updater")
-        .build()
-        .map_err(|e| e.to_string())
+    apply_proxy(
+        reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(timeout_secs))
+            .user_agent("CallFans-Lite-Updater"),
+    )
+    .build()
+    .map_err(|e| e.to_string())
 }
 
 fn download_client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(60 * 30))
-        .user_agent("CallFans-Lite-Updater")
-        .build()
-        .map_err(|e| e.to_string())
+    apply_proxy(
+        reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(60 * 30))
+            .user_agent("CallFans-Lite-Updater"),
+    )
+    .build()
+    .map_err(|e| e.to_string())
 }
 
 fn get_text(url: &str, timeout_secs: u64, api: bool) -> Result<String, String> {
@@ -219,6 +304,50 @@ fn get_text(url: &str, timeout_secs: u64, api: bool) -> Result<String, String> {
     let text = resp.text().map_err(|e| e.to_string())?;
     if text.len() > 1024 * 1024 { return Err("response too large".into()); }
     Ok(text)
+}
+
+/// 从 GitHub Releases API 地址解析 owner/repo，用于 API 被限流时回退到 releases/latest 页面。
+fn github_repo_from_api(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://api.github.com/repos/")?;
+    let mut parts = rest.split('/');
+    let owner = parts.next()?.trim();
+    let repo = parts.next()?.trim();
+    if owner.is_empty() || repo.is_empty() { None } else { Some(format!("{owner}/{repo}")) }
+}
+
+/// GitHub API 未登录容易 403 限流：回退到 releases/latest 地址（跟随 302 取 tag），
+/// 按 CI 固定命名拼出当前平台安装包与 SHA256SUMS.txt 的下载地址。
+fn latest_release_via_html(feed_url: &str) -> Result<Release, String> {
+    let repo = github_repo_from_api(feed_url).ok_or_else(|| "更新源不是 GitHub Releases API".to_string())?;
+    let os = os_name();
+    if os.is_empty() { return Err("当前系统不支持自动更新".into()); }
+    let url = format!("https://github.com/{repo}/releases/latest");
+    let client = http_client(FEED_TIMEOUT_SECS)?;
+    let resp = client.get(&url).send().map_err(|e| e.to_string())?;
+    let code = resp.status().as_u16();
+    let final_url = resp.url().as_str().to_string();
+    if code != 200 && code != 206 { return Err(format!("HTTP {code}")); }
+    let tag = final_url.split("/releases/tag/").nth(1)
+        .and_then(|s| s.split(['?', '#']).next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 64)
+        .ok_or_else(|| "无法解析最新版本号".to_string())?;
+    let version = tag.trim_start_matches('v');
+    let ext = if os == "mac" { "dmg" } else { "exe" };
+    let file = format!("CallFans-Lite-{version}-{os}-{}.{ext}", arch_name());
+    let base = format!("https://github.com/{repo}/releases/download/{tag}");
+    let assets = vec![
+        Asset { name: Some(file.clone()), browser_download_url: Some(format!("{base}/{file}")) },
+        Asset { name: Some("SHA256SUMS.txt".into()), browser_download_url: Some(format!("{base}/SHA256SUMS.txt")) },
+    ];
+    Ok(Release {
+        tag_name: Some(tag.clone()),
+        draft: Some(false),
+        prerelease: Some(version.contains('-')),
+        body: Some(String::new()),
+        html_url: Some(format!("https://github.com/{repo}/releases/tag/{tag}")),
+        assets: Some(assets),
+    })
 }
 
 fn size_of(path: &Path) -> u64 {
@@ -362,9 +491,15 @@ impl Updater {
         }
         self.patch(|s| { s.status = "checking".into(); s.error.clear(); });
         let url = self.feed_url();
-        let fetched = get_text(&url, FEED_TIMEOUT_SECS, true).and_then(|t| {
-            serde_json::from_str::<Release>(&t).map_err(|e| e.to_string())
-        });
+        let fetched = get_text(&url, FEED_TIMEOUT_SECS, true)
+            .and_then(|t| serde_json::from_str::<Release>(&t).map_err(|e| e.to_string()))
+            .or_else(|api_err| {
+                if github_repo_from_api(&url).is_some() {
+                    latest_release_via_html(&url).map_err(|e| format!("API 失败（{api_err}），页面回退也失败（{e}）"))
+                } else {
+                    Err(api_err)
+                }
+            });
         match fetched {
             Ok(rel) => {
                 let now = now_ms();
@@ -756,6 +891,20 @@ mod tests {
         assert_eq!(sums.len(), 2);
         assert_eq!(sums[0].1, h);
         assert_eq!(sums[1].1, "b".repeat(64));
+    }
+
+    #[test]
+    fn parses_github_repo_from_api_url() {
+        assert_eq!(github_repo_from_api("https://api.github.com/repos/lei-q/callfans-lite/releases/latest").as_deref(), Some("lei-q/callfans-lite"));
+        assert_eq!(github_repo_from_api("https://example.com/feed"), None);
+    }
+
+    #[test]
+    fn parses_macos_system_proxy() {
+        let out = "<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 8080\n  HTTPProxy : 127.0.0.1\n  HTTPSEnable : 1\n  HTTPSPort : 27890\n  HTTPSProxy : 127.0.0.1\n}\n";
+        assert_eq!(parse_macos_proxy(out).as_deref(), Some("http://127.0.0.1:27890"));
+        assert_eq!(parse_macos_proxy("HTTPSEnable : 0\nHTTPEnable : 1\nHTTPProxy : 10.0.0.2\nHTTPPort : 3128\n").as_deref(), Some("http://10.0.0.2:3128"));
+        assert_eq!(parse_macos_proxy("HTTPSEnable : 0\nHTTPEnable : 0\n"), None);
     }
 
     #[test]
