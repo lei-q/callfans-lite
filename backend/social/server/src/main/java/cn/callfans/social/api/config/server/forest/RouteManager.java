@@ -6,6 +6,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -17,22 +20,25 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 容器内临时路由管理器
  * <p>
  * 用于在测试 SOCKS5 代理前，将去往该代理 IP 的流量临时指向一跳网关（如 172.25.0.55）。
- * 仅在 Linux 且 {@code callfans.proxy.route-enabled=true} 时生效；Windows/macOS 或缺少
- * {@code ip} 命令时自动降级为空操作，避免在桌面平台反复报「Cannot run program "ip"」。
+ * 按平台选择命令：
+ * <ul>
+ *   <li>Linux：{@code ip route replace/del <ip> via <nextHop>}</li>
+ *   <li>Windows：{@code route add/delete <ip> mask 255.255.255.255 <nextHop>}</li>
+ *   <li>macOS：{@code route -n change/add -host <ip> <nextHop>}</li>
+ * </ul>
+ * 仅在 {@code callfans.proxy.route-enabled=true} 且当前平台存在对应命令时生效；
+ * 找不到命令、无权限或执行失败时自动降级为空操作，只记录一次 INFO，不抛异常、不刷告警。
  * <p>
- * 原理：
- * 1. DNS 解析代理域名 → 得到 IP 列表
- * 2. 执行 {@code ip route replace <ip> via <nexthop>}（幂等，重复添加安全）
- * 3. 测试完成后执行 {@code ip route del <ip> via <nexthop>}
- * 4. 使用引用计数支持同一代理 IP 的并发测试，最后一个释放时才真正删除路由
- * <p>
- * 前置条件（Docker 侧）：
- * - 容器需 cap_add: [NET_ADMIN]
- * - ip 二进制需 setcap cap_net_admin+ep（详见 Dockerfile）
+ * 前置条件：
+ * - Linux 容器需 cap_add: [NET_ADMIN] 且 ip 二进制可执行；
+ * - Windows 需要管理员权限（脚本/终端以管理员身份运行）；
+ * - macOS 需要 root 权限（sudo）。
  */
 @Slf4j
 @Component
 public class RouteManager {
+
+    enum OsType { LINUX, MAC, OTHER, WINDOWS }
 
     @Value("${callfans.proxy.route-enabled:true}")
     private boolean routeEnabled;
@@ -40,17 +46,18 @@ public class RouteManager {
     @Value("${callfans.proxy.nexthop:172.25.0.55}")
     private String nextHop;
 
-    /** 运行时检测到的 ip 命令（空字符串表示平台不支持/未找到，避免重复探测） */
-    private volatile String ipCommand;
-    private volatile boolean ipCommandResolved;
-    /** 运行中遇到无权限等不可恢复错误时关闭，避免每次测试都刷告警 */
+    /** 运行时检测到的路由命令（null 表示当前平台不支持/未找到） */
+    private volatile String routeCommand;
+    private volatile OsType commandOs;
+    private volatile boolean commandResolved;
+    /** 运行中遇到无权限等不可恢复错误时关闭，避免每次测试都重复执行 */
     private volatile boolean runtimeDisabled;
 
     /**
      * 是否启用路由管理功能
      */
     public boolean isEnabled() {
-        return routeEnabled && !runtimeDisabled && resolveIpCommand() != null;
+        return routeEnabled && !runtimeDisabled && resolveRouteCommand() != null;
     }
 
     /**
@@ -60,26 +67,47 @@ public class RouteManager {
         return nextHop;
     }
 
-    static boolean isLinuxOsName(String osName) {
-        return osName != null && osName.toLowerCase(Locale.ROOT).contains("linux");
+    static OsType detectOs(String osName) {
+        String n = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        if (n.contains("mac") || n.contains("darwin")) {
+            return OsType.MAC;
+        }
+        if (n.contains("windows")) {
+            return OsType.WINDOWS;
+        }
+        if (n.contains("linux")) {
+            return OsType.LINUX;
+        }
+        return OsType.OTHER;
     }
 
-    private String resolveIpCommand() {
-        if (!isLinuxOsName(System.getProperty("os.name", ""))) {
+    private String resolveRouteCommand() {
+        OsType os = detectOs(System.getProperty("os.name", ""));
+        if (os == OsType.OTHER) {
             return null;
         }
-        if (!ipCommandResolved) {
+        if (!commandResolved || commandOs != os) {
             synchronized (this) {
-                if (!ipCommandResolved) {
-                    ipCommand = findIpCommand();
-                    ipCommandResolved = true;
-                    if (ipCommand == null) {
-                        log.info("未找到 ip 命令，临时路由功能已关闭（代理测试将仅直连）");
+                if (!commandResolved || commandOs != os) {
+                    routeCommand = findRouteCommand(os);
+                    commandOs = os;
+                    commandResolved = true;
+                    if (routeCommand == null) {
+                        log.info("未找到适用于 {} 的路由命令，临时路由功能已关闭（代理测试将仅直连）", os);
                     }
                 }
             }
         }
-        return ipCommand == null || ipCommand.isBlank() ? null : ipCommand;
+        return routeCommand == null || routeCommand.isBlank() ? null : routeCommand;
+    }
+
+    private static String findRouteCommand(OsType os) {
+        return switch (os) {
+            case LINUX -> findIpCommand();
+            case WINDOWS -> findWindowsRoute();
+            case MAC -> findFirstExecutable("/sbin/route", "/usr/sbin/route", "route");
+            case OTHER -> null;
+        };
     }
 
     private static String findIpCommand() {
@@ -102,6 +130,77 @@ public class RouteManager {
         return null;
     }
 
+    private static String findWindowsRoute() {
+        List<String> roots = new ArrayList<>();
+        String systemRoot = System.getenv("SystemRoot");
+        if (systemRoot != null && !systemRoot.isBlank()) {
+            roots.add(systemRoot);
+        }
+        String windir = System.getenv("windir");
+        if (windir != null && !windir.isBlank()) {
+            roots.add(windir);
+        }
+        for (String root : roots) {
+            Path candidate = Path.of(root, "System32", "route.exe");
+            if (Files.isRegularFile(candidate)) {
+                return candidate.toString();
+            }
+        }
+        return null;
+    }
+
+    private static String findFirstExecutable(String... candidates) {
+        for (String candidate : candidates) {
+            try {
+                Path path = Path.of(candidate);
+                if (!candidate.contains("/") && !candidate.contains("\\")) {
+                    // 相对命令交给 PATH 解析，这里只做存在性探测
+                    Process process = new ProcessBuilder(candidate, "-n", "get", "default")
+                            .redirectErrorStream(true).start();
+                    boolean done = process.waitFor(1, TimeUnit.SECONDS);
+                    if (!done) {
+                        process.destroyForcibly();
+                        continue;
+                    }
+                    return candidate;
+                }
+                if (Files.isRegularFile(path) && Files.isExecutable(path)) {
+                    return candidate;
+                }
+            } catch (Exception ignore) {
+                // 尝试下一个候选
+            }
+        }
+        return null;
+    }
+
+    // ───────────────────────── 命令构造（包内可见便于跨平台单测） ─────────────────────────
+
+    static List<String> linuxRouteCommand(String binary, String action, String ip, String nextHop) {
+        // action: replace / del
+        return List.of(binary, "route", action, ip, "via", nextHop);
+    }
+
+    static List<String> windowsAddCommand(String binary, String ip, String nextHop) {
+        return List.of(binary, "add", ip, "mask", "255.255.255.255", nextHop, "metric", "1");
+    }
+
+    static List<String> windowsDeleteCommand(String binary, String ip) {
+        return List.of(binary, "delete", ip);
+    }
+
+    static List<String> macChangeCommand(String binary, String ip, String nextHop) {
+        return List.of(binary, "-n", "change", "-host", ip, nextHop);
+    }
+
+    static List<String> macAddCommand(String binary, String ip, String nextHop) {
+        return List.of(binary, "-n", "add", "-host", ip, nextHop);
+    }
+
+    static List<String> macDeleteCommand(String binary, String ip) {
+        return List.of(binary, "-n", "delete", "-host", ip);
+    }
+
     /**
      * IP 地址 -> 引用计数
      */
@@ -121,7 +220,7 @@ public class RouteManager {
 
         List<String> ips = resolveToIps(host);
         if (ips.isEmpty()) {
-            log.warn("无法解析主机地址，跳过路由添加: {}", host);
+            log.debug("无法解析主机地址，跳过路由添加: {}", host);
             return List.of();
         }
 
@@ -143,7 +242,7 @@ public class RouteManager {
 
     /**
      * 释放 addRoute 返回的 IP 列表对应的路由。
-     * 引用计数归零时才真正执行 ip route del。
+     * 引用计数归零时才真正执行删除路由命令。
      *
      * @param ips addRoute 返回的 IP 列表
      */
@@ -179,56 +278,121 @@ public class RouteManager {
                     .distinct()
                     .toList();
         } catch (Exception e) {
-            log.warn("DNS 解析失败: {}", host, e);
+            log.debug("DNS 解析失败: {}", host, e);
             return List.of();
         }
     }
 
+    private record CommandResult(boolean started, int exitCode, String output, String error) {
+    }
+
     /**
-     * 执行 ip route 命令
+     * 按当前平台执行临时路由命令；失败只降级关闭，不抛出异常。
      *
-     * @param action "replace" 或 "del"
+     * @param action "replace"（添加/替换）或 "del"（删除）
      * @param ip     目标 IP
-     * @return true 表示执行成功（或路由不存在等可接受情况）
+     * @return true 表示执行成功（或路由本就不存在等可接受情况）
      */
     private boolean executeRoute(String action, String ip) {
-        String binary = resolveIpCommand();
+        String binary = resolveRouteCommand();
         if (binary == null) {
             return false;
         }
+        OsType os = detectOs(System.getProperty("os.name", ""));
+        boolean replace = "replace".equals(action);
         try {
-            ProcessBuilder pb = new ProcessBuilder(binary, "route", action, ip, "via", nextHop);
+            return switch (os) {
+                case LINUX -> {
+                    CommandResult r = runCommand(linuxRouteCommand(binary, action, ip, nextHop));
+                    if (r.exitCode() == 0) yield true;
+                    if (!replace && isNoSuchRoute(r.output())) yield true;
+                    handleFailure(replace, binary + " " + action, r);
+                    yield false;
+                }
+                case WINDOWS -> {
+                    if (replace) {
+                        // route add 在路由已存在时会失败，先尽力删除再添加，实现幂等 replace
+                        runCommand(windowsDeleteCommand(binary, ip));
+                        CommandResult r = runCommand(windowsAddCommand(binary, ip, nextHop));
+                        if (r.exitCode() == 0) yield true;
+                        handleFailure(true, binary + " add", r);
+                        yield false;
+                    }
+                    CommandResult r = runCommand(windowsDeleteCommand(binary, ip));
+                    if (r.exitCode() == 0 || isNoSuchRoute(r.output())) yield true;
+                    handleFailure(false, binary + " delete", r);
+                    yield false;
+                }
+                case MAC -> {
+                    if (replace) {
+                        // 已存在则 change，不存在则 fallback 到 add
+                        CommandResult change = runCommand(macChangeCommand(binary, ip, nextHop));
+                        if (change.exitCode() == 0) yield true;
+                        CommandResult add = runCommand(macAddCommand(binary, ip, nextHop));
+                        if (add.exitCode() == 0) yield true;
+                        handleFailure(true, binary + " change/add", add);
+                        yield false;
+                    }
+                    CommandResult r = runCommand(macDeleteCommand(binary, ip));
+                    if (r.exitCode() == 0 || isNoSuchRoute(r.output())) yield true;
+                    handleFailure(false, binary + " delete", r);
+                    yield false;
+                }
+                case OTHER -> false;
+            };
+        } catch (Exception e) {
+            handleFailure(replace, os + " route", new CommandResult(false, -1, "", e.getMessage()));
+            return false;
+        }
+    }
+
+    private CommandResult runCommand(List<String> command) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(command);
             pb.redirectErrorStream(true);
             Process process = pb.start();
-
             boolean completed = process.waitFor(5, TimeUnit.SECONDS);
             if (!completed) {
                 process.destroyForcibly();
-                log.warn("ip route 命令超时: {} {} via {}", action, ip, nextHop);
-                return false;
+                return new CommandResult(true, -1, "", "timeout");
             }
-
-            int exitCode = process.exitValue();
-            if (exitCode != 0) {
-                String output = new String(process.getInputStream().readAllBytes()).trim();
-                // del 时路由不存在是正常的，不告警（兼容不同 iproute2 语言/版本提示）
-                if ("del".equals(action) && (output.contains("No such process")
-                        || output.contains("No such file or directory")
-                        || output.contains("Cannot find device"))) {
-                    return true;
-                }
-                if (output.contains("Operation not permitted") || output.contains("Permission denied")) {
-                    runtimeDisabled = true;
-                    log.warn("ip route {} 无权限（需要 NET_ADMIN/root），已关闭临时路由重试: {}", action, output);
-                    return false;
-                }
-                log.warn("ip route {} 失败 (exit={}): {}", action, exitCode, output);
-                return false;
-            }
-            return true;
+            String output = new String(process.getInputStream().readAllBytes()).trim();
+            return new CommandResult(true, process.exitValue(), output, "");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new CommandResult(false, -1, "", e.getMessage());
         } catch (Exception e) {
-            log.warn("执行 ip route {} 异常: {}", action, e.getMessage());
+            return new CommandResult(false, -1, "", e.getMessage());
+        }
+    }
+
+    private static boolean isNoSuchRoute(String output) {
+        if (output == null) {
             return false;
+        }
+        String s = output.toLowerCase(Locale.ROOT);
+        return s.contains("no such process")
+                || s.contains("no such file or directory")
+                || s.contains("cannot find device")
+                || s.contains("not found")
+                || s.contains("not find")
+                || s.contains("no matching")
+                || s.contains("not in table")
+                || s.contains("element not found")
+                || s.contains("找不到")
+                || s.contains("不存在");
+    }
+
+    private void handleFailure(boolean replace, String commandDesc, CommandResult result) {
+        if (!replace) {
+            log.debug("删除临时路由未生效（{} exit={}）: {}", commandDesc, result.exitCode(), result.output());
+            return;
+        }
+        if (!runtimeDisabled) {
+            runtimeDisabled = true;
+            String detail = !result.error().isBlank() ? result.error()
+                    : (!result.started() ? "命令无法启动" : "exit=" + result.exitCode() + " " + result.output());
+            log.info("临时路由不可用（{}），已关闭临时路由重试（代理测试改为仅直连）: {}", commandDesc, detail);
         }
     }
 
