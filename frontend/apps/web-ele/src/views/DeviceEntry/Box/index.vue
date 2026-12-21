@@ -703,31 +703,6 @@ async function doImportScan() {
         </div>
       </div>
 
-      <div class="scan-import">
-        <el-input
-          v-model="scanImportForm.nodeUser"
-          :placeholder="$t('deviceEntry.box.nodeUser')"
-          style="width: 150px"
-        />
-        <el-input
-          v-model="scanImportForm.nodePasswd"
-          :placeholder="$t('deviceEntry.box.nodePasswd')"
-          show-password
-          style="width: 150px"
-          type="password"
-        />
-        <el-input
-          v-model="scanImportForm.machineRoom"
-          :placeholder="$t('deviceEntry.box.room')"
-          style="width: 140px"
-        />
-        <el-input
-          v-model="scanImportForm.manager"
-          :placeholder="$t('deviceEntry.box.manager')"
-          style="width: 140px"
-        />
-      </div>
-
       <template #footer>
         <el-button @click="scanVisible = false">
           {{ $t('deviceEntry.box.cancel') }}
@@ -767,13 +742,6 @@ async function doImportScan() {
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
-}
-
-.scan-import {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
 }
 
 .scan-report {
