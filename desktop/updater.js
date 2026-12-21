@@ -16,6 +16,35 @@ const MAX_INSTALLER_BYTES = 1024 * 1024 * 1024;
 // {"downloadMirrors": ["https://xxx/"]} 覆盖。安装包最终仍以 GitHub 上的 SHA256SUMS 校验，镜像拿到的内容对不上会被丢弃。
 const DEFAULT_MIRRORS = ['https://ghfast.top/', 'https://gh-proxy.com/'];
 
+/** 从 GitHub Releases API 地址解析 owner/repo；API 被限流时回退到 releases/latest 页面。 */
+function githubRepoFromApi(url) {
+  const m = /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/releases\/latest\/?$/.exec(String(url || ''));
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** API 限流时按 releases/latest 的 tag 与 CI 固定命名拼出安装包 / SHA256SUMS.txt 地址。 */
+function fallbackRelease(repo, tag, platform, arch) {
+  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : null;
+  if (!os || !repo || !tag) return null;
+  const ext = os === 'mac' ? 'dmg' : 'exe';
+  const a = arch === 'arm64' ? 'arm64' : 'x64';
+  const latest = String(tag).replace(/^v/, '');
+  if (!latest) return null;
+  const name = `CallFans-Lite-${latest}-${os}-${a}.${ext}`;
+  const base = `https://github.com/${repo}/releases/download/${tag}`;
+  return {
+    tag_name: tag,
+    draft: false,
+    prerelease: latest.includes('-'),
+    body: '',
+    html_url: `https://github.com/${repo}/releases/tag/${tag}`,
+    assets: [
+      { name, browser_download_url: `${base}/${name}` },
+      { name: 'SHA256SUMS.txt', browser_download_url: `${base}/SHA256SUMS.txt` },
+    ],
+  };
+}
+
 function createUpdater(o) {
   const stateFile = path.join(o.home, 'config', 'update-state.json');
   const updDir = path.join(o.home, 'updates');
@@ -51,7 +80,21 @@ function createUpdater(o) {
     if (state.status === 'downloaded') return { ...state };
     set({ status: 'checking', error: '' });
     try {
-      const rel = JSON.parse(await dl.getText(feedUrl(), { headers: { Accept: 'application/vnd.github+json' } }));
+      const url = feedUrl();
+      let rel;
+      try {
+        rel = JSON.parse(await dl.getText(url, { headers: { Accept: 'application/vnd.github+json' } }));
+      } catch (apiErr) {
+        const repo = githubRepoFromApi(url);
+        if (!repo) throw apiErr;
+        // 未登录 GitHub API 容易 403 限流：回退到 releases/latest 页面解析最新 tag
+        const html = await dl.getText(`https://github.com/${repo}/releases/latest`, {
+          headers: { Accept: 'text/html' }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
+        });
+        const m = /\/releases\/tag\/([^"'?#\s<>]+)/.exec(html);
+        rel = m ? fallbackRelease(repo, decodeURIComponent(m[1]), o.platform, o.arch) : null;
+        if (!rel) throw apiErr;
+      }
       persisted.lastCheck = Date.now(); state.lastCheck = persisted.lastCheck; save();
       const latest = String(rel.tag_name || '').replace(/^v/, '');
       if (rel.draft || rel.prerelease || core.compareVersions(latest, o.currentVersion) <= 0) {
@@ -199,4 +242,4 @@ function createUpdater(o) {
   return { check, download, getState: () => ({ ...state }), installNow, skip, start, stop, _isIdle: isIdle, _internals: { watchIdle } };
 }
 
-module.exports = { createUpdater, DEFAULT_FEED };
+module.exports = { createUpdater, DEFAULT_FEED, githubRepoFromApi, fallbackRelease };

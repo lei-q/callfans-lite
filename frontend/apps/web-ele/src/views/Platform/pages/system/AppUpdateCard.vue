@@ -88,10 +88,6 @@ onBeforeUnmount(() => off?.());
       :title="$t('appUpdate.unsupported')"
       style="margin-top: 8px"
     />
-    <div v-if="st?.status === 'available'" class="au-notes">
-      <strong>{{ $t('appUpdate.notes') }}</strong>
-      <pre>{{ st.notes || '—' }}</pre>
-    </div>
     <el-progress
       v-if="st?.status === 'downloading'"
       :percentage="st.progress"
@@ -139,15 +135,5 @@ onBeforeUnmount(() => off?.());
   display: flex;
   gap: 8px;
   margin-top: 12px;
-}
-.au-notes {
-  margin-top: 8px;
-  font-size: 13px;
-}
-.au-notes pre {
-  max-height: 140px;
-  margin: 4px 0 0;
-  overflow: auto;
-  white-space: pre-wrap;
 }
 </style>
