@@ -1,6 +1,6 @@
 package cn.callfans.admin.lite.cluster;
 
-import cn.callfans.admin.lite.team.LiteTeamServer;
+import cn.callfans.admin.lite.cluster.LiteClusterServer;
 import cn.callfans.commons.local.ISysUserService;
 import cn.callfans.framework.web.service.TokenService;
 import cn.callfans.framework.web.service.UserDetailsServiceImpl;
@@ -39,7 +39,7 @@ class LiteClusterApiTest {
         routes = mock(LiteClusterRouteService.class);
         devices = mock(LiteClusterDeviceService.class);
         LiteClusterEventService events = mock(LiteClusterEventService.class);
-        LiteTeamServer server = mock(LiteTeamServer.class);
+        LiteClusterServer server = mock(LiteClusterServer.class);
         when(server.isEnabled()).thenReturn(true);
         when(peers.authenticate(goodToken)).thenReturn(peer("node-a-0001", "operate"));
         when(peers.authenticate(viewToken)).thenReturn(peer("node-b-0002", "view"));

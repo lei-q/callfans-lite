@@ -1,7 +1,6 @@
 package cn.callfans.admin.lite.cluster;
 
 import cn.callfans.admin.lite.LiteStreamService;
-import cn.callfans.admin.lite.team.LiteTeamService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -26,34 +25,30 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 归属节点 / 主节点侧的集群投屏 WebSocket 入口：
+ * 归属节点侧的集群投屏 WebSocket 入口：
  * <ul>
- *   <li>{@code /team/cluster/ws/device/{deviceKey}}：集群对等节点（X-Cluster-Token 通过 ?token=）订阅本机设备实时流；</li>
- *   <li>{@code /team/cluster/ws/device-id/{deviceId}}：团队主机模式（X-Team-Token 请求头）订阅本机设备实时流。</li>
+ *   <li>{@code /team/cluster/ws/device/{deviceKey}}：集群对等节点（X-Cluster-Token 通过 ?token=）订阅本机设备实时流。</li>
  * </ul>
- * 两者都消费本机 {@link LiteStreamService} 签发的一次性票据，然后把会话包装成 WebSocketSession 交给现有投屏服务，
+ * 消费本机 {@link LiteStreamService} 签发的一次性票据，然后把会话包装成 WebSocketSession 交给现有投屏服务，
  * 复用 scrcpy 通道、慢观看者丢帧与 5 秒空闲关闭逻辑。
  */
 @Service
 public class LiteClusterWsHandler {
     private static final Logger log = LoggerFactory.getLogger(LiteClusterWsHandler.class);
     private static final String P_CLUSTER = "/team/cluster/ws/device/";
-    private static final String P_TEAM = "/team/cluster/ws/device-id/";
 
     private final LiteStreamService streams;
     private final LiteClusterPeerService peers;
     private final LiteClusterDeviceService devices;
-    private final LiteTeamService teams;
     private final ExecutorService starter = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "lite-cluster-stream-start"); t.setDaemon(true); return t;
     });
 
     public LiteClusterWsHandler(LiteStreamService streams, LiteClusterPeerService peers,
-                                LiteClusterDeviceService devices, LiteTeamService teams) {
+                                LiteClusterDeviceService devices) {
         this.streams = streams;
         this.peers = peers;
         this.devices = devices;
-        this.teams = teams;
     }
 
     // ------------------------------------------------------------------ 集群对等节点
@@ -83,40 +78,6 @@ public class LiteClusterWsHandler {
                     return true;
                 } catch (Exception e) {
                     log.debug("集群投屏握手失败：{}", e.toString());
-                    return deny(resp);
-                }
-            }
-            @Override public void afterHandshake(ServerHttpRequest req, ServerHttpResponse resp, WebSocketHandler h, Exception ex) { }
-        };
-    }
-
-    // ------------------------------------------------------------------ 团队主机模式
-
-    public HandshakeInterceptor teamAuth() {
-        return new HandshakeInterceptor() {
-            @Override
-            public boolean beforeHandshake(ServerHttpRequest req, ServerHttpResponse resp, WebSocketHandler h, Map<String, Object> attrs) {
-                try {
-                    String path = req.getURI().getRawPath();
-                    int i = path.indexOf(P_TEAM);
-                    if (i < 0) return deny(resp);
-                    String tail = path.substring(i + P_TEAM.length());
-                    if (tail.endsWith("/")) tail = tail.substring(0, tail.length() - 1);
-                    long deviceId = Long.parseLong(tail);
-                    String token = req.getHeaders().getFirst("X-Team-Token");
-                    LiteTeamService.Member member = teams.authenticate(token);
-                    if (member == null) return deny(resp);
-                    var q = UriComponentsBuilder.fromUri(req.getURI()).build().getQueryParams();
-                    int[] p = streams.consumeTicket(q.getFirst("ticket"), deviceId);
-                    if (p == null) return deny(resp);
-                    attrs.put("deviceId", deviceId);
-                    attrs.put("size", p[0]);
-                    attrs.put("fps", p[1]);
-                    attrs.put("baseline", "1".equals(q.getFirst("baseline")));
-                    attrs.put("readonly", !"operate".equalsIgnoreCase(member.permission()));
-                    return true;
-                } catch (Exception e) {
-                    log.debug("团队投屏握手失败：{}", e.toString());
                     return deny(resp);
                 }
             }

@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 浏览器 ↔ 远端节点实时投屏桥（本机后端发起出站 WSS，证书指纹固定）：
  * 浏览器发来的二进制控制帧原样转给归属节点 / 主节点；远端发来的文本(meta)/二进制(H264 wire)帧原样转给浏览器。
- * 支持两条远端链路：集群对等节点（/team/cluster/ws/device/{key}）与团队主机（/team/cluster/ws/device-id/{id}）。
+ * 远端链路：集群对等节点（/team/cluster/ws/device/{key}）。
  */
 @Service
 public class ClusterWsBridge {
@@ -64,26 +64,18 @@ public class ClusterWsBridge {
         Bridge old = bridges.put(browserSession.getId(), bridge);
         if (old != null) closeQuietly(old);
         URI uri;
-        boolean teamHeader = false;
         try {
             String base = rt.baseUrl().replaceFirst("^https://", "wss://").replaceFirst("^http://", "ws://");
             String ticket = enc(rt.ownerTicket());
-            if ("team".equals(rt.kind())) {
-                teamHeader = true;
-                uri = URI.create(base + "/team/cluster/ws/device-id/" + rt.deviceKey()
-                        + "?ticket=" + ticket + "&baseline=" + (baseline ? 1 : 0) + "&readonly=" + (readonly ? 1 : 0));
-            } else {
-                uri = URI.create(base + "/team/cluster/ws/device/" + enc(rt.deviceKey())
-                        + "?token=" + enc(rt.token()) + "&ticket=" + ticket
-                        + "&size=" + size + "&fps=" + fps + "&baseline=" + (baseline ? 1 : 0) + "&readonly=" + (readonly ? 1 : 0));
-            }
+            uri = URI.create(base + "/team/cluster/ws/device/" + enc(rt.deviceKey())
+                    + "?token=" + enc(rt.token()) + "&ticket=" + ticket
+                    + "&size=" + size + "&fps=" + fps + "&baseline=" + (baseline ? 1 : 0) + "&readonly=" + (readonly ? 1 : 0));
         } catch (Exception e) {
             closeBrowser(bridge, "投屏地址无效");
             return;
         }
         HttpClient client = peers.client(rt.fingerprint());
         WebSocket.Builder builder = client.newWebSocketBuilder();
-        if (teamHeader) builder.header("X-Team-Token", rt.token());
         ByteArrayOutputStream pending = new ByteArrayOutputStream();
         builder.buildAsync(uri, new WebSocket.Listener() {
             @Override

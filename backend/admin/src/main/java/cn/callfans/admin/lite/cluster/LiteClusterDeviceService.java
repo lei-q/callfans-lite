@@ -1,7 +1,6 @@
 package cn.callfans.admin.lite.cluster;
 
 import cn.callfans.admin.lite.LiteAdbDeviceService;
-import cn.callfans.admin.lite.team.LiteTeamCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -182,38 +181,22 @@ public class LiteClusterDeviceService {
         return null;
     }
 
-    /** 本机是否有这个设备的原生记录（不是从团队主机「拉到本机」的副本）。 */
+    /** 本机是否有这个设备的原生记录。 */
     public boolean isNativeLocalDevice(String key) {
         if (key == null) return false;
         try {
             Integer total = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_device WHERE deleted=0 AND is_real_phone='1' AND asset_source IN ('LOCAL_USB','LOCAL_LAN') AND device_code=?", Integer.class, key);
-            if (total == null || total == 0) return false;
-            return !isPulledOrphan(key);
+            return total != null && total > 0;
         } catch (Exception e) { return false; }
     }
 
-    /** 本机是否有该 key 的真机记录（可能是拉取到本机的副本）。 */
+    /** 本机是否有该 key 的真机记录。 */
     public boolean hasRealDeviceRow(String key) {
         if (key == null) return false;
         try {
             Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_device WHERE deleted=0 AND is_real_phone='1' AND asset_source IN ('LOCAL_USB','LOCAL_LAN') AND device_code=?", Integer.class, key);
             return n != null && n > 0;
         } catch (Exception e) { return false; }
-    }
-
-    /** 本机是否只有从团队主机拉取的设备副本（真正设备在别的节点）。 */
-    public boolean isPulledOrphan(String key) {
-        try {
-            Integer nativeCount = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM mobile_device d WHERE d.deleted=0 AND d.is_real_phone='1' AND d.asset_source IN ('LOCAL_USB','LOCAL_LAN') AND d.device_code=? "
-                            + "AND NOT EXISTS (SELECT 1 FROM lite_team_pulled p WHERE p.type='device' AND p.local_id=d.id)", Integer.class, key);
-            if (nativeCount != null && nativeCount > 0) return false;
-            Integer pulled = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM mobile_device d JOIN lite_team_pulled p ON p.type='device' AND p.local_id=d.id WHERE d.deleted=0 AND d.device_code=?", Integer.class, key);
-            return pulled != null && pulled > 0;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     public Long findLocalDeviceId(String key) {
@@ -237,7 +220,7 @@ public class LiteClusterDeviceService {
         list.sort(Comparator.comparing(LocalDevice::key));
         StringBuilder sb = new StringBuilder();
         for (LocalDevice d : list) sb.append(d.key()).append(':').append(d.status()).append(':').append(d.busy() ? '1' : '0').append('|');
-        return LiteTeamCodec.sha256Hex(sb.toString()).substring(0, 16);
+        return LiteClusterCodec.sha256Hex(sb.toString()).substring(0, 16);
     }
 
     public int deviceCount() { return sharedDeviceCount(); }
@@ -306,15 +289,6 @@ public class LiteClusterDeviceService {
         RefDevice old = refByNodeAndKey(nodeId, key);
         try { jdbc.update("DELETE FROM lite_cluster_device_ref WHERE node_id=? AND device_key=?", nodeId, key); } catch (Exception ignored) { }
         return old;
-    }
-
-    /** 本机从团队主机拉取到本机的设备副本 id（收到远端停止共享事件时也要断开这些 id 的投屏会话）。 */
-    public List<Long> pulledLocalDeviceIds(String key) {
-        if (key == null) return List.of();
-        try {
-            return jdbc.queryForList("SELECT d.id FROM mobile_device d JOIN lite_team_pulled p ON p.type='device' AND p.local_id=d.id "
-                    + "WHERE d.deleted=0 AND d.device_code=?", Long.class, key);
-        } catch (Exception e) { return List.of(); }
     }
 
     /** 聚合视图：本机设备 + 远端引用（带归属节点名称/在线状态与路由类型）。 */

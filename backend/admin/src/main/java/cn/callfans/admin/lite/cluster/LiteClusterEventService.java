@@ -99,9 +99,6 @@ public class LiteClusterEventService {
                 if (old != null) {
                     try { wsBridge.closeByDevice(old.id(), "设备已停止集群共享"); } catch (Exception ignored) { }
                 }
-                for (Long id : devices.pulledLocalDeviceIds(key)) {
-                    try { wsBridge.closeByDevice(id, "设备已停止集群共享"); } catch (Exception ignored) { }
-                }
             }
         }
         if (routes != null) {

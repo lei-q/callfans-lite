@@ -1,9 +1,8 @@
 <script lang="ts" setup>
 /**
  * 集群共享（多机集群）：
- *  - 本机节点：节点名 / 地址 / 指纹 / 集群端口开关；
- *  - 局域网发现 + 节点邀请串（CFC1.）加入、节点列表（在线/离线/延迟/权限/移除）；
- *  - 共享设备（本地 + 远端引用）在线投屏（USB 中继 / WiFi 直连）、路由表、离线记录。
+ * 顶部概览：本机节点状态、在线节点数、共享设备数与「邀请节点 / 加入集群」主操作；
+ * 三个 Tab：节点管理 / 共享设备 / 离线与审计（含折叠的技术诊断：设备路由表）。
  */
 import type {
   ClusterAuditPage,
@@ -48,8 +47,11 @@ defineOptions({ name: 'ClusterShare' });
 
 const { t } = useI18n();
 
+type TabName = 'devices' | 'logs' | 'nodes';
+
 const loading = ref(false);
 const busy = ref('');
+const activeTab = ref<TabName>('nodes');
 const status = ref<null | ClusterStatus>(null);
 const nodeName = ref('');
 const peers = ref<ClusterPeer[]>([]);
@@ -58,13 +60,27 @@ const devices = ref<ClusterDevice[]>([]);
 const discovered = ref<DiscoveredNode[]>([]);
 const invite = ref<null | ClusterInvite>(null);
 const inviteInput = ref('');
+const inviteDialogVisible = ref(false);
+const joinDialogVisible = ref(false);
+const logsDetailOpen = ref<string[]>([]);
+const technicalOpen = ref<string[]>([]);
 
-const events = ref<ClusterEventsPage>({ page: 1, records: [], size: 20, total: 0 });
+const events = ref<ClusterEventsPage>({
+  page: 1,
+  records: [],
+  size: 20,
+  total: 0,
+});
 const eventKind = ref('');
 const eventState = ref('');
 const eventPage = ref(1);
 
-const audit = ref<ClusterAuditPage>({ page: 1, records: [], size: 20, total: 0 });
+const audit = ref<ClusterAuditPage>({
+  page: 1,
+  records: [],
+  size: 20,
+  total: 0,
+});
 const auditPage = ref(1);
 
 const screenDevice = ref<null | Record<string, any>>(null);
@@ -100,18 +116,6 @@ function reasonLabel(r?: string) {
 }
 function typeLabel(tpe?: string) {
   return tpe === 'wifi' ? t('cluster.typeWifi') : t('cluster.typeUsb');
-}
-function routeLabel(rt?: string) {
-  switch (rt) {
-    case 'local':
-      return t('cluster.routeLocal');
-    case 'direct':
-      return t('cluster.routeDirect');
-    case 'cached':
-      return t('cluster.routeCached');
-    default:
-      return t('cluster.routeNone');
-  }
 }
 function stateLabel(s?: string) {
   if (s === 'ONLINE') return t('cluster.statusOnline');
@@ -155,7 +159,12 @@ async function loadAudit() {
 async function loadAll() {
   loading.value = true;
   try {
-    const [r] = await Promise.all([getClusterRoutesApi(), loadLive(), loadEvents(), loadAudit()]);
+    const [r] = await Promise.all([
+      getClusterRoutesApi(),
+      loadLive(),
+      loadEvents(),
+      loadAudit(),
+    ]);
     routes.value = r ?? [];
   } catch {
     // 请求拦截器已提示
@@ -186,6 +195,7 @@ async function generateInvite() {
   busy.value = 'invite';
   try {
     invite.value = await createClusterInviteApi({ hours: 24 });
+    inviteDialogVisible.value = true;
     await loadLive();
   } catch {
     // 已提示
@@ -204,6 +214,11 @@ async function copyInvite() {
   }
 }
 
+function openJoinDialog() {
+  inviteInput.value = '';
+  joinDialogVisible.value = true;
+}
+
 async function joinNode() {
   const inv = inviteInput.value.trim();
   if (!inv) {
@@ -214,7 +229,10 @@ async function joinNode() {
   try {
     const res: any = await joinClusterApi(inv);
     inviteInput.value = '';
-    ElMessage.success(t('cluster.joined', { name: res?.name || res?.nodeName || '' }));
+    joinDialogVisible.value = false;
+    ElMessage.success(
+      t('cluster.joined', { name: res?.name || res?.nodeName || '' }),
+    );
     await loadAll();
   } catch {
     // 已提示
@@ -277,11 +295,15 @@ async function refreshRoutes() {
 
 async function stopCluster() {
   try {
-    await ElMessageBox.confirm(t('cluster.stopClusterConfirm'), t('cluster.stopCluster'), {
-      confirmButtonText: t('cluster.stopCluster'),
-      cancelButtonText: t('common.cancel'),
-      type: 'warning',
-    });
+    await ElMessageBox.confirm(
+      t('cluster.stopClusterConfirm'),
+      t('cluster.stopCluster'),
+      {
+        confirmButtonText: t('cluster.stopCluster'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      },
+    );
   } catch {
     return;
   }
@@ -302,7 +324,9 @@ async function toggleShare(row: ClusterDevice, shared: boolean) {
   busy.value = `share:${row.deviceKey}`;
   try {
     await setClusterDeviceShareApi(row.deviceKey, shared);
-    ElMessage.success(shared ? t('cluster.sharedOn') : t('cluster.sharedOff'));
+    ElMessage.success(
+      shared ? t('cluster.sharedOn') : t('cluster.sharedOff'),
+    );
     await loadLive();
   } catch {
     // 已提示
@@ -355,66 +379,28 @@ onUnmounted(() => {
 <template>
   <Page auto-content-height>
     <div v-loading="loading" class="cluster-page">
-      <el-card shadow="never" class="cluster-card">
-        <template #header>
-          <div class="cluster-head">
-            <div>
-              <div class="cluster-title">{{ t('cluster.title') }}</div>
-              <div class="cluster-sub">{{ t('cluster.subtitle') }}</div>
+      <div class="cluster-overview">
+        <div class="cluster-overview__head">
+          <div>
+            <div class="cluster-overview__title">
+              {{ t('cluster.title') }}
+              <el-tag
+                v-if="status"
+                size="small"
+                :type="status.clusterEnabled ? 'success' : 'info'"
+              >
+                {{
+                  status.clusterEnabled
+                    ? t('cluster.clusterOn')
+                    : t('cluster.clusterOff')
+                }}
+              </el-tag>
             </div>
-            <el-tag v-if="status" :type="status.clusterEnabled ? 'success' : 'info'">
-              {{ status.clusterEnabled ? t('cluster.clusterOn') : t('cluster.clusterOff') }}
-            </el-tag>
-          </div>
-        </template>
-
-        <!-- 本机节点 -->
-        <section class="cluster-section">
-          <div class="cluster-section__title">{{ t('cluster.nodeSection') }}</div>
-          <div v-if="status" class="cluster-row">
-            <label class="cluster-label">{{ t('cluster.nodeName') }}</label>
-            <el-input
-              id="cluster-node-name"
-              v-model="nodeName"
-              class="cluster-name-input"
-              maxlength="40"
-              :placeholder="t('cluster.nodeNamePlaceholder')"
-            />
-            <el-button type="primary" :loading="busy === 'name'" @click="saveNodeName">
-              {{ t('cluster.saveName') }}
-            </el-button>
-            <el-button
-              v-if="status.clusterEnabled"
-              type="danger"
-              plain
-              :loading="busy === 'off'"
-              @click="stopCluster"
-            >
-              {{ t('cluster.stopCluster') }}
-            </el-button>
-          </div>
-          <div v-if="status" class="cluster-meta">
-            <span>{{ t('cluster.nodeId') }}：<code>{{ status.nodeId }}</code></span>
-            <span v-if="status.urls?.length">{{ t('cluster.nodeUrls') }}：{{ status.urls.join(' / ') }}</span>
-            <span v-if="status.fingerprint">{{ t('cluster.fingerprint') }}：<code>{{ shortId(status.fingerprint) }}</code></span>
-          </div>
-          <div v-if="status" class="cluster-stats">
-            <div class="cluster-stat">
-              <div class="cluster-stat__num">{{ status.onlinePeers }}/{{ status.totalPeers }}</div>
-              <div class="cluster-stat__label">{{ t('cluster.onlinePeers') }}</div>
-            </div>
-            <div class="cluster-stat">
-              <div class="cluster-stat__num">{{ status.sharedDevices }}</div>
-              <div class="cluster-stat__label">{{ t('cluster.sharedDevices') }}</div>
-            </div>
-            <div class="cluster-stat">
-              <div class="cluster-stat__num">{{ status.routes }}</div>
-              <div class="cluster-stat__label">{{ t('cluster.routes') }}</div>
+            <div class="cluster-overview__sub">
+              {{ t('cluster.overviewSubtitle') }}
             </div>
           </div>
-
-          <div class="cluster-section__title">{{ t('cluster.inviteSection') }}</div>
-          <div class="cluster-row">
+          <div class="cluster-overview__actions">
             <el-button
               type="primary"
               :icon="CopyDocument"
@@ -423,290 +409,617 @@ onUnmounted(() => {
             >
               {{ t('cluster.inviteBtn') }}
             </el-button>
-            <el-input
-              v-model="inviteInput"
-              class="cluster-invite-input"
-              :placeholder="t('cluster.joinPlaceholder')"
-              clearable
-            />
-            <el-button type="success" :loading="busy === 'join'" @click="joinNode">
+            <el-button type="success" plain @click="openJoinDialog">
               {{ t('cluster.joinBtn') }}
             </el-button>
           </div>
-          <div class="cluster-hint">{{ t('cluster.inviteHint') }}</div>
-          <div v-if="invite" class="cluster-invite">
-            <div class="cluster-invite__head">
-              <span>{{ t('cluster.inviteTitle') }}</span>
-              <el-button link type="primary" :icon="CopyDocument" @click="copyInvite">
-                {{ t('cluster.copy') }}
-              </el-button>
-            </div>
-            <el-input type="textarea" :rows="3" readonly :model-value="invite.invite" />
-            <div class="cluster-hint">
-              {{ t('cluster.expiresAt') }} {{ fmtTime(invite.expiresAt) }}
+        </div>
+        <div v-if="status" class="cluster-stats">
+          <div class="cluster-stat cluster-stat--node">
+            <div class="cluster-stat__label">{{ t('cluster.nodeSection') }}</div>
+            <div class="cluster-stat__num cluster-stat__num--text">
+              {{ status.name || '-' }}
             </div>
           </div>
+          <div class="cluster-stat">
+            <div class="cluster-stat__num">
+              {{ status.onlinePeers }}/{{ status.totalPeers }}
+            </div>
+            <div class="cluster-stat__label">{{ t('cluster.onlinePeers') }}</div>
+          </div>
+          <div class="cluster-stat">
+            <div class="cluster-stat__num">{{ status.sharedDevices }}</div>
+            <div class="cluster-stat__label">{{ t('cluster.sharedDevices') }}</div>
+          </div>
+        </div>
+      </div>
 
-          <div class="cluster-section__title">{{ t('cluster.discoverTitle') }}</div>
-          <div class="cluster-hint">{{ t('cluster.discoverHint') }}</div>
-          <el-table :data="discovered" size="small" class="cluster-table">
-            <template #empty>{{ t('cluster.noDiscovered') }}</template>
-            <el-table-column :label="t('cluster.discoverName')" prop="name" min-width="130" />
-            <el-table-column :label="t('cluster.discoverAddress')" min-width="180">
-              <template #default="{ row }">{{ row.host }}:{{ row.port }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerId')" min-width="150">
-              <template #default="{ row }"><code>{{ shortId(row.nodeId) }}</code></template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.fingerprint')" min-width="150">
-              <template #default="{ row }"><code>{{ shortId(row.fingerprint) }}</code></template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.discoverDevices')" prop="deviceCount" width="90" />
-            <el-table-column :label="t('cluster.discoverLastSeen')" width="160">
-              <template #default="{ row }">{{ fmtTime(row.seenAt) }}</template>
-            </el-table-column>
-          </el-table>
-        </section>
-
-        <!-- 集群节点 -->
-        <section class="cluster-section">
-          <div class="cluster-section__title">{{ t('cluster.peersSection') }}</div>
-          <el-table :data="peers" size="small" class="cluster-table">
-            <template #empty>{{ t('cluster.noPeers') }}</template>
-            <el-table-column :label="t('cluster.peerName')" prop="name" min-width="120" />
-            <el-table-column :label="t('cluster.peerId')" min-width="140">
-              <template #default="{ row }"><code>{{ shortId(row.nodeId) }}</code></template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerAddress')" prop="baseUrl" min-width="190" />
-            <el-table-column :label="t('cluster.peerStatus')" width="90">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.online ? 'success' : 'danger'">
-                  {{ row.online ? t('cluster.peerOnline') : t('cluster.peerOffline') }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerLatency')" width="90">
-              <template #default="{ row }">{{ row.latencyMs != null ? `${row.latencyMs}ms` : '-' }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerPermission')" width="150">
-              <template #default="{ row }">
-                <el-select
-                  :model-value="row.permission"
-                  size="small"
-                  :disabled="busy === row.nodeId"
-                  @change="(v: any) => changePermission(row, v)"
-                >
-                  <el-option value="operate" :label="t('cluster.peerPermOperate')" />
-                  <el-option value="view" :label="t('cluster.peerPermView')" />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerLastSeen')" width="160">
-              <template #default="{ row }">{{ fmtTime(row.lastSeenAt) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerAction')" width="90">
-              <template #default="{ row }">
-                <el-button
-                  link
-                  type="danger"
-                  :loading="busy === row.nodeId"
-                  @click="removePeer(row)"
-                >
-                  {{ t('cluster.removePeer') }}
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </section>
-
-        <!-- 共享设备 -->
-        <section class="cluster-section">
-          <div class="cluster-section__title">{{ t('cluster.devicesSection') }}</div>
-          <div class="cluster-hint">{{ t('cluster.devicesHint') }}</div>
-          <div class="cluster-hint">{{ t('cluster.devicesTaskHint') }}</div>
-          <el-table :data="devices" size="small" class="cluster-table">
-            <template #empty>{{ t('cluster.noDevices') }}</template>
-            <el-table-column :label="t('cluster.deviceName')" prop="name" min-width="130" />
-            <el-table-column :label="t('cluster.deviceKey')" prop="deviceKey" min-width="140" />
-            <el-table-column :label="t('cluster.deviceType')" width="100">
-              <template #default="{ row }">{{ typeLabel(row.connectionType) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.deviceOwner')" min-width="130">
-              <template #default="{ row }">
-                {{ row.self ? t('cluster.deviceSelf') : row.ownerName }}
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.deviceStatus')" width="140">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.status === 'ONLINE' ? 'success' : 'info'">
-                  {{ stateLabel(row.status) }}
-                </el-tag>
-                <el-tag v-if="row.busy" size="small" type="warning" class="cluster-busy-tag">
-                  {{ t('cluster.busy') }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.deviceRoute')" width="110">
-              <template #default="{ row }">{{ routeLabel(row.routeType) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.shareColumn')" width="110">
-              <template #default="{ row }">
-                <el-switch
-                  v-if="row.self"
-                  :model-value="row.shared !== false"
-                  :loading="busy === `share:${row.deviceKey}`"
-                  @change="(v: any) => toggleShare(row, v)"
+      <el-card shadow="never" class="cluster-card">
+        <el-tabs v-model="activeTab" class="cluster-tabs">
+          <!-- 节点管理 -->
+          <el-tab-pane :label="t('cluster.tabNodes')" name="nodes">
+            <section class="cluster-section">
+              <div class="cluster-section__title">
+                {{ t('cluster.nodeSection') }}
+              </div>
+              <div v-if="status" class="cluster-row">
+                <label class="cluster-label">
+                  {{ t('cluster.nodeName') }}
+                </label>
+                <el-input
+                  id="cluster-node-name"
+                  v-model="nodeName"
+                  class="cluster-name-input"
+                  maxlength="40"
+                  :placeholder="t('cluster.nodeNamePlaceholder')"
                 />
-                <span v-else class="cluster-muted">{{ t('cluster.sharedRemote') }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerAction')" width="100">
-              <template #default="{ row }">
                 <el-button
-                  size="small"
                   type="primary"
-                  :icon="VideoCamera"
-                  @click="openScreen(row)"
+                  :loading="busy === 'name'"
+                  @click="saveNodeName"
                 >
-                  {{ t('cluster.screen') }}
+                  {{ t('cluster.saveName') }}
                 </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </section>
+                <el-button
+                  v-if="status.clusterEnabled"
+                  type="danger"
+                  plain
+                  :loading="busy === 'off'"
+                  @click="stopCluster"
+                >
+                  {{ t('cluster.stopCluster') }}
+                </el-button>
+              </div>
+            </section>
 
-        <!-- 路由表 -->
-        <section class="cluster-section">
-          <div class="cluster-section__row">
-            <div class="cluster-section__title">{{ t('cluster.routesSection') }}</div>
+            <section class="cluster-section">
+              <div class="cluster-section__row">
+                <div class="cluster-section__title">
+                  {{ t('cluster.peersSection') }}
+                </div>
+              </div>
+              <el-table :data="peers" size="small" class="cluster-table">
+                <template #empty>{{ t('cluster.noPeers') }}</template>
+                <el-table-column
+                  :label="t('cluster.peerName')"
+                  min-width="150"
+                >
+                  <template #default="{ row }">
+                    <div>{{ row.name || '-' }}</div>
+                    <div class="cluster-muted">
+                      {{ shortId(row.nodeId) }}
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.peerAddress')"
+                  prop="baseUrl"
+                  min-width="190"
+                />
+                <el-table-column
+                  :label="t('cluster.peerStatus')"
+                  width="90"
+                >
+                  <template #default="{ row }">
+                    <el-tag
+                      size="small"
+                      :type="row.online ? 'success' : 'danger'"
+                    >
+                      {{
+                        row.online
+                          ? t('cluster.peerOnline')
+                          : t('cluster.peerOffline')
+                      }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.peerPermission')"
+                  width="150"
+                >
+                  <template #default="{ row }">
+                    <el-select
+                      :model-value="row.permission"
+                      size="small"
+                      :disabled="busy === row.nodeId"
+                      @change="(v: any) => changePermission(row, v)"
+                    >
+                      <el-option
+                        value="operate"
+                        :label="t('cluster.peerPermOperate')"
+                      />
+                      <el-option
+                        value="view"
+                        :label="t('cluster.peerPermView')"
+                      />
+                    </el-select>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.peerLastSeen')"
+                  width="160"
+                >
+                  <template #default="{ row }">
+                    {{ fmtTime(row.lastSeenAt) }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.peerAction')"
+                  width="90"
+                >
+                  <template #default="{ row }">
+                    <el-button
+                      link
+                      type="danger"
+                      :loading="busy === row.nodeId"
+                      @click="removePeer(row)"
+                    >
+                      {{ t('cluster.removePeer') }}
+                    </el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </section>
+
+            <section class="cluster-section">
+              <div class="cluster-section__row">
+                <div class="cluster-section__title">
+                  {{ t('cluster.discoverTitle') }}
+                </div>
+              </div>
+              <div class="cluster-hint">{{ t('cluster.discoverHint') }}</div>
+              <el-table :data="discovered" size="small" class="cluster-table">
+                <template #empty>{{ t('cluster.noDiscovered') }}</template>
+                <el-table-column
+                  :label="t('cluster.discoverName')"
+                  prop="name"
+                  min-width="130"
+                />
+                <el-table-column
+                  :label="t('cluster.discoverAddress')"
+                  min-width="180"
+                >
+                  <template #default="{ row }">
+                    {{ row.host }}:{{ row.port }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.discoverDevices')"
+                  prop="deviceCount"
+                  width="90"
+                />
+                <el-table-column
+                  :label="t('cluster.discoverLastSeen')"
+                  width="160"
+                >
+                  <template #default="{ row }">
+                    {{ fmtTime(row.seenAt) }}
+                  </template>
+                </el-table-column>
+              </el-table>
+            </section>
+
+            <el-collapse v-model="technicalOpen" class="cluster-collapse">
+              <el-collapse-item
+                :title="t('cluster.technicalDetails')"
+                name="technical"
+              >
+                <div v-if="status" class="cluster-meta">
+                  <span>
+                    {{ t('cluster.nodeId') }}：<code>{{ status.nodeId }}</code>
+                  </span>
+                  <span v-if="status.urls?.length">
+                    {{ t('cluster.nodeUrls') }}：
+                    {{ status.urls.join(' / ') }}
+                  </span>
+                  <span v-if="status.fingerprint">
+                    {{ t('cluster.fingerprint') }}：
+                    <code>{{ status.fingerprint }}</code>
+                  </span>
+                </div>
+              </el-collapse-item>
+            </el-collapse>
+          </el-tab-pane>
+
+          <!-- 共享设备 -->
+          <el-tab-pane :label="t('cluster.tabDevices')" name="devices">
+            <section class="cluster-section">
+              <div class="cluster-section__title">
+                {{ t('cluster.devicesSection') }}
+              </div>
+              <div class="cluster-hint">{{ t('cluster.devicesHint') }}</div>
+              <el-table :data="devices" size="small" class="cluster-table">
+                <template #empty>{{ t('cluster.noDevices') }}</template>
+                <el-table-column
+                  :label="t('cluster.deviceName')"
+                  min-width="150"
+                >
+                  <template #default="{ row }">
+                    <div>{{ row.name || '-' }}</div>
+                    <div class="cluster-muted">{{ row.deviceKey }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.deviceType')"
+                  width="110"
+                >
+                  <template #default="{ row }">
+                    {{ typeLabel(row.connectionType) }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.deviceOwner')"
+                  min-width="130"
+                >
+                  <template #default="{ row }">
+                    {{ row.self ? t('cluster.deviceSelf') : row.ownerName }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.deviceStatus')"
+                  width="150"
+                >
+                  <template #default="{ row }">
+                    <el-tag
+                      size="small"
+                      :type="row.status === 'ONLINE' ? 'success' : 'info'"
+                    >
+                      {{ stateLabel(row.status) }}
+                    </el-tag>
+                    <el-tag
+                      v-if="row.busy"
+                      size="small"
+                      type="warning"
+                      class="cluster-busy-tag"
+                    >
+                      {{ t('cluster.busy') }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.shareColumn')"
+                  width="110"
+                >
+                  <template #default="{ row }">
+                    <el-switch
+                      v-if="row.self"
+                      :model-value="row.shared !== false"
+                      :loading="busy === `share:${row.deviceKey}`"
+                      @change="(v: any) => toggleShare(row, v)"
+                    />
+                    <span v-else class="cluster-muted">
+                      {{ t('cluster.sharedRemote') }}
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.peerAction')"
+                  width="110"
+                >
+                  <template #default="{ row }">
+                    <el-button
+                      size="small"
+                      type="primary"
+                      :icon="VideoCamera"
+                      @click="openScreen(row)"
+                    >
+                      {{ t('cluster.screen') }}
+                    </el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </section>
+          </el-tab-pane>
+
+          <!-- 离线与审计 -->
+          <el-tab-pane :label="t('cluster.tabLogs')" name="logs">
+            <section class="cluster-section">
+              <div class="cluster-section__title">
+                {{ t('cluster.eventsSection') }}
+              </div>
+              <div class="cluster-row">
+                <label class="cluster-label">
+                  {{ t('cluster.eventKind') }}
+                </label>
+                <el-select v-model="eventKind" class="cluster-filter" clearable>
+                  <el-option value="" :label="t('cluster.eventAll')" />
+                  <el-option value="NODE" :label="t('cluster.eventNode')" />
+                  <el-option
+                    value="DEVICE"
+                    :label="t('cluster.eventDevice')"
+                  />
+                </el-select>
+                <label class="cluster-label">
+                  {{ t('cluster.eventState') }}
+                </label>
+                <el-select v-model="eventState" class="cluster-filter" clearable>
+                  <el-option value="" :label="t('cluster.eventAll')" />
+                  <el-option
+                    value="OFFLINE"
+                    :label="t('cluster.statusOffline')"
+                  />
+                  <el-option
+                    value="ONLINE"
+                    :label="t('cluster.statusOnline')"
+                  />
+                </el-select>
+                <el-button type="primary" @click="queryEvents">
+                  {{ t('cluster.query') }}
+                </el-button>
+              </div>
+              <el-table :data="events.records" size="small" class="cluster-table">
+                <template #empty>{{ t('cluster.noEvents') }}</template>
+                <el-table-column
+                  :label="t('cluster.eventTime')"
+                  width="160"
+                >
+                  <template #default="{ row }">
+                    {{ fmtTime(row.occurredAt) }}
+                  </template>
+                </el-table-column>
+                <el-table-column :label="t('cluster.eventKind')" width="80">
+                  <template #default="{ row }">
+                    {{
+                      row.kind === 'NODE'
+                        ? t('cluster.eventNode')
+                        : t('cluster.eventDevice')
+                    }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.eventTarget')"
+                  min-width="170"
+                >
+                  <template #default="{ row }">
+                    {{ row.targetName || row.targetId }}
+                    <span v-if="row.targetName" class="cluster-muted">
+                      （{{ row.targetId }}）
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.eventState')"
+                  width="90"
+                >
+                  <template #default="{ row }">
+                    <el-tag
+                      size="small"
+                      :type="
+                        row.state === 'ONLINE'
+                          ? 'success'
+                          : row.state === 'UNSHARED'
+                            ? 'warning'
+                            : 'danger'
+                      "
+                    >
+                      {{ stateLabel(row.state) }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column :label="t('cluster.peerName')" min-width="120">
+                  <template #default="{ row }">
+                    {{ row.ownerNodeName || row.ownerNodeId || '-' }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.eventReason')"
+                  min-width="120"
+                >
+                  <template #default="{ row }">
+                    {{ reasonLabel(row.reason) }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.eventDuration')"
+                  width="100"
+                >
+                  <template #default="{ row }">
+                    {{ fmtDuration(row.durationMs) }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.eventDetectedBy')"
+                  min-width="120"
+                >
+                  <template #default="{ row }">
+                    <code>{{ shortId(row.detectedBy) }}</code>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div class="cluster-pager">
+                <el-pagination
+                  layout="total, prev, pager, next"
+                  :total="events.total"
+                  :page-size="events.size"
+                  :current-page="events.page"
+                  @current-change="changeEventPage"
+                />
+              </div>
+            </section>
+
+            <section class="cluster-section">
+              <div class="cluster-section__title">
+                {{ t('cluster.auditSection') }}
+              </div>
+              <el-table :data="audit.records" size="small" class="cluster-table">
+                <template #empty>{{ t('cluster.noAudit') }}</template>
+                <el-table-column
+                  :label="t('cluster.auditTime')"
+                  width="160"
+                >
+                  <template #default="{ row }">
+                    {{ fmtTime(row.occurredAt) }}
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.auditNode')"
+                  min-width="130"
+                >
+                  <template #default="{ row }">
+                    {{ row.nodeName || row.nodeId }}
+                    <span
+                      v-if="row.nodeName && row.nodeName !== row.nodeId"
+                      class="cluster-muted"
+                    >
+                      （{{ shortId(row.nodeId) }}）
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column
+                  :label="t('cluster.auditAction')"
+                  prop="action"
+                  min-width="130"
+                />
+                <el-table-column
+                  :label="t('cluster.auditTarget')"
+                  prop="target"
+                  min-width="200"
+                />
+                <el-table-column
+                  :label="t('cluster.auditResult')"
+                  prop="result"
+                  min-width="150"
+                />
+              </el-table>
+              <div class="cluster-pager">
+                <el-pagination
+                  layout="total, prev, pager, next"
+                  :total="audit.total"
+                  :page-size="audit.size"
+                  :current-page="audit.page"
+                  @current-change="changeAuditPage"
+                />
+              </div>
+            </section>
+
+            <el-collapse v-model="logsDetailOpen" class="cluster-collapse">
+              <el-collapse-item
+                :title="`${t('cluster.routesSection')}（${t('cluster.technicalDetails')}）`"
+                name="routes"
+              >
+                <div class="cluster-section__row">
+                  <div class="cluster-hint">{{ t('cluster.noRoutes') }}</div>
+                  <el-button
+                    size="small"
+                    :icon="Refresh"
+                    :loading="busy === 'routes'"
+                    @click="refreshRoutes"
+                  >
+                    {{ t('cluster.refreshRoutes') }}
+                  </el-button>
+                </div>
+                <el-table :data="routes" size="small" class="cluster-table">
+                  <template #empty>{{ t('cluster.noRoutes') }}</template>
+                  <el-table-column
+                    :label="t('cluster.routeDevice')"
+                    min-width="180"
+                  >
+                    <template #default="{ row }">
+                      {{ row.deviceName || row.deviceKey }}
+                      <span v-if="row.deviceName" class="cluster-muted">
+                        （{{ row.deviceKey }}）
+                      </span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    :label="t('cluster.routeOwner')"
+                    prop="ownerName"
+                    min-width="120"
+                  />
+                  <el-table-column
+                    :label="t('cluster.routeDirect')"
+                    width="80"
+                  >
+                    <template #default="{ row }">
+                      {{ row.direct ? t('cluster.yes') : t('cluster.no') }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    :label="t('cluster.routePath')"
+                    prop="path"
+                    min-width="200"
+                  />
+                  <el-table-column
+                    :label="t('cluster.routeVerified')"
+                    width="160"
+                  >
+                    <template #default="{ row }">
+                      {{ fmtTime(row.verifiedAt) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    :label="t('cluster.routeExpires')"
+                    width="160"
+                  >
+                    <template #default="{ row }">
+                      {{ fmtTime(row.expiresAt) }}
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </el-collapse-item>
+            </el-collapse>
+          </el-tab-pane>
+        </el-tabs>
+      </el-card>
+
+      <el-dialog
+        v-model="inviteDialogVisible"
+        :title="t('cluster.inviteTitle')"
+        width="560px"
+      >
+        <p class="cluster-dialog-hint">{{ t('cluster.inviteHint') }}</p>
+        <div v-if="invite" class="cluster-invite">
+          <el-input
+            type="textarea"
+            :rows="4"
+            readonly
+            :model-value="invite.invite"
+          />
+          <div class="cluster-invite__foot">
+            <span class="cluster-hint">
+              {{ t('cluster.expiresAt') }} {{ fmtTime(invite.expiresAt) }}
+            </span>
             <el-button
-              size="small"
-              :icon="Refresh"
-              :loading="busy === 'routes'"
-              @click="refreshRoutes"
+              type="primary"
+              :icon="CopyDocument"
+              @click="copyInvite"
             >
-              {{ t('cluster.refreshRoutes') }}
+              {{ t('cluster.copy') }}
             </el-button>
           </div>
-          <el-table :data="routes" size="small" class="cluster-table">
-            <template #empty>{{ t('cluster.noRoutes') }}</template>
-            <el-table-column :label="t('cluster.routeDevice')" min-width="180">
-              <template #default="{ row }">
-                {{ row.deviceName || row.deviceKey }}
-                <span v-if="row.deviceName" class="cluster-muted">（{{ row.deviceKey }}）</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.routeOwner')" prop="ownerName" min-width="120" />
-            <el-table-column :label="t('cluster.routeDirect')" width="80">
-              <template #default="{ row }">{{ row.direct ? t('cluster.yes') : t('cluster.no') }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.routePath')" prop="path" min-width="200" />
-            <el-table-column :label="t('cluster.routeVerified')" width="160">
-              <template #default="{ row }">{{ fmtTime(row.verifiedAt) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.routeExpires')" width="160">
-              <template #default="{ row }">{{ fmtTime(row.expiresAt) }}</template>
-            </el-table-column>
-          </el-table>
-        </section>
+        </div>
+        <template #footer>
+          <el-button @click="inviteDialogVisible = false">
+            {{ t('common.close') }}
+          </el-button>
+        </template>
+      </el-dialog>
 
-        <!-- 离线记录 -->
-        <section class="cluster-section">
-          <div class="cluster-section__title">{{ t('cluster.eventsSection') }}</div>
-          <div class="cluster-row">
-            <label class="cluster-label">{{ t('cluster.eventKind') }}</label>
-            <el-select v-model="eventKind" class="cluster-filter" clearable>
-              <el-option value="" :label="t('cluster.eventAll')" />
-              <el-option value="NODE" :label="t('cluster.eventNode')" />
-              <el-option value="DEVICE" :label="t('cluster.eventDevice')" />
-            </el-select>
-            <label class="cluster-label">{{ t('cluster.eventState') }}</label>
-            <el-select v-model="eventState" class="cluster-filter" clearable>
-              <el-option value="" :label="t('cluster.eventAll')" />
-              <el-option value="OFFLINE" :label="t('cluster.statusOffline')" />
-              <el-option value="ONLINE" :label="t('cluster.statusOnline')" />
-            </el-select>
-            <el-button type="primary" @click="queryEvents">{{ t('cluster.query') }}</el-button>
-          </div>
-          <el-table :data="events.records" size="small" class="cluster-table">
-            <template #empty>{{ t('cluster.noEvents') }}</template>
-            <el-table-column :label="t('cluster.eventTime')" width="160">
-              <template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.eventKind')" width="80">
-              <template #default="{ row }">
-                {{ row.kind === 'NODE' ? t('cluster.eventNode') : t('cluster.eventDevice') }}
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.eventTarget')" min-width="170">
-              <template #default="{ row }">
-                {{ row.targetName || row.targetId }}
-                <span v-if="row.targetName" class="cluster-muted">（{{ row.targetId }}）</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.eventState')" width="90">
-              <template #default="{ row }">
-                <el-tag
-                  size="small"
-                  :type="row.state === 'ONLINE' ? 'success' : row.state === 'UNSHARED' ? 'warning' : 'danger'"
-                >
-                  {{ stateLabel(row.state) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.peerName')" min-width="120">
-              <template #default="{ row }">{{ row.ownerNodeName || row.ownerNodeId || '-' }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.eventReason')" min-width="120">
-              <template #default="{ row }">{{ reasonLabel(row.reason) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.eventDuration')" width="100">
-              <template #default="{ row }">{{ fmtDuration(row.durationMs) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.eventDetectedBy')" min-width="120">
-              <template #default="{ row }"><code>{{ shortId(row.detectedBy) }}</code></template>
-            </el-table-column>
-          </el-table>
-          <div class="cluster-pager">
-            <el-pagination
-              layout="total, prev, pager, next"
-              :total="events.total"
-              :page-size="events.size"
-              :current-page="events.page"
-              @current-change="changeEventPage"
-            />
-          </div>
-        </section>
-
-        <!-- 操作审计 -->
-        <section class="cluster-section">
-          <div class="cluster-section__title">{{ t('cluster.auditSection') }}</div>
-          <el-table :data="audit.records" size="small" class="cluster-table">
-            <template #empty>{{ t('cluster.noAudit') }}</template>
-            <el-table-column :label="t('cluster.auditTime')" width="160">
-              <template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.auditNode')" min-width="130">
-              <template #default="{ row }">
-                {{ row.nodeName || row.nodeId }}
-                <span v-if="row.nodeName && row.nodeName !== row.nodeId" class="cluster-muted">（{{ shortId(row.nodeId) }}）</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('cluster.auditAction')" prop="action" min-width="130" />
-            <el-table-column :label="t('cluster.auditTarget')" prop="target" min-width="200" />
-            <el-table-column :label="t('cluster.auditResult')" prop="result" min-width="150" />
-          </el-table>
-          <div class="cluster-pager">
-            <el-pagination
-              layout="total, prev, pager, next"
-              :total="audit.total"
-              :page-size="audit.size"
-              :current-page="audit.page"
-              @current-change="changeAuditPage"
-            />
-          </div>
-        </section>
-      </el-card>
+      <el-dialog
+        v-model="joinDialogVisible"
+        :title="t('cluster.joinDialogTitle')"
+        width="560px"
+      >
+        <p class="cluster-dialog-hint">{{ t('cluster.joinDialogHint') }}</p>
+        <el-input
+          v-model="inviteInput"
+          type="textarea"
+          :rows="4"
+          :placeholder="t('cluster.joinPlaceholder')"
+        />
+        <template #footer>
+          <el-button @click="joinDialogVisible = false">
+            {{ t('common.cancel') }}
+          </el-button>
+          <el-button
+            type="primary"
+            :loading="busy === 'join'"
+            @click="joinNode"
+          >
+            {{ t('cluster.joinBtn') }}
+          </el-button>
+        </template>
+      </el-dialog>
 
       <LiteScreen
         v-if="screenDevice"
@@ -726,30 +1039,87 @@ onUnmounted(() => {
   padding: 8px;
 }
 
-.cluster-card {
-  min-height: 100%;
+.cluster-overview {
+  padding: 16px 18px;
+  margin-bottom: 10px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
 }
 
-.cluster-head {
+.cluster-overview__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
 }
 
-.cluster-title {
+.cluster-overview__title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   font-size: 18px;
   font-weight: 600;
 }
 
-.cluster-sub {
+.cluster-overview__sub {
   margin-top: 4px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 
+.cluster-overview__actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cluster-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.cluster-stat {
+  min-width: 130px;
+  padding: 10px 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.cluster-stat--node {
+  min-width: 190px;
+}
+
+.cluster-stat__num {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.cluster-stat__num--text {
+  overflow: hidden;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cluster-stat__label {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.cluster-card {
+  min-height: 360px;
+}
+
+.cluster-tabs {
+  margin-top: -8px;
+}
+
 .cluster-section {
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .cluster-section__title {
@@ -786,16 +1156,11 @@ onUnmounted(() => {
   width: 220px;
 }
 
-.cluster-invite-input {
-  flex: 1;
-  min-width: 280px;
-}
-
 .cluster-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  margin-bottom: 8px;
+  margin-top: 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }
@@ -806,43 +1171,24 @@ onUnmounted(() => {
   color: var(--el-text-color-secondary);
 }
 
-.cluster-stats {
-  display: flex;
-  gap: 12px;
-  margin: 10px 0 18px;
-}
-
-.cluster-stat {
-  min-width: 130px;
-  padding: 10px 14px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
-}
-
-.cluster-stat__num {
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.cluster-stat__label {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
 .cluster-invite {
   padding: 10px;
-  margin-bottom: 12px;
+  margin-top: 8px;
   background: var(--el-fill-color-light);
   border-radius: 6px;
 }
 
-.cluster-invite__head {
+.cluster-invite__foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-top: 8px;
+}
+
+.cluster-dialog-hint {
+  margin: 0 0 10px;
   font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
 .cluster-table {
@@ -866,5 +1212,9 @@ onUnmounted(() => {
   display: flex;
   justify-content: flex-end;
   margin-top: 4px;
+}
+
+.cluster-collapse {
+  margin-top: 8px;
 }
 </style>

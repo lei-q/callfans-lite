@@ -1,7 +1,7 @@
 package cn.callfans.admin.lite.cluster;
 
 import cn.callfans.admin.lite.LiteAdbDeviceService;
-import cn.callfans.admin.lite.team.LiteTeamServer;
+import cn.callfans.admin.lite.cluster.LiteClusterServer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
@@ -33,8 +33,6 @@ final class ClusterTestSupport {
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT, device_code TEXT, device_name TEXT, asset_source TEXT, device_status TEXT, "
                 + "device_ip TEXT, device_port INTEGER, model TEXT, brand TEXT, system_version TEXT, is_real_phone TEXT, deleted INTEGER DEFAULT 0, "
                 + "arm_id INTEGER, node_id INTEGER, node_ip TEXT, create_time TEXT, creator_id TEXT, update_time TEXT)");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS lite_team_pulled ("
-                + "id INTEGER PRIMARY KEY AUTOINCREMENT, host_url TEXT, type TEXT, host_id INTEGER, local_id INTEGER, pulled_at INTEGER)");
         return jdbc;
     }
 
@@ -51,8 +49,8 @@ final class ClusterTestSupport {
         }
     }
 
-    static LiteTeamServer server(String url, String fingerprint) throws Exception {
-        LiteTeamServer s = mock(LiteTeamServer.class);
+    static LiteClusterServer server(String url, String fingerprint) throws Exception {
+        LiteClusterServer s = mock(LiteClusterServer.class);
         lenient().when(s.isEnabled()).thenReturn(true);
         lenient().when(s.urls()).thenReturn(java.util.List.of(url));
         lenient().when(s.fingerprint()).thenReturn(fingerprint);

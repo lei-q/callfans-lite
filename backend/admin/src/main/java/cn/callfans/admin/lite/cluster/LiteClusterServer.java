@@ -1,4 +1,4 @@
-package cn.callfans.admin.lite.team;
+package cn.callfans.admin.lite.cluster;
 
 import cn.callfans.admin.lite.LiteLanShareService;
 import jakarta.annotation.PreDestroy;
@@ -39,19 +39,19 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 团队共享（主机模式）的局域网入口：主机点「生成邀请码」时打开一个额外的 Tomcat 连接器
- * （HTTPS，自签证书，监听 0.0.0.0:{@code callfans.lite.team.port}，默认 13202）。
+ * 集群共享的局域网入口：生成节点邀请串或加入其它节点时打开一个额外的 Tomcat 连接器
+ * （HTTPS，自签证书，监听 0.0.0.0:{@code callfans.lite.cluster.port}，默认 13202）。
  * <ul>
- *   <li>该端口上<b>只</b>放行 {@code /team/**}，其余路径一律 404；主服务仍只监听 127.0.0.1。</li>
- *   <li>证书与「手机扫码观看」一样用 keytool 生成（独立文件 {@code team-tls.p12}），把证书 DER 的 SHA-256
- *       写进邀请串，成员端据此校验主机身份（防中间人）。</li>
- *   <li>「停止共享」或应用退出时关闭端口；重新开启时沿用证书（IP 变了才重新生成）。</li>
+ *   <li>该端口上<b>只</b>放行 {@code /team/**}（集群节点间接口 {@code /team/cluster/**}），其余路径一律 404；主服务仍只监听 127.0.0.1。</li>
+ *   <li>证书沿用原团队共享生成的 {@code team-tls.p12}（兼容已有集群节点指纹），把证书 DER 的 SHA-256
+ *       写进邀请串，对端节点据此校验本节点身份（防中间人）。</li>
+ *   <li>「关闭集群端口」或应用退出时关闭端口；重新开启时沿用证书（IP 变了才重新生成）。</li>
  * </ul>
  */
 @Component
 @ConditionalOnProperty(name = "callfans.lite.usb.enabled", havingValue = "true", matchIfMissing = true)
-public class LiteTeamServer {
-    private static final Log log = LogFactory.getLog(LiteTeamServer.class);
+public class LiteClusterServer {
+    private static final Log log = LogFactory.getLog(LiteClusterServer.class);
     private static final SecureRandom RND = new SecureRandom();
     private static final String ALIAS = "callfans-team";
 
@@ -62,8 +62,8 @@ public class LiteTeamServer {
     private volatile String fingerprint;
     private volatile List<String> urls = List.of();
 
-    public LiteTeamServer(ServletWebServerApplicationContext ctx,
-                          @Value("${callfans.lite.team.port:13202}") int port,
+    public LiteClusterServer(ServletWebServerApplicationContext ctx,
+                          @Value("${callfans.lite.cluster.port:${callfans.lite.team.port:13202}}") int port,
                           @Value("${callfans.home:${user.home}/.callfans}") String home) {
         this.ctx = ctx;
         this.port = port;
@@ -111,7 +111,7 @@ public class LiteTeamServer {
 
     public synchronized void enable() throws IOException {
         if (connector != null) return;
-        if (!(ctx.getWebServer() instanceof TomcatWebServer tws)) throw new IOException("当前 Web 服务器不支持团队共享");
+        if (!(ctx.getWebServer() instanceof TomcatWebServer tws)) throw new IOException("当前 Web 服务器不支持集群共享");
         List<String> lan = new ArrayList<>(LiteLanShareService.lanAddresses());
         Path dir = Paths.get(home, "config");
         Path p12 = dir.resolve("team-tls.p12"), passFile = dir.resolve("team-tls.pass");
@@ -132,7 +132,7 @@ public class LiteTeamServer {
         Path[] ks;
         if (advertised != null) {
             ks = new Path[]{p12, passFile};
-            log.info("团队共享沿用已有证书（指纹不变，SAN 可用地址：" + String.join(",", advertised) + "）");
+            log.info("集群共享沿用已有证书（指纹不变，SAN 可用地址：" + String.join(",", advertised) + "）");
         } else {
             // 没有旧证书，或旧证书不再覆盖当前任何局域网 IP（主机主 IP 变了/证书过期）：重新签发
             try { Files.deleteIfExists(p12); Files.deleteIfExists(passFile); Files.deleteIfExists(dir.resolve("team-tls.ips")); } catch (Exception ignored) { }
@@ -146,7 +146,7 @@ public class LiteTeamServer {
         try {
             fp = certFingerprint(ks[0], pass);
         } catch (Exception e) {
-            throw new IOException("读取团队共享证书失败：" + e.getMessage(), e);
+            throw new IOException("读取集群共享证书失败：" + e.getMessage(), e);
         }
         Connector c = new Connector("org.apache.coyote.http11.Http11NioProtocol");
         c.setPort(port);
@@ -167,7 +167,7 @@ public class LiteTeamServer {
             if (!c.getState().isAvailable()) c.start();
         } catch (Exception e) {
             try { c.destroy(); } catch (Exception ignored) { }
-            throw new IOException("无法在端口 " + port + " 上开启团队共享（端口可能被占用）：" + e.getMessage(), e);
+            throw new IOException("无法在端口 " + port + " 上开启集群共享（端口可能被占用）：" + e.getMessage(), e);
         }
         List<String> u = new ArrayList<>();
         for (String ip : advertised) {
@@ -178,7 +178,7 @@ public class LiteTeamServer {
         connector = c;
         fingerprint = fp;
         urls = List.copyOf(u);
-        log.info("团队共享已开启：0.0.0.0:" + port + "（HTTPS，只放行 /team/**）");
+        log.info("集群共享已开启：0.0.0.0:" + port + "（HTTPS，只放行 /team/**）");
     }
 
     public synchronized void disable() {
@@ -190,9 +190,9 @@ public class LiteTeamServer {
             c.stop();
             c.destroy();
         } catch (Exception e) {
-            log.warn("关闭团队共享端口时出错：" + e.getMessage());
+            log.warn("关闭集群共享端口时出错：" + e.getMessage());
         }
-        log.info("团队共享端口已关闭");
+        log.info("集群共享端口已关闭");
     }
 
     @PreDestroy
@@ -217,7 +217,7 @@ public class LiteTeamServer {
         String keytool = Paths.get(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name", "").toLowerCase().contains("win") ? "keytool.exe" : "keytool").toString();
         Process pr = new ProcessBuilder(keytool, "-genkeypair", "-alias", ALIAS, "-keyalg", "RSA", "-keysize", "2048",
-                "-sigalg", "SHA256withRSA", "-validity", "825", "-dname", "CN=CallFans Lite (Team)",
+                "-sigalg", "SHA256withRSA", "-validity", "825", "-dname", "CN=CallFans Lite (Cluster)",
                 "-ext", ext.toString(), "-keystore", p12.toString(), "-storetype", "PKCS12",
                 "-storepass", pw, "-keypass", pw).redirectErrorStream(true).start();
         String out = new String(pr.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -227,11 +227,11 @@ public class LiteTeamServer {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("生成团队共享证书被中断");
+            throw new IOException("生成集群共享证书被中断");
         }
         try { Files.setPosixFilePermissions(p12, PosixFilePermissions.fromString("rw-------")); } catch (UnsupportedOperationException ignored) { }
         writeOwnerOnly(san, want);
-        log.info("已生成团队共享 HTTPS 自签证书（SAN：" + want + "）：" + p12);
+        log.info("已生成集群共享 HTTPS 自签证书（SAN：" + want + "）：" + p12);
         return new Path[]{p12, pass};
     }
 
@@ -247,16 +247,16 @@ public class LiteTeamServer {
         KeyStore ks = KeyStore.getInstance("PKCS12");
         try (InputStream in = Files.newInputStream(p12)) { ks.load(in, pass.toCharArray()); }
         Certificate cert = ks.getCertificate(ALIAS);
-        if (cert == null) throw new IllegalStateException("找不到团队共享证书");
+        if (cert == null) throw new IllegalStateException("找不到集群共享证书");
         return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(cert.getEncoded()));
     }
 
-    /** 团队共享端口上只允许 /team/**，其余一律 404，防止把主应用暴露到局域网。 */
+    /** 集群共享端口上只允许 /team/**，其余一律 404，防止把主应用暴露到局域网。 */
     @Component
     @Order(Ordered.HIGHEST_PRECEDENCE)
-    public static class TeamPortFilter extends OncePerRequestFilter {
+    public static class ClusterPortFilter extends OncePerRequestFilter {
         private final int teamPort;
-        public TeamPortFilter(@Value("${callfans.lite.team.port:13202}") int teamPort) { this.teamPort = teamPort; }
+        public ClusterPortFilter(@Value("${callfans.lite.cluster.port:${callfans.lite.team.port:13202}}") int teamPort) { this.teamPort = teamPort; }
 
         @Override
         protected void doFilterInternal(HttpServletRequest req, HttpServletResponse resp, FilterChain chain) throws ServletException, IOException {

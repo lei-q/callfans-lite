@@ -38,11 +38,9 @@ public class ClusterDeviceRouter {
                 if (!"1".equals(String.valueOf(r.get("is_real_phone"))) || (!"LOCAL_USB".equals(src) && !"LOCAL_LAN".equals(src))) {
                     return null;    // 云机 / 盒子 / ARM 服务器设备不走集群真机路由
                 }
-                String key = String.valueOf(r.get("device_code"));
-                String type = "LOCAL_LAN".equals(src) ? "wifi" : "usb";
-                if (devices.ownsLocal(key)) return null;
-                if (!devices.isPulledOrphan(key)) return null;     // 本机原生设备只是离线：交给原有逻辑报离线
-                return remote(deviceId, key, type);
+                // 本机 mobile_device 记录（含历史上从团队主机拉取、现已作为本机普通数据的设备）都由本机逻辑处理；
+                // 远端节点设备走下面的虚拟引用 lite_cluster_device_ref。
+                return null;
             }
             LiteClusterDeviceService.RefDevice ref = devices.refById(deviceId);
             if (ref == null) return null;

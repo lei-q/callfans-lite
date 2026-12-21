@@ -1,6 +1,5 @@
 package cn.callfans.admin.lite.cluster;
 
-import cn.callfans.admin.lite.team.LiteTeamServer;
 import cn.callfans.commons.utils.SecurityUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,7 +16,7 @@ import java.util.*;
  * 集群控制面：
  * <ul>
  *   <li>{@code /social/cluster/**}：本机页面调用（需登录）；</li>
- *   <li>{@code /team/cluster/**}：节点之间调用（团队 HTTPS 端口 13202，只放行 /team/**，X-Cluster-Token 鉴权）。</li>
+ *   <li>{@code /team/cluster/**}：节点之间调用（集群 HTTPS 端口 13202，只放行 /team/**，X-Cluster-Token 鉴权）。</li>
  * </ul>
  */
 @RestController
@@ -29,12 +28,12 @@ public class LiteClusterController {
     private final LiteClusterRouteService routes;
     private final LiteClusterDeviceService devices;
     private final LiteClusterEventService events;
-    private final LiteTeamServer server;
+    private final LiteClusterServer server;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LiteClusterAuditService audit;
 
     public LiteClusterController(LiteClusterIdentity identity, LiteClusterPeerService peers, LiteClusterRouteService routes,
-                                 LiteClusterDeviceService devices, LiteClusterEventService events, LiteTeamServer server) {
+                                 LiteClusterDeviceService devices, LiteClusterEventService events, LiteClusterServer server) {
         this.identity = identity;
         this.peers = peers;
         this.routes = routes;

@@ -30,9 +30,6 @@ public class LiteAuthController {
     private LiteMenuAccess menuAccess;
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
-    @Autowired(required = false)
-    private cn.callfans.admin.lite.team.LiteTeamHostService teamHosts;
-
     public static class UserInfo<T> extends AjaxResult<T> {
         private SysUser user;
         private Set<String> roles;
@@ -42,10 +39,6 @@ public class LiteAuthController {
         private boolean platform;
         /** 当前登录身份的门户：consumer（个人）/ business（企业）。企业才显示分配入口 */
         private String realm;
-        /** 团队共享：当前用户是否正在查看某台主机的数据（active / teamName / hostUrl / permission） */
-        private java.util.Map<String, Object> hostMode;
-        public java.util.Map<String, Object> getHostMode() { return hostMode; }
-        public void setHostMode(java.util.Map<String, Object> hostMode) { this.hostMode = hostMode; }
         public SysUser getUser() { return user; }
         public void setUser(SysUser user) { this.user = user; }
         public Set<String> getRoles() { return roles; }
@@ -78,18 +71,6 @@ public class LiteAuthController {
         if (!idn.isEmpty() && idn.get(0).get("realm") != null) info.setRealm(String.valueOf(idn.get(0).get("realm")));
         info.setGrants(menuAccess.grants(user.getUserId()));
         info.setPlatform(menuAccess.hasPlatform(user.getUserId()));
-        java.util.Map<String, Object> hostMode = new java.util.LinkedHashMap<>();
-        hostMode.put("active", false);
-        if (teamHosts != null) {
-            var h = teamHosts.activeFor(user.getUserId());
-            if (h != null) {
-                hostMode.put("active", true);
-                hostMode.put("teamName", h.teamName());
-                hostMode.put("hostUrl", h.hostUrl());
-                hostMode.put("permission", h.permission());
-            }
-        }
-        info.setHostMode(hostMode);
         return info;
     }
 

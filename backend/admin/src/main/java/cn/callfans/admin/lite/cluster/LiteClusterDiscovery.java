@@ -1,6 +1,6 @@
 package cn.callfans.admin.lite.cluster;
 
-import cn.callfans.admin.lite.team.LiteTeamServer;
+import cn.callfans.admin.lite.cluster.LiteClusterServer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -31,7 +31,7 @@ public class LiteClusterDiscovery {
 
     private final LiteClusterPeerService peers;
     private final LiteClusterIdentity identity;
-    private final LiteTeamServer server;
+    private final LiteClusterServer server;
     private final int port;
     private final long intervalMs;
     private final boolean enabled;
@@ -41,11 +41,11 @@ public class LiteClusterDiscovery {
     private ScheduledExecutorService timer;
     private Thread listener;
 
-    public LiteClusterDiscovery(LiteClusterPeerService peers, LiteClusterIdentity identity, LiteTeamServer server,
+    public LiteClusterDiscovery(LiteClusterPeerService peers, LiteClusterIdentity identity, LiteClusterServer server,
                                 @Value("${callfans.lite.cluster.discovery-port:13203}") int port,
                                 @Value("${callfans.lite.cluster.discovery-ms:3000}") long intervalMs,
                                 @Value("${callfans.lite.cluster.discovery-enabled:true}") boolean enabled,
-                                @Value("${callfans.lite.team.port:13202}") int teamPort) {
+                                @Value("${callfans.lite.cluster.port:${callfans.lite.team.port:13202}}") int teamPort) {
         this.peers = peers;
         this.identity = identity;
         this.server = server;

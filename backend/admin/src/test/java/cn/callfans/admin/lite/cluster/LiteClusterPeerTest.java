@@ -1,6 +1,6 @@
 package cn.callfans.admin.lite.cluster;
 
-import cn.callfans.admin.lite.team.LiteTeamServer;
+import cn.callfans.admin.lite.cluster.LiteClusterServer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -37,7 +37,7 @@ class LiteClusterPeerTest {
     void inviteConsumedOnceAndMutualTokensWork() throws Exception {
         JdbcTemplate jdbc = ClusterTestSupport.db();
         LiteClusterIdentity idA = new LiteClusterIdentity(jdbc, "node-a", "node-a-id-0001");
-        LiteTeamServer srvA = ClusterTestSupport.server("https://172.25.59.1:13202", ClusterTestSupport.fp('a'));
+        LiteClusterServer srvA = ClusterTestSupport.server("https://172.25.59.1:13202", ClusterTestSupport.fp('a'));
         LiteClusterPeerService peersA = new LiteClusterPeerService(jdbc, idA, srvA);
 
         LiteClusterPeerService.InviteView inv = peersA.createInvite(1L, 24L);
@@ -69,7 +69,7 @@ class LiteClusterPeerTest {
     void joinClientStoresPeerWithOutboundAndInboundTokens() throws Exception {
         JdbcTemplate jdbcB = ClusterTestSupport.db();
         LiteClusterIdentity idB = new LiteClusterIdentity(jdbcB, "leiq-mac", "node-b-id-0002");
-        LiteTeamServer srvB = ClusterTestSupport.server("https://172.25.59.2:13202", ClusterTestSupport.fp('b'));
+        LiteClusterServer srvB = ClusterTestSupport.server("https://172.25.59.2:13202", ClusterTestSupport.fp('b'));
         LiteClusterPeerService peersB = spy(new LiteClusterPeerService(jdbcB, idB, srvB));
 
         AtomicReference<String> tokenForPeerSent = new AtomicReference<>();

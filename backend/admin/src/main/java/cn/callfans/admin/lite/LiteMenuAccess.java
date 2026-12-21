@@ -14,9 +14,7 @@ import java.util.*;
 @Component
 public class LiteMenuAccess {
     private static final ObjectMapper JSON = new ObjectMapper();
-    /** 「团队共享」菜单（随包新增、与 OneCloud 无关）：所有登录用户都能看到，不区分个人 / 企业账号。 */
-    public static final long TEAM_MENU_ID = 3075L;
-    /** 「集群共享」菜单（多机集群，同样所有登录用户可见）。 */
+    /** 「集群共享」菜单（多机集群，随包新增、与 OneCloud 无关）：所有登录用户都能看到，不区分个人 / 企业账号。 */
     public static final long CLUSTER_MENU_ID = 3076L;
     private final JdbcTemplate jdbc;
     private final cn.callfans.framework.local.LocalMenuService catalog;
@@ -66,14 +64,14 @@ public class LiteMenuAccess {
                 String[] roles = JSON.readValue(String.valueOf(row.get("roles")), String[].class);
                 if (roles.length > 0) {
                     Set<Long> ids = personalMenuIds(Arrays.asList(roles));
-                    if (!ids.isEmpty()) { ids.add(TEAM_MENU_ID); ids.add(CLUSTER_MENU_ID); }
+                    if (!ids.isEmpty()) ids.add(CLUSTER_MENU_ID);
                     return ids;
                 }
             }
             if (row.get("menu_ids") == null) return Collections.emptySet();
             Set<Long> out = new HashSet<>();
             for (long id : JSON.readValue(String.valueOf(row.get("menu_ids")), long[].class)) out.add(id);
-            if (!out.isEmpty()) { out.add(TEAM_MENU_ID); out.add(CLUSTER_MENU_ID); }
+            if (!out.isEmpty()) out.add(CLUSTER_MENU_ID);
             return out;
         } catch (Exception e) {
             return Collections.emptySet();   // 快照损坏：宁可什么都不给，也不要放开

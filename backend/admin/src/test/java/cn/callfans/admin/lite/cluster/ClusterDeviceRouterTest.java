@@ -44,15 +44,6 @@ class ClusterDeviceRouterTest {
         Long nativeId = jdbc.queryForObject("SELECT id FROM mobile_device WHERE device_code='NATIVE-OFF'", Long.class);
         assertNull(router.resolve(nativeId));
 
-        // 从主机拉取到本机的设备副本：归属远端节点
-        ClusterTestSupport.localDevice(jdbc, "USB-1", "Pulled Pixel", "LOCAL_USB", "ONLINE");
-        Long pulledId = jdbc.queryForObject("SELECT id FROM mobile_device WHERE device_code='USB-1'", Long.class);
-        jdbc.update("INSERT INTO lite_team_pulled (host_url, type, host_id, local_id, pulled_at) VALUES ('https://host:13202','device',7,?,?)", pulledId, System.currentTimeMillis());
-        ClusterDeviceRouter.RemoteTarget pulled = router.resolve(pulledId);
-        assertNotNull(pulled);
-        assertTrue(pulled.resolvable());
-        assertEquals("USB-1", pulled.deviceKey());
-
         // 云机设备不走集群路由
         jdbc.update("INSERT INTO mobile_device (device_code, device_name, asset_source, device_status, is_real_phone, deleted) VALUES ('cloud-1','Cloud','CLOUD_PHONE','ONLINE','0',0)");
         Long cloudId = jdbc.queryForObject("SELECT id FROM mobile_device WHERE device_code='cloud-1'", Long.class);

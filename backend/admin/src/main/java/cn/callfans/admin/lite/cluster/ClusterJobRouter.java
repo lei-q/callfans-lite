@@ -236,7 +236,6 @@ public class ClusterJobRouter {
 
     private boolean considerRemote(String phone) {
         try {
-            if (devices.isPulledOrphan(phone)) return true;
             Integer refs = jdbc.queryForObject("SELECT COUNT(*) FROM lite_cluster_device_ref WHERE device_key = ?", Integer.class, phone);
             if (refs != null && refs > 0) return true;
             if (devices.hasRealDeviceRow(phone)) return false;

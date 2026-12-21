@@ -1,10 +1,13 @@
 package cn.callfans.admin.lite.cluster;
 
-import cn.callfans.admin.lite.team.LiteTeamCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 /**
@@ -15,6 +18,9 @@ import java.util.List;
 public final class LiteClusterCodec {
     public static final String PREFIX = "CFC1.";
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final SecureRandom RND = new SecureRandom();
+    /** 邀请码字符集：去掉容易混淆的 0/O/1/I/L，32 个字符，8 位约 40 bit 熵。 */
+    private static final char[] CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789".toCharArray();
 
     private LiteClusterCodec() { }
 
@@ -65,9 +71,31 @@ public final class LiteClusterCodec {
         return new NodeInvite(name, nodeId, code, List.copyOf(urls), fp);
     }
 
-    public static String sha256(String s) { return LiteTeamCodec.sha256Hex(s); }
-    public static String randomCode(int len) { return LiteTeamCodec.randomCode(len); }
-    public static String randomToken() { return LiteTeamCodec.randomToken(); }
+    public static String sha256Hex(String s) {
+        return sha256Hex(s == null ? new byte[0] : s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static String sha256Hex(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static String sha256(String s) { return sha256Hex(s); }
+
+    public static String randomCode(int len) {
+        char[] out = new char[len];
+        for (int i = 0; i < len; i++) out[i] = CODE_CHARS[RND.nextInt(CODE_CHARS.length)];
+        return new String(out);
+    }
+
+    public static String randomToken() {
+        byte[] b = new byte[32];
+        RND.nextBytes(b);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    }
 
     public static NodeInfo nodeInfo(JsonNode n) {
         if (n == null || !n.isObject()) return null;

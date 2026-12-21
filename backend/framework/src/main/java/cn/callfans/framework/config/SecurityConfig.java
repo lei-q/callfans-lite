@@ -129,7 +129,7 @@ public class SecurityConfig {
                                 "/social/feishu/oauth/callback",
                                 // 平台账号登录 / 注册 / 找回密码（Lite；接口内部只接受本机回环请求）
                                 "/auth/cloud/**",
-                                // 团队共享主机对外接口（只在团队端口 HTTPS 放行 /team/**；控制器自己校验邀请码 / 成员令牌）
+                                // 集群节点间对外接口（只在集群 HTTPS 端口放行 /team/**；控制器自己校验节点令牌）
                                 "/team/**",
                                 // AIBOX 容器 adbd(5555) 重启：供任务执行侧/运维不带 token 直接调用
                                 "/social/device/adbd/restart",

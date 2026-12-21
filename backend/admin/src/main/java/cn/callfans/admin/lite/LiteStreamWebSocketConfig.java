@@ -55,12 +55,10 @@ public class LiteStreamWebSocketConfig implements WebSocketConfigurer {
         // 手机扫码观看：凭令牌，只读，固定 720 / 30fps（软解 + WebGL 渲染下手机也跟得上）；Origin 必须与 Host 一致（同源页面）
         registry.addHandler(new LanHandler(), "/lan-ws/*").addInterceptors(new LanAuth()).setAllowedOriginPatterns("*");
         registry.addHandler(relay.new Handler(), "/lan-bgs/*").addInterceptors(new BgsAuth()).setAllowedOriginPatterns("*");
-        // 集群/团队主机侧的实时投屏入口（走团队 HTTPS 端口 13202，由对端节点或团队成员带令牌订阅）
+        // 集群归属节点侧的实时投屏入口（走集群 HTTPS 端口 13202，由对端节点带令牌订阅）
         if (clusterWsHandler != null) {
             registry.addHandler(clusterWsHandler.handler(), "/team/cluster/ws/device/*")
                     .addInterceptors(clusterWsHandler.clusterAuth()).setAllowedOriginPatterns("*");
-            registry.addHandler(clusterWsHandler.handler(), "/team/cluster/ws/device-id/*")
-                    .addInterceptors(clusterWsHandler.teamAuth()).setAllowedOriginPatterns("*");
         }
     }
 

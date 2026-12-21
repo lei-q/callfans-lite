@@ -27,10 +27,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 远端设备请求代理（排在 {@code LiteTeamProxyFilter} 之后）：
- * {@code /social/lite/device/{id}/**} 若设备归属远端节点：
+ * 远端设备请求代理：{@code /social/lite/device/{id}/**} 若设备归属远端节点：
  * <ul>
- *   <li>注意：若有启用的数据主节点，LiteTeamProxyFilter(Order 0) 已经把整个 /social/** 转发过去，不会走到这里；</li>
  *   <li>WiFi（ip:port）设备且投屏/控制类接口：先尝试本机 adb 直连，成功则放行给本机现有控制器；</li>
  *   <li>否则（USB 或 WiFi 直连失败）代理到归属节点 {@code /team/cluster/api/device/{key}/**}；</li>
  *   <li>stream-ticket 响应里的票据记到本机映射并改写 path，使浏览器仍连本机 {@code /lite-ws/device/{id}}。</li>

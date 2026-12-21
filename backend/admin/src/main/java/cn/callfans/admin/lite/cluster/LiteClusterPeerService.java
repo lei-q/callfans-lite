@@ -1,8 +1,5 @@
 package cn.callfans.admin.lite.cluster;
 
-import cn.callfans.admin.lite.team.LiteTeamHostService;
-import cn.callfans.admin.lite.team.LiteTeamRules;
-import cn.callfans.admin.lite.team.LiteTeamServer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -11,10 +8,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.SecureRandom;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,11 +53,11 @@ public class LiteClusterPeerService {
 
     private final JdbcTemplate jdbc;
     private final LiteClusterIdentity identity;
-    private final LiteTeamServer server;
+    private final LiteClusterServer server;
     private final Map<String, HttpClient> clients = new ConcurrentHashMap<>();
     private final Map<String, Long> lastSeenWrite = new ConcurrentHashMap<>();
 
-    public LiteClusterPeerService(JdbcTemplate jdbc, LiteClusterIdentity identity, LiteTeamServer server) {
+    public LiteClusterPeerService(JdbcTemplate jdbc, LiteClusterIdentity identity, LiteClusterServer server) {
         this.jdbc = jdbc;
         this.identity = identity;
         this.server = server;
@@ -62,7 +65,7 @@ public class LiteClusterPeerService {
 
     public LiteClusterIdentity identity() { return identity; }
 
-    /** 本节点对外的身份信息（节点关闭团队/集群端口时 urls/fingerprint 可能为空）。 */
+    /** 本节点对外的身份信息（节点关闭集群端口时 urls/fingerprint 可能为空）。 */
     public LiteClusterCodec.NodeInfo selfInfo() {
         identity.ensure();
         boolean on = server != null && server.isEnabled();
@@ -143,7 +146,7 @@ public class LiteClusterPeerService {
                     LiteClusterCodec.NodeInfo peerInfo = LiteClusterCodec.nodeInfo(j.path("node"));
                     if (token.isEmpty()) throw new IllegalStateException("对端节点返回的数据不完整");
                     if (peerInfo == null) peerInfo = new LiteClusterCodec.NodeInfo(inv.nodeId(), inv.nodeName(), List.of(url), inv.fingerprint());
-                    String permission = LiteTeamRules.normalizePermission(j.path("permission").asText("operate"));
+                    String permission = normalizePermission(j.path("permission").asText("operate"));
                     upsertPeerRaw(inv.nodeId(), peerInfo.name(), url, inv.fingerprint(), token, LiteClusterCodec.sha256(tokenForPeer), permission, true);
                     log.info("已加入集群节点「{}」（{}）", peerInfo.name(), url);
                     return view(byNodeId(inv.nodeId()));
@@ -204,7 +207,7 @@ public class LiteClusterPeerService {
     }
 
     public static boolean methodAllowed(String permission, String method, String deviceSuffix) {
-        if (!LiteTeamRules.PERM_VIEW.equals(LiteTeamRules.normalizePermission(permission))) return true;
+        if (!PERM_VIEW.equals(normalizePermission(permission))) return true;
         String m = method == null ? "" : method.toUpperCase();
         if ("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m)) return true;
         return "POST".equals(m) && deviceSuffix != null && deviceSuffix.endsWith("/stream-ticket");
@@ -255,7 +258,7 @@ public class LiteClusterPeerService {
     }
 
     public void updatePermission(String nodeId, String permission) {
-        String perm = LiteTeamRules.normalizePermission(permission);
+        String perm = normalizePermission(permission);
         int n = jdbc.update("UPDATE lite_cluster_peer SET permission = ?, updated_at = ? WHERE node_id = ? AND status = 'active'",
                 perm, System.currentTimeMillis(), nodeId);
         if (n == 0) throw new IllegalArgumentException("没有这个节点");
@@ -280,7 +283,7 @@ public class LiteClusterPeerService {
         String name = info.name() == null || info.name().isBlank() ? info.nodeId() : info.name();
         if (name.length() > 80) name = name.substring(0, 80);
         upsertPeerRaw(info.nodeId(), name, info.urls().get(0), info.fingerprint(), tokenOut, LiteClusterCodec.sha256(tokenForPeer),
-                LiteTeamRules.normalizePermission(permission), online);
+                normalizePermission(permission), online);
     }
 
     private void upsertPeerRaw(String nodeId, String name, String baseUrl, String fingerprint, String tokenOut, String tokenInHash,
@@ -294,6 +297,38 @@ public class LiteClusterPeerService {
         } else {
             jdbc.update("UPDATE lite_cluster_peer SET name = ?, base_url = ?, fingerprint = ?, token_out = ?, token_in_hash = ?, permission = ?, status = 'active', online = ?, updated_at = ? WHERE node_id = ?",
                     trim(name, 80), trim(baseUrl, 255), fingerprint, tokenOut, tokenInHash, permission, online ? 1 : 0, now, nodeId);
+        }
+    }
+
+    public static final String PERM_VIEW = "view";
+    public static final String PERM_OPERATE = "operate";
+
+    public static String normalizePermission(String p) {
+        return PERM_VIEW.equalsIgnoreCase(p == null ? "" : p.trim()) ? PERM_VIEW : PERM_OPERATE;
+    }
+
+    /** 固定证书指纹的 HTTPS 客户端：只信任指纹与邀请串一致的节点证书。 */
+    public static HttpClient buildPinnedClient(String fp) {
+        try {
+            TrustManager tm = new X509TrustManager() {
+                @Override
+                public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                    if (chain == null || chain.length == 0) throw new CertificateException("节点没有提供证书");
+                    String actual = LiteClusterCodec.sha256Hex(chain[0].getEncoded());
+                    if (!actual.equalsIgnoreCase(fp)) throw new CertificateException("节点证书指纹不匹配（可能不是原来的节点）");
+                }
+                @Override
+                public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                    throw new CertificateException("不支持");
+                }
+                @Override
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            };
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(null, new TrustManager[]{tm}, new SecureRandom());
+            return HttpClient.newBuilder().sslContext(sc).connectTimeout(Duration.ofSeconds(4)).build();
+        } catch (Exception e) {
+            throw new IllegalStateException("初始化节点连接失败");
         }
     }
 
@@ -316,7 +351,7 @@ public class LiteClusterPeerService {
 
     public HttpClient client(String fingerprint) {
         String fp = fingerprint == null ? "" : fingerprint.toLowerCase();
-        return clients.computeIfAbsent(fp, LiteTeamHostService::buildPinnedClient);
+        return clients.computeIfAbsent(fp, LiteClusterPeerService::buildPinnedClient);
     }
 
     public HttpResult call(Peer p, String method, String path, String jsonBody, int timeoutSec) {
