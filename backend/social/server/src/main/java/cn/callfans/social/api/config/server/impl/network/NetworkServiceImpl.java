@@ -1547,11 +1547,14 @@ public class NetworkServiceImpl implements NetworkService {
             throw new BusinessException(message);
         }
         MobileNetwork bean = BeanUtil.toBean(dto, MobileNetwork.class);
-        // 把空 username/password 显式写 ""，与新增保持一致
-        if (StrUtil.isBlank(bean.getUsername())) bean.setUsername("");
-        if (StrUtil.isBlank(bean.getPassword())) bean.setPassword("");
+        // 更新接口只可能修改部分字段：先把原代理四元组带过来，避免 updateById 把 username/password
+        // 覆盖成 ""（Lite 批量编辑只传 area/agreement/expirationTime，会把凭据清空导致启用代理认证失败）。
+        bean.setProxyLinkIp(mobileNetwork.getProxyLinkIp());
+        bean.setProxyLinkPort(mobileNetwork.getProxyLinkPort());
+        bean.setUsername(mobileNetwork.getUsername() == null ? "" : mobileNetwork.getUsername());
+        bean.setPassword(mobileNetwork.getPassword() == null ? "" : mobileNetwork.getPassword());
         bean.setNetworkStatus(LEISURE);
-        // 代理四元组回填（与新增一致，覆盖 BeanUtil 缺失/为空字段）
+        // 传入新链接时用解析结果覆盖；链接未带凭据则保留原凭据
         if (StrUtil.isNotBlank(parsed.getProxyLinkIp())) bean.setProxyLinkIp(parsed.getProxyLinkIp());
         if (StrUtil.isNotBlank(parsed.getProxyLinkPort())) bean.setProxyLinkPort(parsed.getProxyLinkPort());
         if (StrUtil.isNotBlank(parsed.getUsername())) bean.setUsername(parsed.getUsername());
@@ -2049,14 +2052,25 @@ public class NetworkServiceImpl implements NetworkService {
         //
         // 平台允许 socks5:// / http:// / https:// 前缀入库，下发时必须剥离前缀再切分，
         // 否则 parts[0] 会拿到协议名（如 "socks5"）而误把"协议"当 host。
-        String linkForParse = networkLink;
+        // 落库的四元组兜底：Lite/表单允许把 host/port/user/pass 分字段保存，
+        // networkLink 可能只有 host:port（甚至只有协议链接），不能只看链接解析结果。
+        String storedHost = StrUtil.isNotBlank(mobileNetwork.getProxyLinkIp())
+                ? mobileNetwork.getProxyLinkIp() : mobileNetwork.getIp();
+        String storedPort = mobileNetwork.getProxyLinkPort();
+        String storedUser = mobileNetwork.getUsername();
+        String storedPass = mobileNetwork.getPassword();
+
+        String linkForParse = networkLink == null ? "" : networkLink;
         int schemeIdx = linkForParse.indexOf("://");
         if (schemeIdx >= 0) {
             linkForParse = linkForParse.substring(schemeIdx + 3);
         }
-        String[] parts = linkForParse.split(":");
+        while (linkForParse.startsWith("/")) {
+            linkForParse = linkForParse.substring(1);
+        }
+        String[] parts = linkForParse.split(":", -1);
 
-        if (parts.length >= 2) {
+        if (parts.length >= 2 && StrUtil.isNotBlank(parts[0]) && StrUtil.isNotBlank(parts[1])) {
             host = parts[0];
 
             // 尝试解析端口
@@ -2086,6 +2100,16 @@ public class NetworkServiceImpl implements NetworkService {
                     throw new BusinessException(message);
                 }
             }
+        } else if (StrUtil.isNotBlank(storedHost) && StrUtil.isNotBlank(storedPort)) {
+            // 链接为空/不完整时，用落库的代理四元组兜底（兼容分开录入或仅保存链接识别结果的场景）
+            host = storedHost.trim();
+            try {
+                port = Integer.parseInt(storedPort.trim());
+            } catch (NumberFormatException ex) {
+                String message = messageSource.getMessage("port.number.format.error",
+                        null, "端口号格式错误", LocaleContextHolder.getLocale());
+                throw new BusinessException(message);
+            }
         } else {
             String message = messageSource.getMessage("network.link.format.error",
                     null, "网络链接格式错误，缺少主机或端口信息", LocaleContextHolder.getLocale());
@@ -2105,6 +2129,13 @@ public class NetworkServiceImpl implements NetworkService {
                         null, "网络链接格式错误，无法解析用户名和密码", LocaleContextHolder.getLocale());
                 throw new BusinessException(message);
             }
+        }
+        // 链接里没带凭据（如仅 host:port）时回退到落库的用户名/密码
+        if (StrUtil.isBlank(user) && StrUtil.isNotBlank(storedUser)) {
+            user = storedUser;
+        }
+        if (StrUtil.isBlank(pass) && StrUtil.isNotBlank(storedPass)) {
+            pass = storedPass;
         }
 
         // 容错模式：逐台下发，单台失败不中断整批；OFFLINE/失败设备写 pending 待开机后补发
@@ -2313,6 +2344,10 @@ public class NetworkServiceImpl implements NetworkService {
             return splitLink(NetworkLinkDTO.builder()
                     .networkLink(network.getNetworkLink())
                     .agreement(network.getAgreement() != null ? network.getAgreement().name() : null)
+                    .proxyLinkIp(StrUtil.isNotBlank(network.getProxyLinkIp()) ? network.getProxyLinkIp() : network.getIp())
+                    .proxyLinkPort(network.getProxyLinkPort())
+                    .username(network.getUsername())
+                    .password(network.getPassword())
                     .build());
         } catch (Exception e) {
             log.warn("解析代理地址失败, networkId={}: {}", network.getId(), e.getMessage());
@@ -2660,7 +2695,13 @@ public class NetworkServiceImpl implements NetworkService {
 
                     // 解析当前代理参数（从 DB 重新解析，避免用快照过期数据）
                     ProxySplitLinkVO proxyInfo = splitLink(NetworkLinkDTO.builder()
-                            .networkLink(network.getNetworkLink()).build());
+                            .networkLink(network.getNetworkLink())
+                            .agreement(network.getAgreement() != null ? network.getAgreement().name() : null)
+                            .proxyLinkIp(StrUtil.isNotBlank(network.getProxyLinkIp()) ? network.getProxyLinkIp() : network.getIp())
+                            .proxyLinkPort(network.getProxyLinkPort())
+                            .username(network.getUsername())
+                            .password(network.getPassword())
+                            .build());
                     if (proxyInfo == null) {
                         log.warn("代理 {} 链接解析失败，清除设备 {} 待办", networkId, phoneId);
                         deletePendingProxy(phoneId, networkId);
@@ -3612,8 +3653,10 @@ public class NetworkServiceImpl implements NetworkService {
     public ProxySplitLinkVO splitLink(NetworkLinkDTO networkLinkDTO) {
         String networkLink = networkLinkDTO.getNetworkLink();
 
-        // 校验参数
-        if (StrUtil.isBlank(networkLink)) {
+        // 校验参数：链接为空时允许用已拆好的 host/port/user/pass 兜底（Lite 表单支持分字段录入）
+        boolean hasSplit = StrUtil.isNotBlank(networkLinkDTO.getProxyLinkIp())
+                && StrUtil.isNotBlank(networkLinkDTO.getProxyLinkPort());
+        if (StrUtil.isBlank(networkLink) && !hasSplit) {
             String message = messageSource.getMessage("network.link.empty",
                     null, "网络链接不能为空", LocaleContextHolder.getLocale());
             throw new BusinessException(message);
@@ -3622,7 +3665,7 @@ public class NetworkServiceImpl implements NetworkService {
         ProxySplitLinkVO result = new ProxySplitLinkVO();
 
         // 判断是否是 vmess 协议
-        if (networkLink.startsWith("vmess://")) {
+        if (StrUtil.isNotBlank(networkLink) && networkLink.startsWith("vmess://")) {
             try {
                 // 解析 vmess 协议
                 VmessResponse<T> parse = protocolClient.parse(address, portValue, networkLink);
@@ -3657,31 +3700,43 @@ public class NetworkServiceImpl implements NetworkService {
             //
             // 格式 0 与 格式 1 的差异只在最前面的协议前缀；剥离前缀后两者解析路径统一。
             // host 同时支持 IPv4 与域名（见 IpUtil#isValidHost），故不再做 IP 强校验。
+            String stripped = networkLink == null ? "" : networkLink;
+            int schemeIdx = stripped.indexOf("://");
+            if (schemeIdx >= 0) {
+                stripped = stripped.substring(schemeIdx + 3);
+            }
+            // 兜底处理尾部多余的斜杠（双写前缀场景："socks5:///host:port"）
+            while (stripped.startsWith("/")) {
+                stripped = stripped.substring(1);
+            }
+            String[] split = stripped.isEmpty() ? new String[0] : stripped.split(":", -1);
+            if (split.length == 4) {
+                // 格式1 / 格式0: host:port:user:pass
+                result.setProxyLinkIp(split[0]);
+                result.setProxyLinkPort(split[1]);
+                result.setUsername(split[2]);
+                result.setPassword(split[3]);
+            } else if (split.length == 2) {
+                // 格式2: host:port
+                result.setProxyLinkIp(split[0]);
+                result.setProxyLinkPort(split[1]);
+            } else if (split.length == 0 && hasSplit) {
+                // 链接为空：直接用 DTO 已拆好的字段
+                result.setProxyLinkIp(networkLinkDTO.getProxyLinkIp());
+                result.setProxyLinkPort(networkLinkDTO.getProxyLinkPort());
+            }
+            // DTO 显式传值（落库四元组）优先覆盖；链接解析出的凭据在 DTO 为空时保留
             if (StrUtil.isNotBlank(networkLinkDTO.getProxyLinkIp())) {
-                result = PropertyUtils.copy(networkLinkDTO, ProxySplitLinkVO.class);
-            } else {
-                String stripped = networkLink;
-                int schemeIdx = stripped.indexOf("://");
-                if (schemeIdx >= 0) {
-                    stripped = stripped.substring(schemeIdx + 3);
-                }
-                // 兜底处理尾部多余的斜杠（双写前缀场景："socks5:///host:port"）
-                while (stripped.startsWith("/")) {
-                    stripped = stripped.substring(1);
-                }
-                String[] split = stripped.split(":", -1);
-                if (split.length == 4) {
-                    // 格式1 / 格式0: host:port:user:pass
-                    result.setProxyLinkIp(split[0]);
-                    result.setProxyLinkPort(split[1]);
-                    result.setUsername(split[2]);
-                    result.setPassword(split[3]);
-                } else if (split.length == 2) {
-                    // 格式2: host:port
-                    result.setProxyLinkIp(split[0]);
-                    result.setProxyLinkPort(split[1]);
-                }
-                // 其他长度（3 / 5+）：保持 result 字段为 null，由调用方按"未解析"处理
+                result.setProxyLinkIp(networkLinkDTO.getProxyLinkIp());
+            }
+            if (StrUtil.isNotBlank(networkLinkDTO.getProxyLinkPort())) {
+                result.setProxyLinkPort(networkLinkDTO.getProxyLinkPort());
+            }
+            if (StrUtil.isNotBlank(networkLinkDTO.getUsername())) {
+                result.setUsername(networkLinkDTO.getUsername());
+            }
+            if (StrUtil.isNotBlank(networkLinkDTO.getPassword())) {
+                result.setPassword(networkLinkDTO.getPassword());
             }
         }
         return result;
