@@ -8,6 +8,7 @@ import {
   getAssetDeviceListApi,
   recognizeAssetProxyApi,
 } from '#/api/core/platform-asset';
+import { fetchEnumOptions, type EnumOption } from '../enum-options';
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{
@@ -30,6 +31,16 @@ const empty = () => ({
   username: '',
 });
 const form = ref(empty());
+const PROTOCOL_FALLBACK: EnumOption[] = [
+  { label: 'HTTP', value: 'HTTP' },
+  { label: 'SOCKS5', value: 'SOCKS5' },
+  { label: 'VMESS', value: 'VMESS' },
+];
+const agreementOptions = ref<EnumOption[]>(PROTOCOL_FALLBACK);
+
+async function loadAgreementOptions() {
+  agreementOptions.value = await fetchEnumOptions('PROTOCOL_TYPE', PROTOCOL_FALLBACK);
+}
 const loading = ref(false);
 const devices = ref<any[]>([]);
 const recognized = ref(false);
@@ -44,6 +55,7 @@ watch(
     if (!v) return;
     form.value = empty();
     recognized.value = false;
+    void loadAgreementOptions();
     try {
       const r = await getAssetDeviceListApi({ current: 1, size: 500 });
       devices.value = r.records;
@@ -147,7 +159,20 @@ async function submit() {
         <el-input v-model="form.area" clearable placeholder="请输入地区" />
       </el-form-item>
       <el-form-item label="协议">
-        <el-input v-model="form.agreement" clearable placeholder="请输入协议" />
+        <el-select
+          v-model="form.agreement"
+          clearable
+          filterable
+          placeholder="请选择协议"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="o in agreementOptions"
+            :key="o.value"
+            :label="o.label"
+            :value="o.value"
+          />
+        </el-select>
       </el-form-item>
       <el-form-item label="节点IP">
         <el-select

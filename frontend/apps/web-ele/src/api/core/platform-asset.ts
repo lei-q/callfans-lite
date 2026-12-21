@@ -150,6 +150,8 @@ export const resetAssetContainerApi = (deviceIds: string[]) =>
 /** 设备所属服务器（本机无多服务器，返回空列表） */
 export const getAssetServerListApi = (armIp = '') =>
   platformClient.get<any>('/asset/server/list', { params: { armIp } });
+/** 运营商列表（容器池筛选用） */
+export const getAssetOperatorApi = () => platformClient.get<any>('/asset/operator');
 
 // ───────── 关联 ─────────
 export interface DeviceEnableItem {

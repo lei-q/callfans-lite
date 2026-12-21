@@ -10,12 +10,18 @@ import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {
+  getAssetAiboxDeviceModelsApi,
+  getAssetCloudDeviceModelsApi,
+  getAssetFutureDeviceModelsApi,
+} from '#/api/core/asset';
+import {
   addAssetDeviceRemarkApi,
   cancelAssetDedicatedLineApi,
   getAssetContainerNumApi,
   getAssetContainerPageApi,
   getAssetEnumsApi,
   getAssetGroupApi,
+  getAssetOperatorApi,
   getAssetServerListApi,
   lockAssetDeviceApi,
   resetAssetContainerApi,
@@ -84,6 +90,8 @@ const statusOptions = ref<Opt[]>([
   { label: '待刷新', value: 'TOBEREFESHED' },
 ]);
 const serverOptions = ref<Opt[]>([]);
+const brandOptions = ref<Opt[]>([]);
+const operatorOptions = ref<Opt[]>([]);
 const groups = ref<any[]>([]);
 
 function enumOptions(enums: any, key: string): Opt[] {
@@ -109,6 +117,57 @@ async function loadOptions() {
   }
   void loadGroups();
   void searchServer('');
+  void loadBrands();
+  void loadOperators();
+}
+async function loadBrands() {
+  try {
+    const results = await Promise.allSettled([
+      getAssetAiboxDeviceModelsApi(),
+      getAssetFutureDeviceModelsApi(),
+      getAssetCloudDeviceModelsApi(),
+    ]);
+    const brands = new Set<string>();
+    for (const r of results) {
+      if (r.status !== 'fulfilled') continue;
+      const list = (r.value as any)?.data?.mobileDeviceModels;
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const brand = String(item?.brand ?? '').trim();
+        if (brand) brands.add(brand);
+      }
+    }
+    brandOptions.value = [...brands].map((brand) => ({
+      label: brand,
+      value: brand,
+    }));
+  } catch {
+    brandOptions.value = [];
+  }
+}
+async function loadOperators() {
+  try {
+    const r: any = await getAssetOperatorApi();
+    const list = Array.isArray(r?.data) ? r.data : [];
+    operatorOptions.value = list
+      .filter((item: any) => item?.id)
+      .map((item: any) => ({
+        label:
+          item.allName ??
+          item.operatorZhName ??
+          item.operatorEnName ??
+          item.id ??
+          '',
+        value:
+          item.operatorEnName ??
+          item.operatorZhName ??
+          item.id ??
+          '',
+      }))
+      .filter((o: Opt) => o.value);
+  } catch {
+    operatorOptions.value = [];
+  }
 }
 async function loadGroups() {
   try {
@@ -449,7 +508,7 @@ onMounted(() => {
               collapse-tags
               filterable
               multiple
-              placeholder="请输入所属服务器"
+              placeholder="请选择所属服务器"
               remote
               :remote-method="searchServer"
               style="width: 200px"
@@ -477,7 +536,7 @@ onMounted(() => {
               v-model="query.chip"
               clearable
               filterable
-              placeholder="请输入所属芯片"
+              placeholder="请选择所属芯片"
               style="width: 160px"
             >
               <el-option
@@ -505,12 +564,20 @@ onMounted(() => {
             />
           </el-form-item>
           <el-form-item label="手机品牌">
-            <el-input
+            <el-select
               v-model="query.brand"
               clearable
-              placeholder="请输入手机品牌"
+              filterable
+              placeholder="请选择手机品牌"
               style="width: 150px"
-            />
+            >
+              <el-option
+                v-for="o in brandOptions"
+                :key="o.value"
+                :label="o.label"
+                :value="o.value"
+              />
+            </el-select>
           </el-form-item>
           <el-form-item label="手机型号">
             <el-input
@@ -521,12 +588,20 @@ onMounted(() => {
             />
           </el-form-item>
           <el-form-item label="运营商">
-            <el-input
+            <el-select
               v-model="query.netOperator"
               clearable
-              placeholder="请输入运营商"
+              filterable
+              placeholder="请选择运营商"
               style="width: 150px"
-            />
+            >
+              <el-option
+                v-for="o in operatorOptions"
+                :key="o.value"
+                :label="o.label"
+                :value="o.value"
+              />
+            </el-select>
           </el-form-item>
           <el-form-item label="手机号码">
             <el-input

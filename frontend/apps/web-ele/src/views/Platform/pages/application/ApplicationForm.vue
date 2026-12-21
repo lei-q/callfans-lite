@@ -4,6 +4,7 @@ import type { ProgramDetail } from './ProgramSelector.vue';
 
 import { reactive, ref, watch } from 'vue';
 
+import { fetchEnumOptions, type EnumOption } from '../asset/enum-options';
 import LogoUpload from './LogoUpload.vue';
 import ProgramSelector from './ProgramSelector.vue';
 
@@ -25,6 +26,15 @@ const form = reactive<Record<string, any>>({
   packageName: '',
 });
 const programs = ref<ProgramDetail[]>([]);
+const APP_AREA_FALLBACK: EnumOption[] = [
+  { label: '国内', value: 'CN' },
+  { label: '国外', value: 'OVERSEAS' },
+];
+const appAreaOptions = ref<EnumOption[]>(APP_AREA_FALLBACK);
+
+async function loadAppAreaOptions() {
+  appAreaOptions.value = await fetchEnumOptions('APP_AREA', APP_AREA_FALLBACK);
+}
 const rules = {
   applicationName: [
     { message: '请输入应用名称', required: true, trigger: 'blur' },
@@ -50,6 +60,7 @@ watch(
   () => [props.visible, props.modelValue] as const,
   ([visible, value]) => {
     if (!visible) return;
+    void loadAppAreaOptions();
     if (!value) {
       reset();
       return;
@@ -183,8 +194,12 @@ defineExpose({ reset, submitFn });
         placeholder="请选择应用区域"
         style="width: 100%"
       >
-        <el-option label="国内" value="国内" />
-        <el-option label="国外" value="国外" />
+        <el-option
+          v-for="o in appAreaOptions"
+          :key="o.value"
+          :label="o.label"
+          :value="o.value"
+        />
       </el-select>
     </el-form-item>
   </el-form>

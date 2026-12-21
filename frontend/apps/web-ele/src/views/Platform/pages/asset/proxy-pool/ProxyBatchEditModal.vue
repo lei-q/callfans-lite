@@ -4,6 +4,7 @@ import { ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 
 import { batchUpdateAssetProxyApi } from '#/api/core/platform-asset';
+import { fetchEnumOptions, type EnumOption } from '../enum-options';
 
 const props = defineProps<{ modelValue: boolean; proxyIds: string[] }>();
 const emit = defineEmits<{
@@ -17,10 +18,23 @@ const form = ref<{ agreement: string; area: string; expirationTime: string }>({
   expirationTime: '',
 });
 const loading = ref(false);
+const PROTOCOL_FALLBACK: EnumOption[] = [
+  { label: 'HTTP', value: 'HTTP' },
+  { label: 'SOCKS5', value: 'SOCKS5' },
+  { label: 'VMESS', value: 'VMESS' },
+];
+const agreementOptions = ref<EnumOption[]>(PROTOCOL_FALLBACK);
+
+async function loadAgreementOptions() {
+  agreementOptions.value = await fetchEnumOptions('PROTOCOL_TYPE', PROTOCOL_FALLBACK);
+}
 watch(
   () => props.modelValue,
   (v) => {
-    if (v) form.value = { agreement: '', area: '', expirationTime: '' };
+    if (v) {
+      form.value = { agreement: '', area: '', expirationTime: '' };
+      void loadAgreementOptions();
+    }
   },
 );
 
@@ -58,7 +72,20 @@ async function submit() {
         <el-input v-model="form.area" clearable placeholder="请输入地区" />
       </el-form-item>
       <el-form-item label="协议">
-        <el-input v-model="form.agreement" clearable placeholder="请输入协议" />
+        <el-select
+          v-model="form.agreement"
+          clearable
+          filterable
+          placeholder="请选择协议"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="o in agreementOptions"
+            :key="o.value"
+            :label="o.label"
+            :value="o.value"
+          />
+        </el-select>
       </el-form-item>
       <el-form-item label="到期时间">
         <el-date-picker
