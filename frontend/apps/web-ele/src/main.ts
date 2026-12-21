@@ -30,6 +30,8 @@ const unifiedLayoutPreferences = {
     showHome: false,
   },
   navigation: { styleType: 'rounded' as const, accordion: true, split: true },
+  widget: { globalSearch: false },
+  shortcutKeys: { globalSearch: false },
   theme: { mode: 'light' as const },
 };
 

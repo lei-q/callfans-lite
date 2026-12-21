@@ -14,7 +14,6 @@ import RealDeviceWatcher from '#/components/DeviceEntry/RealDeviceWatcher.vue';
 import EnvWatcher from '#/components/EnvCheck/EnvWatcher.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
 import NoticeCenter from '#/components/layout/NoticeCenter.vue';
-import StatusBar from '#/components/layout/StatusBar.vue';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
@@ -61,7 +60,6 @@ watch(
     <!-- 侧栏品牌名（极光风格的侧栏不收起时显示；应用壳的图标列里 VbenLogo 会按 collapsed 自动隐藏） -->
     <template #logo-text><span class="app-brand-name">CallFans Lite</span></template>
     <template #header-right-45>
-      <StatusBar />
       <CloudPhoneLink />
     </template>
     <template #notification>

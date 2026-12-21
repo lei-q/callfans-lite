@@ -67,4 +67,7 @@ export const overridesPreferences = defineOverridesPreferences({
     accordion: true,
     split: true,
   },
+  widget: {
+    globalSearch: false,
+  },
 });
