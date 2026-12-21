@@ -27,6 +27,7 @@ function notification() {
 describe('realDeviceWatcher', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     api.fetchRealDevices.mockResolvedValue({
       adbAvailable: true,
       devices: [],
@@ -71,6 +72,33 @@ describe('realDeviceWatcher', () => {
     button!.click();
     await flushPromises();
     expect(api.ignoreRealDevices).toHaveBeenCalledWith(['S1', 'S2']);
+    w.unmount();
+  });
+
+  it('同一次打开 Lite 期间只提醒一次，未操作后重新检查不重复弹窗', async () => {
+    const w = mountWatcher();
+    await flushPromises();
+    expect(notification()).toBeTruthy();
+    ElNotification.closeAll();
+    document.body.innerHTML = '';
+    w.unmount();
+
+    const w2 = mountWatcher();
+    await flushPromises();
+    expect(notification()).toBeFalsy();
+    w2.unmount();
+  });
+
+  it('没有待确认设备时不弹窗也不标记已提醒', async () => {
+    api.fetchRealDevices.mockResolvedValue({
+      adbAvailable: true,
+      devices: [],
+      pending: [],
+    });
+    const w = mountWatcher();
+    await flushPromises();
+    expect(notification()).toBeFalsy();
+    expect(sessionStorage.getItem('callfans.lite.real-device-reminded')).toBeNull();
     w.unmount();
   });
 

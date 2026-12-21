@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 /**
  * 真机接入提示：adb 检测到新手机时弹出通知，询问是否录入平台。
- * 点「录入平台」立即写入；点「暂不录入」在拔出重插前不再提示。同一批设备只弹一次。
+ * 点「录入平台」立即写入；点「暂不录入」在拔出重插前不再提示。
+ * 每次打开 Lite（一个窗口会话）只提醒一次，不点也不会反复弹；重新打开后会再提醒。
  */
 import { h, onMounted, onUnmounted } from 'vue';
 
@@ -16,10 +17,30 @@ import {
 } from '#/api/core/device-entry';
 
 let timer: ReturnType<typeof setInterval> | undefined;
-/** 已经提示过的设备集合；设备变化（新增/拔掉）后重新提示 */
-let prompted = '';
 let running = false;
 let stopped = false;
+
+/** 本次打开 Lite 是否已经提醒过；sessionStorage 在窗口关闭后清空，重新打开 Lite 会再提醒一次 */
+const REMINDED_KEY = 'callfans.lite.real-device-reminded';
+let remindedFallback = false;
+
+function remindedThisLaunch() {
+  if (remindedFallback) return true;
+  try {
+    return sessionStorage.getItem(REMINDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markReminded() {
+  remindedFallback = true;
+  try {
+    sessionStorage.setItem(REMINDED_KEY, '1');
+  } catch {
+    // 存储不可用时退化为本次页面生命周期内只弹一次
+  }
+}
 
 async function check() {
   if (running || stopped || document.visibilityState === 'hidden') return;
@@ -27,14 +48,8 @@ async function check() {
   try {
     const r = await fetchRealDevices();
     const pending = r.pending;
-    if (pending.length === 0) {
-      prompted = '';
-      return;
-    }
-    const serials = pending.map((p) => p.serial).sort();
-    const sig = serials.join(',');
-    if (sig === prompted) return;
-    prompted = sig;
+    if (pending.length === 0 || remindedThisLaunch()) return;
+    markReminded();
     notify(
       pending.map((p) => p.serial),
       pending[0]?.name || pending[0]?.serial || '',
@@ -53,7 +68,8 @@ function notify(serials: string[], name: string) {
       serial: serials[0],
     }) + (serials.length > 1 ? ` (+${serials.length - 1})` : '');
   const n = ElNotification({
-    duration: 0,
+    // 只提醒一次，未操作时自动收起，避免长期停留
+    duration: 15_000,
     message: h('div', [
       h('p', { style: 'margin:0 0 8px' }, text),
       h('div', { style: 'display:flex;gap:8px' }, [
@@ -70,7 +86,7 @@ function notify(serials: string[], name: string) {
                   $t('deviceEntry.real.accepted', { count: r.recorded }),
                 );
               } catch {
-                prompted = '';
+                // 失败不自动重复弹窗；用户可在「设备录入 · 真机」页面重试
               }
             },
           },
@@ -85,7 +101,7 @@ function notify(serials: string[], name: string) {
               try {
                 await ignoreRealDevices(serials);
               } catch {
-                prompted = '';
+                // 忽略失败时不再重复弹窗
               }
             },
           },
