@@ -2,12 +2,23 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
   "description": "主窗口（页面来自本机后端）：只放开事件订阅与窗口拖动，其他 Tauri API 一律不给",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "remote": {
-    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
+    "urls": [
+      "http://127.0.0.1:*",
+      "http://localhost:*"
+    ]
   },
   "permissions": [
     "core:event:default",
-    "core:window:allow-start-dragging"
+    "core:window:allow-start-dragging",
+    "allow-restart-backend",
+    "allow-get-update-state",
+    "allow-check-update",
+    "allow-download-update",
+    "allow-install-update-now",
+    "allow-skip-update"
   ]
 }
