@@ -19,13 +19,17 @@ import {
   getAssetUserPageApi,
   resetAssetContainerApi,
   reverseQueryAssetApi,
+  saveAutoAssociateLogApi,
 } from '#/api/core/platform-asset';
 
 import AccountBoard from './components/AccountBoard.vue';
+import AutoAssociateLogDialog from './components/AutoAssociateLogDialog.vue';
+import AutoAssociateProgressDialog from './components/AutoAssociateProgressDialog.vue';
 import { bizCode, bizMsg, enumOptions } from './components/common';
 import DeviceBoard from './components/DeviceBoard.vue';
 import ProxyBoard from './components/ProxyBoard.vue';
 import StatsOverview from './components/StatsOverview.vue';
+import { useAutoAssociateReporter } from './composables/useAutoAssociateReporter';
 
 import './components/assoc.css';
 
@@ -45,6 +49,8 @@ function jump(key: string) {
 const accountRef = ref<any>(null);
 const proxyRef = ref<any>(null);
 const deviceRef = ref<any>(null);
+const autoAssociateReporter = useAutoAssociateReporter();
+const autoAssociateLogVisible = ref(false);
 
 const stats = ref([
   { current: 0, key: 'containerPool', total: 0 },
@@ -154,28 +160,49 @@ async function refreshAll() {
   ]);
 }
 
-// 绑定前校验（风险提示 code=500511 时弹确认框）
-async function checkDrop(items: any[]) {
+/** 弹窗确认：有风险/冲突提示时让用户确认继续（code=500511） */
+async function confirmAccountDeviceCheckWarning(msg?: string) {
+  try {
+    const contentText = (
+      msg || '当前绑定存在风险或冲突提示，是否仍要继续关联？'
+    ).replaceAll('\n', '<br/>');
+    await ElMessageBox.confirm(contentText, '关联校验提示', {
+      cancelButtonText: '取消',
+      center: true,
+      confirmButtonText: '确定',
+      dangerouslyUseHTMLString: true,
+      type: 'warning',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 拖拽账号/代理到设备前、自动关联落地前、正式启用前：校验账号-设备/代理-设备约束 */
+async function checkDrop(items: any[]): Promise<{ message?: string; ok: boolean }> {
   try {
     await checkAssetAccountDeviceApi(items);
-    return true;
+    return { ok: true };
   } catch (error: any) {
-    if (bizCode(error) !== 500_511) return false;
-    try {
-      const msg = (
-        bizMsg(error) || '当前绑定存在风险或冲突提示，是否仍要继续关联？'
-      ).replaceAll('\n', '<br/>');
-      await ElMessageBox.confirm(msg, '关联校验提示', {
-        cancelButtonText: '取消',
-        center: true,
-        confirmButtonText: '确定',
-        dangerouslyUseHTMLString: true,
-        type: 'warning',
-      });
-      return true;
-    } catch {
-      return false;
-    }
+    const code = bizCode(error);
+    const msg = bizMsg(error) || '绑定前校验失败';
+    if (code !== 500_511) return { message: msg, ok: false };
+    return {
+      message: msg,
+      ok: await confirmAccountDeviceCheckWarning(msg),
+    };
+  }
+}
+
+/** 记录提交失败只留痕，不打断用户操作 */
+async function persistAutoAssociateRecord() {
+  const record = autoAssociateReporter.toRecord();
+  if (!record) return;
+  try {
+    await saveAutoAssociateLogApi(record);
+  } catch (error) {
+    console.error('[association] 自动关联执行记录提交失败:', error);
   }
 }
 
@@ -187,10 +214,75 @@ async function autoAssociate() {
     ElMessage.warning('请先在账号看板、代理看板、设备看板中分别选择数据');
     return;
   }
-  if (await confirmImpact('自动关联'))
+  if (await confirmImpact('自动关联')) {
     await deviceRef.value?.autoAssociateWithSelections?.(accounts, proxies);
+    await persistAutoAssociateRecord();
+  }
 }
 
+function logTimeText() {
+  const d = new Date();
+  const pad = (value: number, width = 2) =>
+    String(value).padStart(width, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(
+    d.getSeconds(),
+  )}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+}
+
+function createRecordBatchId(prefix: string) {
+  const now = new Date();
+  const pad = (value: number, width = 2) =>
+    String(value).padStart(width, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(
+    now.getDate(),
+  )}${pad(now.getHours())}${pad(now.getMinutes())}${pad(
+    now.getSeconds(),
+  )}${pad(now.getMilliseconds(), 3)}`;
+  return `${prefix}${stamp}${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+}
+
+async function persistOfficialEnableRecord(params: {
+  deviceEnables: any[];
+  failReason?: string;
+  failStage?: string;
+  logs: Array<{ level: string; text: string; time: string }>;
+  startedAt: number;
+  status: 'FAILED' | 'SUCCESS';
+}) {
+  const accountIds = new Set<string>();
+  const proxyIds = new Set<string>();
+  params.deviceEnables.forEach((item) => {
+    (item.accountIds || []).forEach((id: string) => accountIds.add(id));
+    if (item.proxyId) proxyIds.add(item.proxyId);
+  });
+  try {
+    await saveAutoAssociateLogApi({
+      accountCount: accountIds.size,
+      action: 'OFFICIAL_ENABLE',
+      batchId: createRecordBatchId('OE'),
+      bindCount: params.status === 'SUCCESS' ? params.deviceEnables.length : 0,
+      costMs: Date.now() - params.startedAt,
+      details: params.deviceEnables.map((item) => ({
+        accountIds: item.accountIds || [],
+        accountNames: [],
+        deviceId: item.deviceId,
+        deviceIp: item.deviceIp,
+        proxyId: item.proxyId,
+        status: params.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
+      })),
+      deviceCount: params.deviceEnables.length,
+      failReason: params.failReason,
+      failStage: params.failStage,
+      logs: params.logs,
+      proxyCount: proxyIds.size,
+      status: params.status,
+    });
+  } catch (error) {
+    console.error('[association] 正式启用执行记录提交失败:', error);
+  }
+}
+
+/** 正式启用：先做前置校验（账号-设备、代理-设备约束），通过后才落库并记录全过程 */
 async function officialEnable() {
   const items = deviceRef.value?.getSelectedDeviceEnables?.() || [];
   if (items.length === 0) {
@@ -198,12 +290,54 @@ async function officialEnable() {
     return;
   }
   if (!(await confirmImpact('正式启用'))) return;
+
+  const startedAt = Date.now();
+  const logs: Array<{ level: string; text: string; time: string }> = [];
+  const pushLog = (level: string, text: string) =>
+    logs.push({ level, text, time: logTimeText() });
+
+  pushLog('info', '正在校验账号/代理与设备的绑定约束');
+  const check = await checkDrop(items);
+  if (!check.ok) {
+    pushLog('error', check.message || '前置校验未通过');
+    await persistOfficialEnableRecord({
+      deviceEnables: items,
+      failReason: check.message,
+      failStage: 'check',
+      logs,
+      startedAt,
+      status: 'FAILED',
+    });
+    return;
+  }
+  pushLog('success', '前置校验通过，开始写入');
+
   try {
+    pushLog('info', `正在写入 ${items.length} 台设备的绑定并启用代理`);
     const r: any = await enableAssetApi(items);
+    pushLog('success', '正式启用成功');
     ElMessage.success(r?.msg || '正式启用成功');
+    await persistOfficialEnableRecord({
+      deviceEnables: items,
+      logs,
+      startedAt,
+      status: 'SUCCESS',
+    });
     await refreshAll();
-  } catch {
-    /* 拦截器已提示 */
+    if (items.length > 0) {
+      await proxyRef.value?.refreshProxyList?.();
+    }
+  } catch (error: any) {
+    const reason = error?.message || '正式启用失败';
+    pushLog('error', reason);
+    await persistOfficialEnableRecord({
+      deviceEnables: items,
+      failReason: reason,
+      failStage: 'apply',
+      logs,
+      startedAt,
+      status: 'FAILED',
+    });
   }
 }
 
@@ -539,6 +673,9 @@ onMounted(() => {
             </el-dropdown-menu>
           </template>
         </el-dropdown>
+        <el-button type="primary" plain @click="autoAssociateLogVisible = true">
+          执行记录
+        </el-button>
         <span class="ac-summary" style="align-self: center">
           已选择：账号 {{ counts.account }}，代理 {{ counts.proxy }}，设备
           {{ counts.device }}，共
@@ -555,12 +692,20 @@ onMounted(() => {
         ref="deviceRef"
         :check-drop-device-enables="checkDrop"
         :group-options="groups"
+        :reporter="autoAssociateReporter"
         @jump="jump('containerPool')"
         @refresh-proxy-list="proxyRef?.refreshProxyList?.()"
         @refresh-summary="loadSummary"
         @selection-change="(n: number) => (counts.device = n)"
       />
     </el-card>
+
+    <AutoAssociateProgressDialog
+      v-model:visible="autoAssociateReporter.state.visible"
+      :state="autoAssociateReporter.state"
+    />
+
+    <AutoAssociateLogDialog v-model:visible="autoAssociateLogVisible" />
 
     <el-dialog
       v-model="unbindVisible"

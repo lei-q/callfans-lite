@@ -103,6 +103,7 @@ async function submitFn() {
   }
   const programIds = programs.value.map((p) => String(p.id)).filter(Boolean);
   const programType = programs.value.map((p) => ({
+    bizTypes: p.bizTypes ?? [],
     extendedColumn: p.extendedColumn ?? null,
     form: p.form ?? null,
     formTemplate: p.formTemplate ?? null,

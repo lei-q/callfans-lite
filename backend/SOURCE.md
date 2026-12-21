@@ -41,3 +41,5 @@
   - 动态表单/应用脚本优先级字段（`AppFormDTO` / `ApplicationProgram` / `DynamicFormDTO` / `DynamicFormVO`）在 Lite 侧已随 standard 同步进 `DynamicFormDTO` / `DynamicFormVO` / `ApplicationProgram` 并连通本机 `/platform/dynamic/form`；
   - `ModelAutomationServiceImpl` 改本地 JSON 属于平台 license 模块，Lite 没有该模块，不适用。
 - 同日对照 platformweb = gitee callfans-platform-admin `test` 8b09690e（a647d09f → 8b09690e，17 个提交）：Lite 的 Platform 页面是自己重写的 Lite 版，按功能手工带入：应用管理脚本执行优先级配置、AIBOX 无效设备 IP 隐藏（`device-ip-display` + DeviceBoard/ContainerPool）、AppIcon 扩展图标导出；iconfont 资源与 socialweb 同步已更新。关联中心 Q01 统计口径 / 模型管理配置表单在 Lite 后端已按统一口径实现或 Lite 无对应页面，未逐行移植。
+
+- 2026-12-21：补齐 platform `2026-12-11-v0.9.5` 中此前漏带的关联中心执行记录后端：`auto_associate_log` 表（Lite SQLite 迁移 V41），`/platform/asset/auto-associate/log`、`/page`、`/{id}` 接口（`PlatformAutoAssociateLogService`），供前端记录自动关联与正式启用过程。platform 的模型管理仍位于 license 模块，Lite 无该模块未合并。

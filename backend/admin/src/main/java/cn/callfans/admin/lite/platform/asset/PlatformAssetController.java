@@ -21,9 +21,11 @@ public class PlatformAssetController {
     private static final int SUCCESS = 100000;
 
     private final PlatformAssetService svc;
+    private final PlatformAutoAssociateLogService autoAssociateLog;
 
-    public PlatformAssetController(PlatformAssetService svc) {
+    public PlatformAssetController(PlatformAssetService svc, PlatformAutoAssociateLogService autoAssociateLog) {
         this.svc = svc;
+        this.autoAssociateLog = autoAssociateLog;
     }
 
     private static Map<String, Object> ok(Object data) {
@@ -203,6 +205,21 @@ public class PlatformAssetController {
     }
 
     // ───── 关联 ─────
+    @PostMapping("/auto-associate/log")
+    public Map<String, Object> saveAutoAssociateLog(@RequestBody Map<String, Object> body) {
+        return ok(autoAssociateLog.save(body));
+    }
+
+    @PostMapping("/auto-associate/log/page")
+    public Map<String, Object> autoAssociateLogPage(@RequestBody Map<String, Object> body) {
+        return ok(autoAssociateLog.page(body));
+    }
+
+    @GetMapping("/auto-associate/log/{id}")
+    public Map<String, Object> autoAssociateLogDetail(@PathVariable long id) {
+        return ok(autoAssociateLog.detail(id));
+    }
+
     @PostMapping("/enable")
     public Map<String, Object> enable(@RequestBody Map<String, Object> body) { svc.enable(body); return ok("正式启用成功", null); }
 

@@ -183,3 +183,82 @@ export const getAssetUserPageApi = (data: Record<string, any>) =>
   socialClient.post<any>('/accounts/users/page', data);
 
 export { postPage as postAssetPage };
+
+// ───────── 自动关联 / 正式启用 执行记录 ─────────
+export interface AutoAssociateBindDetailItem {
+  accountIds?: string[];
+  accountNames?: string[];
+  deviceId?: string;
+  deviceIp?: string;
+  proxyId?: string;
+  proxyText?: string;
+  status?: 'FAILED' | 'SUCCESS' | string;
+  failReason?: string;
+}
+
+export interface AutoAssociateLogLineItem {
+  level?: string;
+  text?: string;
+  time?: string;
+}
+
+export type AutoAssociateLogAction = 'AUTO_ASSOCIATE' | 'OFFICIAL_ENABLE';
+
+export interface AutoAssociateLogSaveParams {
+  accountCount?: number;
+  action?: AutoAssociateLogAction;
+  batchId: string;
+  bindCount?: number;
+  costMs?: number;
+  details?: AutoAssociateBindDetailItem[];
+  deviceCount?: number;
+  failReason?: string;
+  failStage?: string;
+  logs?: AutoAssociateLogLineItem[];
+  proxyCount?: number;
+  status?: string;
+}
+
+export interface AutoAssociateLogRecordItem {
+  accountCount?: number;
+  action?: AutoAssociateLogAction;
+  batchId?: string;
+  bindCount?: number;
+  costMs?: number;
+  createTime?: string;
+  deviceCount?: number;
+  deviceIps?: string;
+  failReason?: string;
+  failStage?: string;
+  id?: string;
+  operatorName?: string;
+  proxyCount?: number;
+  status?: 'FAILED' | 'PARTIAL' | 'SUCCESS';
+}
+
+export interface AutoAssociateLogDetailItem extends AutoAssociateLogRecordItem {
+  details?: AutoAssociateBindDetailItem[];
+  logs?: AutoAssociateLogLineItem[];
+}
+
+export interface AutoAssociateLogQuery {
+  action?: string;
+  current?: number;
+  endTime?: string;
+  keyword?: string;
+  size?: number;
+  startTime?: string;
+  status?: string;
+}
+
+/** 保存一次自动关联/正式启用的执行记录 POST /asset/auto-associate/log */
+export const saveAutoAssociateLogApi = (params: AutoAssociateLogSaveParams) =>
+  platformClient.post<any>('/asset/auto-associate/log', params);
+
+/** 执行记录分页 POST /asset/auto-associate/log/page */
+export const getAutoAssociateLogPageApi = (params: AutoAssociateLogQuery) =>
+  postPage<AutoAssociateLogRecordItem>('/asset/auto-associate/log/page', params);
+
+/** 执行记录详情 GET /asset/auto-associate/log/{id} */
+export const getAutoAssociateLogDetailApi = (id: string) =>
+  platformClient.get<any>(`/asset/auto-associate/log/${encodeURIComponent(id)}`);

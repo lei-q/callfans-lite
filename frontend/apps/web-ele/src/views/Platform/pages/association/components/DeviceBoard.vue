@@ -1,4 +1,9 @@
 <script lang="ts" setup>
+import type {
+  AutoAssociateReporter,
+  AutoAssociateStepDefine,
+} from '../composables/useAutoAssociateReporter';
+
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -17,8 +22,11 @@ import { deviceIpDisplay } from '#/utils/device-ip-display';
 import { colorClass, enumOptions, logoUrl, useCardPager } from './common';
 
 const props = defineProps<{
-  checkDropDeviceEnables?: (items: any[]) => Promise<boolean>;
+  checkDropDeviceEnables?: (
+    items: any[],
+  ) => Promise<{ message?: string; ok: boolean }>;
   groupOptions: any[];
+  reporter?: AutoAssociateReporter;
 }>();
 const emit = defineEmits<{
   jump: [];
@@ -303,11 +311,10 @@ async function onDrop(ev: DragEvent, row: any) {
       ElMessage.warning('设备缺少标识，无法完成校验');
       return;
     }
-    if (
-      props.checkDropDeviceEnables &&
-      !(await props.checkDropDeviceEnables([en]))
-    )
-      return;
+    if (props.checkDropDeviceEnables) {
+      const check = await props.checkDropDeviceEnables([en]);
+      if (!check.ok) return;
+    }
     d.boundAccounts = [
       ...exist,
       ...items.map((x) => ({ ...x, fromServer: false })),
@@ -329,11 +336,10 @@ async function onDrop(ev: DragEvent, row: any) {
       ElMessage.warning('设备缺少标识，无法完成校验');
       return;
     }
-    if (
-      props.checkDropDeviceEnables &&
-      !(await props.checkDropDeviceEnables([en]))
-    )
-      return;
+    if (props.checkDropDeviceEnables) {
+      const check = await props.checkDropDeviceEnables([en]);
+      if (!check.ok) return;
+    }
     d.boundProxies = [
       { ...it, fromServer: false, proxy: it.proxy, proxyArea: it.area },
     ];
@@ -431,52 +437,134 @@ function stageProxy(d: any, p: any) {
 }
 
 async function autoAssociateWithSelections(accounts: any[], proxies: any[]) {
+  const reporter = props.reporter;
+  const startedAt = Date.now();
+  const steps: AutoAssociateStepDefine[] = [
+    { key: 'prepare', title: '读取选中数据' },
+    { key: 'validate', title: '校验关联规则' },
+    { key: 'allocate', title: '分配代理' },
+    { key: 'check', title: '服务端校验' },
+    { key: 'apply', title: '写入设备看板' },
+    { key: 'summary', title: '汇总结果' },
+  ];
+  reporter?.start(steps);
+  const abort = (stepKey: string, reason: string) => {
+    reporter?.log('error', `已中止：${reason}`);
+    reporter?.endStep(stepKey, 'error', reason);
+    reporter?.fail(reason);
+  };
+
+  reporter?.beginStep('prepare');
   const sel = new Set(selected.value);
   const chosen = allRows().filter((x) => sel.has(key(x)));
   const devs = chosen.filter((x) => !isLocked(x));
   const hasA = accounts.length > 0;
   const hasP = proxies.length > 0;
+  reporter?.setCounts({
+    accountCount: accounts.length,
+    deviceCount: chosen.length,
+    proxyCount: proxies.length,
+  });
+  reporter?.log(
+    'info',
+    `收到选择：账号 ${accounts.length} 个、代理 ${proxies.length} 个、设备 ${chosen.length} 台`,
+  );
+  if (chosen.length > devs.length) {
+    reporter?.log(
+      'warning',
+      `${chosen.length - devs.length} 台已锁定设备被跳过`,
+    );
+  }
   if (chosen.length > 0 && devs.length === 0) {
-    ElMessage.warning('所选设备均已锁定，无法操作');
+    const reason = '所选设备均已锁定，无法操作';
+    ElMessage.warning(reason);
+    abort('prepare', reason);
     return;
   }
   if (devs.length === 0 || (!hasA && !hasP)) {
-    ElMessage.warning('请先在账号看板、代理看板、设备看板中分别选择数据');
+    const reason = '请先在账号看板、代理看板、设备看板中分别选择数据';
+    ElMessage.warning(reason);
+    reporter?.endStep('prepare', 'skipped', reason);
+    reporter?.cancel(reason);
     return;
   }
+  reporter?.endStep('prepare', 'success');
+
+  reporter?.beginStep('validate');
   const apps = hasA
     ? [...new Set(accounts.map((a) => a.appId).filter(Boolean))]
     : [];
-  if (hasA && !hasP && devs.length > 1 && apps.length > 1)
-    return void ElMessage.error('用户只能选择单台设备进行配置');
+  if (hasA && !hasP && devs.length > 1 && apps.length > 1) {
+    const reason = '用户只能选择单台设备进行配置';
+    ElMessage.error(reason);
+    abort('validate', reason);
+    return;
+  }
   if (
     hasA &&
     devs.length > 1 &&
     apps.length === 1 &&
     accounts.length !== devs.length
-  )
-    return void ElMessage.error(
-      '同一社媒平台只能关联一台设备，账号与设备数量需相等',
-    );
+  ) {
+    const reason = '同一社媒平台只能关联一台设备，账号与设备数量需相等';
+    ElMessage.error(reason);
+    abort('validate', reason);
+    return;
+  }
   if (hasA && devs.length === 1 && accounts.length > 1) {
     const a = accounts.map((x) => x.appId).filter(Boolean);
-    if (a.length !== new Set(a).size)
-      return void ElMessage.error(
-        '关联到单台设备时，所选账号不能包含同一应用的多个账号',
-      );
+    if (a.length !== new Set(a).size) {
+      const reason = '关联到单台设备时，所选账号不能包含同一应用的多个账号';
+      ElMessage.error(reason);
+      abort('validate', reason);
+      return;
+    }
   }
-  if (hasA && devs.length > 1 && accounts.length !== devs.length)
-    return void ElMessage.error(
-      '选择多台设备时，账号数量需与设备数量一致（1v1）',
-    );
+  if (hasA && devs.length > 1 && accounts.length !== devs.length) {
+    const reason = '选择多台设备时，账号数量需与设备数量一致（1v1）';
+    ElMessage.error(reason);
+    abort('validate', reason);
+    return;
+  }
+  reporter?.endStep('validate', 'success');
+
   const n = devs.length;
   const single = hasA && n === 1 && accounts.length > 1;
+  const droppedProxyCount = Math.max(0, proxies.length - n);
+  const reusedProxyCount = Math.max(0, n - proxies.length);
   let assigned: any[] = [];
   if (hasP) {
+    reporter?.beginStep('allocate');
     const r = await assignProxies(proxies, n);
-    if (!r) return;
+    if (!r) {
+      const reason = '已取消复用代理';
+      reporter?.log('warning', `已中止：${reason}`);
+      reporter?.endStep('allocate', 'skipped', reason);
+      reporter?.cancel(reason);
+      return;
+    }
     assigned = r;
+    if (droppedProxyCount > 0) {
+      reporter?.log(
+        'warning',
+        `代理多于设备，${droppedProxyCount} 个多余代理未使用`,
+      );
+    } else if (reusedProxyCount > 0) {
+      reporter?.log(
+        'warning',
+        `设备多于代理，${reusedProxyCount} 次复用代理`,
+      );
+    } else {
+      reporter?.log('info', `代理数量充足，按关联数最少优先分配 ${n} 个`);
+    }
+    reporter?.endStep(
+      'allocate',
+      droppedProxyCount > 0 || reusedProxyCount > 0 ? 'warning' : 'success',
+    );
+  } else {
+    reporter?.endStep('allocate', 'skipped', '未选择代理，跳过分配');
   }
+
   const items: any[] = [];
   if (single) {
     const d = devs[0]!;
@@ -513,21 +601,33 @@ async function autoAssociateWithSelections(accounts: any[], proxies: any[]) {
       });
     }
   }
-  if (
-    props.checkDropDeviceEnables &&
-    items.length > 0 &&
-    !(await props.checkDropDeviceEnables(items))
-  )
-    return;
+
+  reporter?.beginStep(
+    'check',
+    `正在校验 ${items.length} 台设备的账号/代理约束`,
+  );
+  if (props.checkDropDeviceEnables && items.length > 0) {
+    const check = await props.checkDropDeviceEnables(items);
+    if (!check.ok) {
+      abort('check', check.message || '绑定前校验失败');
+      return;
+    }
+  }
+  reporter?.log('success', '服务端校验通过');
+  reporter?.endStep('check', 'success');
+
+  reporter?.beginStep('apply');
   if (single) {
     const d = devs[0]!;
     const exist = boundAccountsOf(d);
     const set = new Set(appIdsOf(d));
     for (const a of accounts) {
-      if (a.appId && set.has(a.appId))
-        return void ElMessage.error(
-          `设备 ${d.deviceIp} 已绑定该 appId 账号，无法重复绑定`,
-        );
+      if (a.appId && set.has(a.appId)) {
+        const reason = `设备 ${d.deviceIp} 已绑定该 appId 账号，无法重复绑定`;
+        ElMessage.error(reason);
+        abort('apply', reason);
+        return;
+      }
       if (a.appId) set.add(a.appId);
     }
     d.boundAccounts = [
@@ -535,7 +635,35 @@ async function autoAssociateWithSelections(accounts: any[], proxies: any[]) {
       ...accounts.map((a) => ({ ...a, fromServer: false })),
     ];
     syncAccountInfos(d);
-    if (hasP && assigned[0]) stageProxy(d, assigned[0]);
+    reporter?.log(
+      'success',
+      `设备 ${d.deviceIp} 关联 ${accounts.length} 个账号`,
+    );
+    if (hasP && assigned[0]) {
+      stageProxy(d, assigned[0]);
+      reporter?.log(
+        'info',
+        `设备 ${d.deviceIp} 关联代理 ${[assigned[0].area, assigned[0].ip]
+          .filter(Boolean)
+          .join(' ')}`,
+      );
+    }
+    const boundProxy = hasP ? assigned[0] : undefined;
+    reporter?.recordBind({
+      accountIds: accounts
+        .map((a) => a.accountId ?? a.id ?? '')
+        .filter(Boolean),
+      accountNames: accounts.map(
+        (a) => a.account || a.userAccount || '',
+      ),
+      deviceId: key(d) || '',
+      deviceIp: d.deviceIp ?? '',
+      proxyId: boundProxy ? proxyIdOf(boundProxy) || undefined : undefined,
+      proxyText: boundProxy
+        ? [boundProxy.area, boundProxy.ip].filter(Boolean).join(' ')
+        : undefined,
+      status: 'SUCCESS',
+    });
   } else {
     for (let i = 0; i < n; i++) {
       const d = devs[i]!;
@@ -543,26 +671,63 @@ async function autoAssociateWithSelections(accounts: any[], proxies: any[]) {
         const a = accounts[i];
         if (!a) continue;
         const exist = boundAccountsOf(d);
-        if (a.appId && appIdsOf(d).includes(a.appId))
-          return void ElMessage.error(
-            `设备 ${d.deviceIp} 已绑定该 appId 账号，无法重复绑定`,
-          );
+        if (a.appId && appIdsOf(d).includes(a.appId)) {
+          const reason = `设备 ${d.deviceIp} 已绑定该 appId 账号，无法重复绑定`;
+          ElMessage.error(reason);
+          abort('apply', reason);
+          return;
+        }
         d.boundAccounts = [...exist, { ...a, fromServer: false }];
         syncAccountInfos(d);
+        reporter?.log(
+          'success',
+          `设备 ${d.deviceIp} 关联账号 ${a.account || a.userAccount || ''}（${a.platform || ''}）`,
+        );
       }
-      if (hasP && assigned[i]) stageProxy(d, assigned[i]);
+      if (hasP && assigned[i]) {
+        stageProxy(d, assigned[i]);
+        reporter?.log(
+          'info',
+          `设备 ${d.deviceIp} 关联代理 ${[assigned[i].area, assigned[i].ip]
+            .filter(Boolean)
+            .join(' ')}`,
+        );
+      }
+      const boundProxy = hasP ? assigned[i] : undefined;
+      const acc = hasA ? accounts[i] : undefined;
+      reporter?.recordBind({
+        accountIds: acc
+          ? [acc.accountId ?? acc.id ?? ''].filter(Boolean)
+          : [],
+        accountNames: acc ? [acc.account || acc.userAccount || ''] : [],
+        deviceId: key(d) || '',
+        deviceIp: d.deviceIp ?? '',
+        proxyId: boundProxy ? proxyIdOf(boundProxy) || undefined : undefined,
+        proxyText: boundProxy
+          ? [boundProxy.area, boundProxy.ip].filter(Boolean).join(' ')
+          : undefined,
+        status: 'SUCCESS',
+      });
     }
   }
+  reporter?.endStep('apply', 'success');
+
+  const elapsedMs = Date.now() - startedAt;
+  const duration =
+    elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(1)}s`;
+  reporter?.beginStep('summary');
+  reporter?.log('success', `自动关联完成：${n} 组数据，耗时 ${duration}`);
+  reporter?.endStep('summary', 'success');
+  reporter?.finish(`自动关联成功，已关联 ${n} 组数据`);
+
   if (hasP) {
-    const dropped = Math.max(0, proxies.length - n);
-    const reused = Math.max(0, n - proxies.length);
-    if (dropped > 0)
+    if (droppedProxyCount > 0)
       return void ElMessage.success(
-        `自动关联成功，已关联 ${n} 组数据，已丢弃 ${dropped} 个多余代理`,
+        `自动关联成功，已关联 ${n} 组数据，已丢弃 ${droppedProxyCount} 个多余代理`,
       );
-    if (reused > 0)
+    if (reusedProxyCount > 0)
       return void ElMessage.success(
-        `自动关联成功，已关联 ${n} 组数据，代理已复用 ${reused} 次`,
+        `自动关联成功，已关联 ${n} 组数据，代理已复用 ${reusedProxyCount} 次`,
       );
   }
   if (single)

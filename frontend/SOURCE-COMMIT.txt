@@ -9,3 +9,5 @@ Lite 适配：TaskDetailDrawer 保留抽屉模式（列表页/日志）并支持
 
 platformweb = callfans-platform-admin test 8b09690e（2026-12-21 参照同步）：Platform 页面为 Lite 重写版，
 已带入脚本执行优先级配置、AIBOX 无效 IP 隐藏、AppIcon 扩展图标；模型管理页 Lite 无对应实现未带入。
+
+（2026-12-21 补同步 platformweb 2026-12-11-v0.9.5 漏带功能：关联中心自动关联进度日志与执行记录、正式启用前置校验与执行记录、应用功能业务场景 bizTypes 多选；Platform 页面仍为 Lite 重写版。）

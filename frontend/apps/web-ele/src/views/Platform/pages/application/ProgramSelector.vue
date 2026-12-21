@@ -15,6 +15,7 @@ import {
 } from '#/api/core/platform-system';
 import { formatProcessUrl } from '#/utils/asset-url';
 
+import { fetchEnumOptions, type EnumOption } from '../asset/enum-options';
 import FormDesigner from './FormDesigner.vue';
 import LogoUpload from './LogoUpload.vue';
 
@@ -22,6 +23,7 @@ export interface ProgramDetail {
   extendedColumn?: any[];
   form?: any[];
   formTemplate?: any[];
+  bizTypes?: string[];
   id?: number | string;
   logoPath?: string;
   priority?: number | string;
@@ -63,8 +65,17 @@ const PRIORITIES = [
 /** 系统默认添加、不允许删除的功能 */
 const SYSTEM_NAMES = new Set(['信息修改', '信息同步']);
 
+const BIZ_TYPES_FALLBACK: EnumOption[] = [
+  { label: '日常任务', value: 'DAILY_TASK' },
+  { label: '直播间运营', value: 'LIVE_ROOM_OPERATION' },
+  { label: '口碑维护', value: 'WORD_OF_MOUTH_MAINTENANCE' },
+];
+const bizTypeOptions = ref<EnumOption[]>(BIZ_TYPES_FALLBACK);
 const scripts = ref<Array<{ id: number | string; name: string }>>([]);
 const scriptsLoading = ref(false);
+async function loadBizTypeOptions() {
+  bizTypeOptions.value = await fetchEnumOptions('PROJECT_BUSINESS', BIZ_TYPES_FALLBACK);
+}
 async function loadScripts() {
   if (scriptsLoading.value) return;
   scriptsLoading.value = true;
@@ -77,7 +88,10 @@ async function loadScripts() {
     scriptsLoading.value = false;
   }
 }
-onMounted(loadScripts);
+onMounted(() => {
+  void loadScripts();
+  void loadBizTypeOptions();
+});
 
 const list = computed(() => props.modelValue || []);
 const canRemove = (p: ProgramDetail) =>
@@ -87,6 +101,7 @@ const drawerVisible = ref(false);
 const saving = ref(false);
 const formRef = ref<any>();
 interface ProgramForm {
+  bizTypes: string[];
   editingId: number | string;
   extendedColumn: any[];
   form: any[];
@@ -100,6 +115,7 @@ interface ProgramForm {
   scriptId: number | string;
 }
 const form = reactive<ProgramForm>({
+  bizTypes: [],
   editingId: '',
   extendedColumn: [],
   form: [],
@@ -113,6 +129,7 @@ const form = reactive<ProgramForm>({
   scriptId: '',
 });
 const rules = {
+  bizTypes: [{ message: '请选择业务场景', required: true, trigger: 'change' }],
   programName: [{ message: '请输入功能名称', required: true, trigger: 'blur' }],
   priority: [{ message: '请选择执行优先级', required: true, trigger: 'change' }],
   schedulingEngine: [
@@ -123,6 +140,7 @@ const rules = {
 
 function resetForm() {
   Object.assign(form, {
+    bizTypes: [],
     editingId: '',
     extendedColumn: [],
     form: [],
@@ -149,6 +167,12 @@ async function openDrawer(p?: ProgramDetail) {
       d = {};
     }
     Object.assign(form, {
+      bizTypes:
+        Array.isArray(d.bizTypes) && d.bizTypes.length > 0
+          ? [...d.bizTypes]
+          : Array.isArray(p.bizTypes) && p.bizTypes.length > 0
+            ? [...p.bizTypes]
+            : ['DAILY_TASK'],
       editingId: p.id,
       extendedColumn: Array.isArray(d.extendedColumn)
         ? d.extendedColumn
@@ -188,6 +212,7 @@ async function confirm() {
   saving.value = true;
   try {
     const r: any = await savePlatformDynamicFormApi({
+      bizTypes: form.bizTypes || [],
       extendedColumn: form.extendedColumn || [],
       form: form.form || [],
       formTemplate: form.formTemplate || [],
@@ -205,6 +230,7 @@ async function confirm() {
       return;
     }
     const detail: ProgramDetail = {
+      bizTypes: [...(form.bizTypes || [])],
       extendedColumn: form.extendedColumn || [],
       form: form.form || [],
       formTemplate: form.formTemplate || [],
@@ -306,6 +332,24 @@ function remove(p: ProgramDetail) {
               :key="c.value"
               :label="c.label"
               :value="c.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="业务场景" prop="bizTypes">
+          <el-select
+            v-model="form.bizTypes"
+            clearable
+            filterable
+            multiple
+            :collapse-tags="false"
+            placeholder="请选择业务场景"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="b in bizTypeOptions"
+              :key="b.value"
+              :label="b.label"
+              :value="b.value"
             />
           </el-select>
         </el-form-item>
