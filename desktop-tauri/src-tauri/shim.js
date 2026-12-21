@@ -1,12 +1,19 @@
 // Tauri 桌面壳注入脚本：给页面提供与 Electron preload 相同的 window.callfansDesktop（逐步补齐）。
-// 目前只包含：平台标识（mac 无边框窗口要给红绿灯让位）、顶栏拖动区、配置重启的通知订阅。
-// 应用更新 / 重启后端等命令在后续提交里按 Electron 版（desktop/preload.js）逐一对齐。
+// 目前包含：平台标识（mac 无边框窗口要给红绿灯让位）、顶栏拖动区、应用更新、配置重启通知。
 (function () {
   const t = window.__TAURI__;
   if (!t || !t.core) return;
 
   const ua = navigator.userAgent || '';
   const platform = /Mac/i.test(ua) ? 'darwin' : /Windows/i.test(ua) ? 'win32' : 'linux';
+
+  const updateListeners = new Set();
+  if (t.event && t.event.listen) {
+    t.event.listen('update-state', (e) => {
+      const st = e && e.payload;
+      updateListeners.forEach((cb) => { try { cb(st); } catch { /* ignore */ } });
+    });
+  }
 
   function subscribe(name, cb) {
     if (typeof cb !== 'function') return () => {};
@@ -20,7 +27,18 @@
 
   window.callfansDesktop = {
     platform,
+    shell: 'tauri',
     ...(window.callfansDesktop || {}),
+    getUpdateState: () => t.core.invoke('get_update_state').catch(() => null),
+    checkUpdate: () => t.core.invoke('check_update').catch(() => null),
+    downloadUpdate: () => t.core.invoke('download_update').catch(() => null),
+    installUpdateNow: () => t.core.invoke('install_update_now').catch(() => ({ ok: false, reason: 'unsupported' })),
+    skipUpdate: () => t.core.invoke('skip_update').catch(() => null),
+    onUpdateState: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      updateListeners.add(cb);
+      return () => updateListeners.delete(cb);
+    },
     restartBackend: () => t.core.invoke('restart_backend').catch(() => ({ ok: false, error: 'unsupported' })),
     onConfigRolledBack: (cb) => subscribe('config-rolled-back', cb),
     onPortChanged: (cb) => subscribe('port-changed', cb),

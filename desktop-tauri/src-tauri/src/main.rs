@@ -5,6 +5,8 @@
 // ~/CallFans 首次启动改名迁移）、单实例、托盘、菜单、启动闪屏、关闭即隐藏、退出先停后端。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod updater;
+
 use std::{
     env,
     fs::{self, OpenOptions},
@@ -287,6 +289,51 @@ fn restart_backend(app: tauri::AppHandle) -> serde_json::Value {
     serde_json::json!({ "ok": true, "started": true })
 }
 
+#[tauri::command]
+fn get_update_state(updater: tauri::State<'_, updater::Updater>) -> updater::UpdateState {
+    updater.get_state()
+}
+
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> updater::UpdateState {
+    let Some(upd) = app.try_state::<updater::Updater>() else {
+        return updater::UpdateState::empty("no-updater");
+    };
+    let st = upd.inner().clone();
+    let fallback = st.clone();
+    tauri::async_runtime::spawn_blocking(move || st.check(true))
+        .await
+        .unwrap_or_else(|_| fallback.get_state())
+}
+
+#[tauri::command]
+async fn download_update(app: tauri::AppHandle) -> updater::UpdateState {
+    let Some(upd) = app.try_state::<updater::Updater>() else {
+        return updater::UpdateState::empty("no-updater");
+    };
+    let st = upd.inner().clone();
+    let fallback = st.clone();
+    tauri::async_runtime::spawn_blocking(move || st.download())
+        .await
+        .unwrap_or_else(|_| fallback.get_state())
+}
+
+#[tauri::command]
+async fn install_update_now(app: tauri::AppHandle) -> updater::InstallResult {
+    let Some(upd) = app.try_state::<updater::Updater>() else {
+        return updater::InstallResult { ok: false, reason: Some("unsupported".into()) };
+    };
+    let st = upd.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || st.install_now())
+        .await
+        .unwrap_or_else(|_| updater::InstallResult { ok: false, reason: Some("install-failed".into()) })
+}
+
+#[tauri::command]
+fn skip_update(updater: tauri::State<'_, updater::Updater>) -> updater::UpdateState {
+    updater.skip()
+}
+
 fn main() {
     let shell = Arc::new(Shell {
         home: resolve_home(),
@@ -298,7 +345,14 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_window(app)))
-        .invoke_handler(tauri::generate_handler![restart_backend])
+        .invoke_handler(tauri::generate_handler![
+            restart_backend,
+            get_update_state,
+            check_update,
+            download_update,
+            install_update_now,
+            skip_update,
+        ])
         .setup({
             let shell = shell.clone();
             move |app| {
@@ -315,6 +369,18 @@ fn main() {
                 };
                 *shell.backend_dir.lock().unwrap() = bdir;
                 app.manage(shell.clone());
+
+                let shell_for_port = shell.clone();
+                let port_getter: Arc<dyn Fn() -> u16 + Send + Sync> =
+                    Arc::new(move || *shell_for_port.port.lock().unwrap());
+                let updater = updater::Updater::new(
+                    app.handle().clone(),
+                    shell.home.clone(),
+                    version.clone(),
+                    port_getter,
+                );
+                app.manage(updater.clone());
+                updater.start();
 
                 let mut builder = WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                     .initialization_script(include_str!("../shim.js"))
