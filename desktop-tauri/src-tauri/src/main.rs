@@ -99,7 +99,27 @@ fn start_backend(shell: &Shell, port: u16) -> std::io::Result<()> {
     let redis = backend.join(if IS_WIN { "redis-server.exe" } else { "redis-server" });
     // 直播流服务需要一个 Node 运行时：Electron 版直接用 Electron 自带的，Tauri 版随包带 node/
     let node = backend.join("node").join("bin").join(if IS_WIN { "node.exe" } else { "node" });
-    let mut extra_path: Vec<PathBuf> = vec![home.join("runtime").join("bin")];
+    // 运行环境下载完成后由后端写入 runtime/env.json（PATH 追加目录与 ANDROID_HOME/APPIUM_HOME 等），重启应用后加载
+    let mut runtime_dirs: Vec<PathBuf> = Vec::new();
+    let mut runtime_vars: Vec<(String, String)> = Vec::new();
+    if let Ok(raw) = fs::read_to_string(home.join("runtime").join("env.json")) {
+        if let Ok(cfg) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(arr) = cfg.get("path").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        if !s.is_empty() { runtime_dirs.push(PathBuf::from(s)); }
+                    }
+                }
+            }
+            if let Some(obj) = cfg.get("vars").and_then(|v| v.as_object()) {
+                for (k, v) in obj {
+                    if let Some(s) = v.as_str() { runtime_vars.push((k.clone(), s.to_string())); }
+                }
+            }
+        }
+    }
+    let mut extra_path: Vec<PathBuf> = runtime_dirs;
+    extra_path.push(home.join("runtime").join("bin"));
     if !IS_WIN {
         extra_path.push(PathBuf::from("/opt/homebrew/bin"));
         extra_path.push(PathBuf::from("/usr/local/bin"));
@@ -129,6 +149,9 @@ fn start_backend(shell: &Shell, port: u16) -> std::io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
+    for (k, v) in runtime_vars {
+        cmd.env(k, v);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

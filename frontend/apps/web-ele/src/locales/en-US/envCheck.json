@@ -15,6 +15,9 @@
     "sourceLabel": "Download source",
     "sourceMirror": "China mirror",
     "sourceOfficial": "Official",
-    "sourceHint": "Switch if downloads are slow"
+    "sourceHint": "Switch if downloads are slow",
+    "restartTitle": "Restart required",
+    "restartRequired": "Runtime installed and environment variables configured. Restart CallFans Lite to apply them.",
+    "restartConfirm": "OK"
   }
 }

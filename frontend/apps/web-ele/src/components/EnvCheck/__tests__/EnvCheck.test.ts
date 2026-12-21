@@ -98,6 +98,32 @@ describe('envCheckPanel', () => {
     vi.useRealTimers();
   });
 
+  it('安装完成后提示重启应用', async () => {
+    vi.useFakeTimers();
+    api.installEnv.mockResolvedValue({
+      log: [],
+      message: '',
+      restartRequired: false,
+      state: 'running',
+    });
+    api.envInstallStatus.mockResolvedValue({
+      log: ['done'],
+      message: '安装完成，已自动配置环境变量，请重启应用后生效',
+      restartRequired: true,
+      state: 'done',
+    });
+    const w = mount(EnvCheckPanel, { global: { plugins: [ElementPlus] } });
+    await flushPromises();
+    await w.find('[data-testid="env-install"]').trigger('click');
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(1600);
+    await flushPromises();
+    expect(
+      w.find('[data-testid="env-restart-required"]').exists(),
+    ).toBe(true);
+    vi.useRealTimers();
+  });
+
   it('Python 环境可一键安装，默认国内镜像，可切换官方源', async () => {
     vi.useFakeTimers();
     api.installEnv.mockResolvedValue({

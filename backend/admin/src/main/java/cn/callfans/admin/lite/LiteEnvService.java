@@ -31,6 +31,8 @@ public class LiteEnvService {
     public static final class Job {
         public volatile String state = "idle";          // idle | running | done | failed
         public volatile String message = "";
+        /** 安装完成后已自动写入环境变量，需要重启应用后生效 */
+        public volatile boolean restartRequired = false;
         public final Deque<String> lines = new ArrayDeque<>();
         synchronized void add(String l) { lines.addLast(l.length() > 300 ? l.substring(0, 300) : l); while (lines.size() > 40) lines.removeFirst(); }
         public synchronized List<String> tail() { return new ArrayList<>(lines); }
@@ -106,14 +108,18 @@ public class LiteEnvService {
         Job j = job(key);
         synchronized (j) {
             if ("running".equals(j.state)) return j;
-            j.state = "running"; j.message = "开始…"; j.lines.clear();
+            j.state = "running"; j.message = "开始…"; j.lines.clear(); j.restartRequired = false;
         }
         Thread t = new Thread(() -> {
             try {
                 if (key.equals("adb")) installAdb(j);
                 else if (key.equals("appium")) installAppium(j);
                 else installPython(j, src);
-                j.state = "done"; j.message = "安装完成";
+                LiteEnvConfigurator.Plan plan = LiteEnvConfigurator.configure(home);
+                j.add("已自动配置环境变量" + (plan.empty() ? "" : "：" + String.join("、", plan.vars().keySet())
+                        + (plan.pathDirs().isEmpty() ? "" : "，并加入 PATH")));
+                j.restartRequired = true;
+                j.state = "done"; j.message = "安装完成，已自动配置环境变量，请重启应用后生效";
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 j.state = "failed"; j.message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

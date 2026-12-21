@@ -11,6 +11,9 @@
     "missingTitle": "Runtime environment incomplete",
     "missingDesc": "Missing: {names}. Without them, connecting devices and running script tasks will fail.",
     "goInstall": "Install",
-    "snooze": "Don't remind me"
+    "snooze": "Don't remind me",
+    "restartTitle": "需要重啟應用",
+    "restartRequired": "執行環境已下載完成，環境變數已自動設定；請重啟 CallFans Lite 後生效。",
+    "restartConfirm": "我知道了"
   }
 }

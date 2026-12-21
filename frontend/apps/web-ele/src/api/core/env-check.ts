@@ -23,6 +23,7 @@ export interface EnvCheck {
 export interface EnvJob {
   log: string[];
   message: string;
+  restartRequired?: boolean;
   state: 'done' | 'failed' | 'idle' | 'running';
 }
 

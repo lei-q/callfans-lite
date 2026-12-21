@@ -44,6 +44,7 @@ public class LiteEnvController {
     private static Map<String, Object> view(LiteEnvService.Job j) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("state", j.state); m.put("message", j.message); m.put("log", j.tail());
+        m.put("restartRequired", j.restartRequired);
         return m;
     }
 

@@ -100,11 +100,19 @@ function startBackend() {
     '-jar', resPath('callfans-lite.jar'),
   ];
   // cwd 设为数据目录：避免后端里任何相对路径写入落到只读目录（从 Finder 启动时 cwd 是 /）
+  // 运行环境下载完成后由后端写入 runtime/env.json（PATH 追加目录与 ANDROID_HOME/APPIUM_HOME 等），重启应用后从这里加载
+  let runtimeEnv = {};
+  try { runtimeEnv = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime', 'env.json'), 'utf8')) || {}; } catch { /* 尚未配置 */ }
+  const runtimeDirs = Array.isArray(runtimeEnv.path) ? runtimeEnv.path.filter((p) => typeof p === 'string' && p) : [];
+  const runtimeVars = runtimeEnv.vars && typeof runtimeEnv.vars === 'object' ? runtimeEnv.vars : {};
   // 从 Finder 启动时 PATH 只有 /usr/bin:/bin:…，找不到 adb。旧代码里到处是直接写的 `adb ...`，
   // 所以把 Lite 自己的 runtime/bin（后端启动时会在里面放一个 adb 转发脚本）放在 PATH 最前面。
-  const extra = [path.join(HOME, 'runtime', 'bin')].concat(IS_WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin']);
-  const envPath = extra.concat((process.env.PATH || '').split(path.delimiter)).filter(Boolean).join(path.delimiter);
-  backend = spawn(javaBin(), args, { ...HIDE_CONSOLE, cwd: HOME, stdio: ['ignore', out, out], env: { ...process.env, CALLFANS_HOME: HOME, PATH: envPath } });
+  const extra = [
+    ...runtimeDirs,
+    path.join(HOME, 'runtime', 'bin'),
+  ].concat(IS_WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin']);
+  const envPath = [...new Set(extra.concat((process.env.PATH || '').split(path.delimiter)).filter(Boolean))].join(path.delimiter);
+  backend = spawn(javaBin(), args, { ...HIDE_CONSOLE, cwd: HOME, stdio: ['ignore', out, out], env: { ...process.env, ...runtimeVars, CALLFANS_HOME: HOME, PATH: envPath } });
   backend.on('error', (e) => fail(`无法启动内置后端：${e.message}`));
   backend.on('exit', (code, sig) => {
     backend = null;

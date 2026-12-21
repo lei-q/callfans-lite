@@ -6,7 +6,7 @@ import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { checkEnv, envInstallStatus, installEnv } from '#/api/core/env-check';
 
@@ -15,6 +15,7 @@ const emit = defineEmits<{ checked: [EnvCheck] }>();
 const loading = ref(false);
 const data = ref<EnvCheck | null>(null);
 const jobs = reactive<Record<string, EnvJob>>({});
+const restartNeeded = ref(false);
 const timers: Record<string, ReturnType<typeof setInterval>> = {};
 /** Python 下载源：国内镜像（默认，npmmirror + 清华 PyPI）/ 官方源（GitHub + PyPI）；下载过慢可切换 */
 const pythonSource = ref<'mirror' | 'official'>('mirror');
@@ -39,7 +40,21 @@ function poll(key: string) {
       jobs[key] = j;
       if (j.state !== 'running') {
         clearInterval(timers[key]);
-        if (j.state === 'done') ElMessage.success($t('envCheck.installed'));
+        if (j.state === 'done') {
+          if (j.restartRequired) {
+            restartNeeded.value = true;
+            void ElMessageBox.alert(
+              $t('envCheck.restartRequired'),
+              $t('envCheck.restartTitle'),
+              {
+                confirmButtonText: $t('envCheck.restartConfirm'),
+                type: 'warning',
+              },
+            ).catch(() => {});
+          } else {
+            ElMessage.success($t('envCheck.installed'));
+          }
+        }
         await load();
       }
     } catch {
@@ -137,6 +152,15 @@ defineExpose({ load });
         }}</pre>
       </template>
     </div>
+    <el-alert
+      v-if="restartNeeded"
+      :closable="false"
+      class="env-restart-alert"
+      data-testid="env-restart-required"
+      show-icon
+      :title="$t('envCheck.restartRequired')"
+      type="warning"
+    />
     <div class="env-actions">
       <el-button size="small" data-testid="env-recheck" @click="load">
         {{ $t('envCheck.recheck') }}
@@ -168,6 +192,9 @@ defineExpose({ load });
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+.env-restart-alert {
+  margin-top: 10px;
 }
 .env-source {
   display: flex;

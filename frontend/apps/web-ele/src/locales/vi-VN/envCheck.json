@@ -11,6 +11,9 @@
     "missingTitle": "Runtime environment incomplete",
     "missingDesc": "Missing: {names}. Without them, connecting devices and running script tasks will fail.",
     "goInstall": "Install",
-    "snooze": "Don't remind me"
+    "snooze": "Don't remind me",
+    "restartTitle": "Cần khởi động lại ứng dụng",
+    "restartRequired": "Môi trường đã cài đặt và biến môi trường đã được cấu hình tự động. Vui lòng khởi động lại CallFans Lite để áp dụng.",
+    "restartConfirm": "Đã hiểu"
   }
 }

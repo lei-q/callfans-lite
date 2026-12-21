@@ -15,6 +15,9 @@
     "sourceLabel": "下载源",
     "sourceMirror": "国内镜像",
     "sourceOfficial": "官方源",
-    "sourceHint": "下载过慢时可切换"
+    "sourceHint": "下载过慢时可切换",
+    "restartTitle": "需要重启应用",
+    "restartRequired": "运行环境已下载完成，环境变量已自动配置；请重启 CallFans Lite 后生效。",
+    "restartConfirm": "我知道了"
   }
 }
