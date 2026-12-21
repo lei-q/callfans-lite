@@ -1495,6 +1495,19 @@ public class AccountController {
             return false;
         }
 
+        // 代理地区可能是国家级别的「中国 / 中国大陆 / China」，省市区 JSON 里只有省市名称，需先直接识别
+        String trimmed = area.trim();
+        String normalized = normalizeAreaName(trimmed);
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        if ("中国".equals(normalized)
+                || "中国大陆".equals(normalized)
+                || "中华人民共和国".equals(normalized)
+                || "china".equals(lower)
+                || "mainland china".equals(lower)
+                || "cn".equals(lower)) {
+            return true;
+        }
+
         try {
             String jsonContent = ResourceUtil.readUtf8Str("province_city_complete.json");
             JSONObject jsonData = JSONUtil.parseObj(jsonContent);
