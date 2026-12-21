@@ -1,6 +1,6 @@
 [package]
 name = "callfans-lite-desktop"
-version = "1.0.72"
+version = "1.0.73"
 description = "CallFans Lite 桌面外壳（Tauri）"
 edition = "2021"
 rust-version = "1.77"
