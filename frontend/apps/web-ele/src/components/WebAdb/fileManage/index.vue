@@ -1,17 +1,23 @@
 <script setup>
-import { Delete, Download, FolderAdd, Upload } from '@element-plus/icons-vue';
+import {
+  Delete,
+  Download,
+  FolderAdd,
+  Upload,
+} from '#/components/AppIcon/element-plus';
 import axios from 'axios';
 import { ElMessage } from 'element-plus';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { postDeviceCloudPhoneFileUploadApi, postDeviceCloudPhoneScriptApi } from '#/api/core/cloud';
+import {
+  postDeviceCloudPhoneFileUploadApi,
+  postDeviceCloudPhoneScriptApi,
+} from '#/api/core/cloud';
 import { resolveViewerKind } from '#/components/Scrcpy/WebAdb/utils/viewer-kind';
 import MediaPreview from '#/components/MediaPreview/MediaPreview.vue';
 
-import fileGeneric from '#/assets/image/file-manager/file-generic.svg';
-import fileImage from '#/assets/image/file-manager/file-image.svg';
-import fileVideo from '#/assets/image/file-manager/file-video.svg';
+import AppIcon from '#/components/AppIcon/index.vue';
 import folderPng from '#/assets/image/folder.png';
 import { resolveCloudDeviceId } from '#/utils/cloud-script';
 
@@ -30,10 +36,14 @@ const props = defineProps({
 
 const { t } = useI18n();
 
-const deviceSerial = computed(() => props.device?.serial || props.device?.deviceIp || '');
+const deviceSerial = computed(
+  () => props.device?.serial || props.device?.deviceIp || '',
+);
 
 /** 当前设备是否为云机（CLOUD_PHONE chipCode / CLOUD deviceType） */
-const isCloudDevice = computed(() => resolveViewerKind(props.device) === 'vmaos');
+const isCloudDevice = computed(
+  () => resolveViewerKind(props.device) === 'vmaos',
+);
 
 /**
  * 云机接口需要的平台设备编号（mobile_device.id）。
@@ -111,13 +121,21 @@ async function navigateToPath(path) {
 async function getSpawnWaitText(args) {
   // ── 云机：走 /social/device/cloud/phone/script ──
   if (isCloudDevice.value) {
-    const res = await postDeviceCloudPhoneScriptApi([platformDeviceId.value], args);
+    const res = await postDeviceCloudPhoneScriptApi(
+      [platformDeviceId.value],
+      args,
+    );
     const item = res?.data?.[0];
     if (!item) {
       throw new Error(t('fileManager.messages.cloudScriptNoData'));
     }
     // 未成功（排队中/执行中/失败/超时）统一抛出，上层 catch 处理
-    if (item.success === false || item.status === -1 || item.status === -2 || item.status === -3) {
+    if (
+      item.success === false ||
+      item.status === -1 ||
+      item.status === -2 ||
+      item.status === -3
+    ) {
       throw new Error(
         item.remark ||
           item.message ||
@@ -161,7 +179,9 @@ function parseFileList(output) {
 
       if (
         parts.length >= 8 &&
-        (parts[0].startsWith('d') || parts[0].startsWith('-') || parts[0].startsWith('l'))
+        (parts[0].startsWith('d') ||
+          parts[0].startsWith('-') ||
+          parts[0].startsWith('l'))
       ) {
         if (parts.length < 8) continue;
 
@@ -192,10 +212,13 @@ function parseFileList(output) {
         if (name === '.' || name === '..') continue;
 
         const linkIndex = name.indexOf(' -> ');
-        const displayName = linkIndex > -1 ? name.substring(0, linkIndex) : name;
+        const displayName =
+          linkIndex > -1 ? name.substring(0, linkIndex) : name;
 
         const isDirectory = displayName.split('.').length <= 1;
-        const fileType = isDirectory ? t('fileManager.fileTypes.folder') : getFileType(displayName);
+        const fileType = isDirectory
+          ? t('fileManager.fileTypes.folder')
+          : getFileType(displayName);
 
         files.push({
           name: displayName,
@@ -205,7 +228,9 @@ function parseFileList(output) {
           owner,
           group,
           modifiedAt: `${date} ${time}`,
-          path: currentPath.value ? `${currentPath.value}/${displayName}` : displayName,
+          path: currentPath.value
+            ? `${currentPath.value}/${displayName}`
+            : displayName,
           permissions,
         });
       } else {
@@ -245,25 +270,24 @@ function getFileType(fileName) {
   }
 }
 
-function getFileIconSrc(file) {
-  if (file.isDirectory) {
-    return folderPng;
-  }
-
+function getFileIconName(file) {
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
 
   if (IMAGE_EXTENSIONS.includes(extension)) {
-    return fileImage;
+    return 'icon-file-image';
   }
   if (VIDEO_EXTENSIONS.includes(extension)) {
-    return fileVideo;
+    return 'icon-file-video';
   }
-  return fileGeneric;
+  return 'icon-file-generic';
 }
 
 function handleRowClick(record, event) {
   const target = event?.target;
-  if (target && (target.closest('.file-list-item-checkbox') || target.tagName === 'INPUT')) {
+  if (
+    target &&
+    (target.closest('.file-list-item-checkbox') || target.tagName === 'INPUT')
+  ) {
     return;
   }
 
@@ -273,7 +297,7 @@ function handleRowClick(record, event) {
 
 function handleSelectAll(val) {
   if (val) {
-    selectedRowKeys.value = fileList.value.map(item => item.path);
+    selectedRowKeys.value = fileList.value.map((item) => item.path);
     selectedItems.value = [...fileList.value];
   } else {
     selectedRowKeys.value = [];
@@ -287,8 +311,12 @@ function handleItemCheck(val, record) {
     selectedRowKeys.value = [...selectedRowKeys.value, record.path];
     selectedItems.value = [...selectedItems.value, record];
   } else {
-    selectedRowKeys.value = selectedRowKeys.value.filter(key => key !== record.path);
-    selectedItems.value = selectedItems.value.filter(item => item.path !== record.path);
+    selectedRowKeys.value = selectedRowKeys.value.filter(
+      (key) => key !== record.path,
+    );
+    selectedItems.value = selectedItems.value.filter(
+      (item) => item.path !== record.path,
+    );
   }
 }
 
@@ -310,7 +338,9 @@ function handleDoubleClick(record) {
 
 async function customRequest(options) {
   const file = options.file;
-  const remotePath = currentPath.value ? `/${currentPath.value}/${file.name}` : `/${file.name}`;
+  const remotePath = currentPath.value
+    ? `/${currentPath.value}/${file.name}`
+    : `/${file.name}`;
 
   // ── 云机：走 /social/device/cloud/phone/file/upload ──
   if (isCloudDevice.value) {
@@ -349,11 +379,15 @@ async function customRequest(options) {
       }
       await navigateToPath(currentPath.value);
       ElMessage.closeAll();
-      ElMessage.success(t('fileManager.messages.uploadSuccess', { fileName: file.name }));
+      ElMessage.success(
+        t('fileManager.messages.uploadSuccess', { fileName: file.name }),
+      );
     } catch (error) {
       console.error('云机上传文件失败:', error);
       ElMessage.closeAll();
-      ElMessage.error(t('fileManager.messages.uploadFailed', { error: error.message }));
+      ElMessage.error(
+        t('fileManager.messages.uploadFailed', { error: error.message }),
+      );
     } finally {
       loading.value = false;
     }
@@ -375,17 +409,23 @@ async function customRequest(options) {
 
     if (res.data.success !== true) {
       ElMessage.closeAll();
-      ElMessage.error(t('fileManager.messages.uploadFailed', { error: res.data.error }));
+      ElMessage.error(
+        t('fileManager.messages.uploadFailed', { error: res.data.error }),
+      );
       return;
     }
 
     await navigateToPath(currentPath.value);
     ElMessage.closeAll();
-    ElMessage.success(t('fileManager.messages.uploadSuccess', { fileName: file.name }));
+    ElMessage.success(
+      t('fileManager.messages.uploadSuccess', { fileName: file.name }),
+    );
   } catch (error) {
     console.error('上传文件失败:', error);
     ElMessage.closeAll();
-    ElMessage.error(t('fileManager.messages.uploadFailed', { error: error.message }));
+    ElMessage.error(
+      t('fileManager.messages.uploadFailed', { error: error.message }),
+    );
   } finally {
     loading.value = false;
   }
@@ -429,13 +469,15 @@ async function triggerMediaPreview(record, ext) {
     mediaPreview.value?.open();
   } catch (error) {
     ElMessage.closeAll();
-    ElMessage.error(t('fileManager.messages.readImageFailed', { error: error.message }));
+    ElMessage.error(
+      t('fileManager.messages.readImageFailed', { error: error.message }),
+    );
   }
 }
 
 async function cancelMedia() {
   if (mediaList.value && mediaList.value.length > 0) {
-    mediaList.value.forEach(item => {
+    mediaList.value.forEach((item) => {
       if (item.fileUrl) {
         URL.revokeObjectURL(item.fileUrl);
       }
@@ -473,14 +515,16 @@ async function handleDownload() {
   }
 
   try {
-    const hasDirectory = selectedItems.value.some(item => item.isDirectory);
+    const hasDirectory = selectedItems.value.some((item) => item.isDirectory);
     if (hasDirectory) {
       ElMessage.closeAll();
       ElMessage.warning(t('fileManager.messages.directoryDownloadError'));
       return;
     }
 
-    const paths = selectedItems.value.map(el => `/${currentPath.value}/${el.name}`);
+    const paths = selectedItems.value.map(
+      (el) => `/${currentPath.value}/${el.name}`,
+    );
 
     const res = await axios.post(
       `${httpPath.value}/adb/download`,
@@ -528,14 +572,22 @@ async function handleDownload() {
     if (error.response) {
       if (error.response.status !== 200) {
         ElMessage.closeAll();
-        ElMessage.error(error.response.data?.message || t('common.downloadFailed'));
+        ElMessage.error(
+          error.response.data?.message || t('common.downloadFailed'),
+        );
         return false;
       }
       ElMessage.closeAll();
-      ElMessage.error(t('fileManager.messages.downloadFailed', { error: '请重试' }));
+      ElMessage.error(
+        t('fileManager.messages.downloadFailed', { error: '请重试' }),
+      );
     } else {
       ElMessage.closeAll();
-      ElMessage.error(t('fileManager.messages.downloadFailed', { error: '网络错误，请检查连接' }));
+      ElMessage.error(
+        t('fileManager.messages.downloadFailed', {
+          error: '网络错误，请检查连接',
+        }),
+      );
     }
   }
 }
@@ -572,7 +624,9 @@ async function confirmDelete() {
     loading.value = true;
 
     for (const item of selectedItems.value) {
-      const command = item.isDirectory ? `rm -rf /${item.path}` : `rm /${item.path}`;
+      const command = item.isDirectory
+        ? `rm -rf /${item.path}`
+        : `rm /${item.path}`;
       await getSpawnWaitText(command);
     }
 
@@ -588,7 +642,10 @@ async function confirmDelete() {
 onMounted(() => {
   // 云机不走 adb 代理 httpPath，直接 init（getSpawnWaitText 内部会按 isCloudDevice 分发）
   if (!isCloudDevice.value) {
-    const hostname = import.meta.env.MODE === 'development' ? 'test.callfansai.cn' : window.location.host;
+    const hostname =
+      import.meta.env.MODE === 'development'
+        ? 'test.callfansai.cn'
+        : window.location.host;
     const connIp =
       props.device.chipCode == 'AIBOX_L02'
         ? `https://${hostname}/${props.device.connIp}/3333`
@@ -620,12 +677,22 @@ onMounted(() => {
                 {{ $t('fileManager.toolbar.upload') }}
               </el-button>
             </el-upload>
-            <el-button type="primary" :icon="FolderAdd" :disabled="loading" @click="handleCreateFolder">
+            <el-button
+              type="primary"
+              :icon="FolderAdd"
+              :disabled="loading"
+              @click="handleCreateFolder"
+            >
               {{ $t('fileManager.toolbar.createFolder') }}
             </el-button>
           </template>
           <template v-else>
-            <el-button type="primary" :icon="Download" :disabled="loading" @click="handleDownload">
+            <el-button
+              type="primary"
+              :icon="Download"
+              :disabled="loading"
+              @click="handleDownload"
+            >
               {{ $t('fileManager.toolbar.download') }}
             </el-button>
             <el-button
@@ -654,14 +721,19 @@ onMounted(() => {
               {{ $t('fileManager.breadcrumb.device') }}
             </el-button>
           </el-breadcrumb-item>
-          <el-breadcrumb-item v-for="(item, index) in currentPathArray" :key="index">
+          <el-breadcrumb-item
+            v-for="(item, index) in currentPathArray"
+            :key="index"
+          >
             <el-button
               link
               type="primary"
               :disabled="index === currentPathArray.length - 1"
               @click="
                 index < currentPathArray.length - 1
-                  ? navigateToPath('/' + currentPathArray.slice(0, index + 1).join('/'))
+                  ? navigateToPath(
+                      '/' + currentPathArray.slice(0, index + 1).join('/'),
+                    )
                   : undefined
               "
             >
@@ -681,18 +753,28 @@ onMounted(() => {
             <div class="file-list-header-checkbox">
               <el-checkbox
                 :model-value="
-                  selectedRowKeys.length === fileList.length && fileList.length > 0
+                  selectedRowKeys.length === fileList.length &&
+                  fileList.length > 0
                 "
                 :indeterminate="
-                  selectedRowKeys.length > 0 && selectedRowKeys.length < fileList.length
+                  selectedRowKeys.length > 0 &&
+                  selectedRowKeys.length < fileList.length
                 "
                 @change="handleSelectAll"
               />
             </div>
-            <div class="file-list-header-name">{{ $t('fileManager.fileList.name') }}</div>
-            <div class="file-list-header-owner">{{ $t('fileManager.fileList.owner') }}</div>
-            <div class="file-list-header-size">{{ $t('fileManager.fileList.size') }}</div>
-            <div class="file-list-header-modified">{{ $t('fileManager.fileList.modified') }}</div>
+            <div class="file-list-header-name">
+              {{ $t('fileManager.fileList.name') }}
+            </div>
+            <div class="file-list-header-owner">
+              {{ $t('fileManager.fileList.owner') }}
+            </div>
+            <div class="file-list-header-size">
+              {{ $t('fileManager.fileList.size') }}
+            </div>
+            <div class="file-list-header-modified">
+              {{ $t('fileManager.fileList.modified') }}
+            </div>
           </div>
 
           <div
@@ -700,22 +782,29 @@ onMounted(() => {
             :key="record.path"
             class="file-list-item"
             :class="{ selected: selectedRowKeys.includes(record.path) }"
-            @click="event => handleRowClick(record, event)"
+            @click="(event) => handleRowClick(record, event)"
             @dblclick="handleDoubleClick(record)"
           >
             <div class="file-list-item-checkbox" @click.stop>
               <el-checkbox
                 :model-value="selectedRowKeys.includes(record.path)"
-                @change="val => handleItemCheck(val, record)"
+                @change="(val) => handleItemCheck(val, record)"
               />
             </div>
             <div class="file-list-item-name">
               <img
+                v-if="record.isDirectory"
                 class="file-row-icon"
-                :src="getFileIconSrc(record)"
+                :src="folderPng"
                 alt=""
                 width="24"
                 height="24"
+              />
+              <AppIcon
+                v-else
+                class="file-row-icon"
+                :name="getFileIconName(record)"
+                :size="24"
               />
               <span
                 :class="`${record.isDirectory ? 'folder-name' : 'file-name-text'}`"
@@ -723,7 +812,9 @@ onMounted(() => {
               >
             </div>
             <div class="file-list-item-owner">{{ record.owner }}</div>
-            <div class="file-list-item-size">{{ formatFileSize(record.size) }}</div>
+            <div class="file-list-item-size">
+              {{ formatFileSize(record.size) }}
+            </div>
             <div class="file-list-item-modified">{{ record.modifiedAt }}</div>
           </div>
         </div>
@@ -751,9 +842,12 @@ onMounted(() => {
         <el-button @click="createFolderModalVisible = false">{{
           $t('fileManager.buttons.cancel')
         }}</el-button>
-        <el-button type="primary" :loading="loading" @click="confirmCreateFolder">{{
-          $t('fileManager.buttons.confirm')
-        }}</el-button>
+        <el-button
+          type="primary"
+          :loading="loading"
+          @click="confirmCreateFolder"
+          >{{ $t('fileManager.buttons.confirm') }}</el-button
+        >
       </template>
     </el-dialog>
 
@@ -763,7 +857,13 @@ onMounted(() => {
       width="480px"
       destroy-on-close
     >
-      <p>{{ $t('fileManager.deleteConfirm.message', { count: selectedItems.length }) }}</p>
+      <p>
+        {{
+          $t('fileManager.deleteConfirm.message', {
+            count: selectedItems.length,
+          })
+        }}
+      </p>
       <p class="text-warning">{{ $t('fileManager.deleteConfirm.warning') }}</p>
       <template #footer>
         <el-button @click="deleteConfirmVisible = false">{{
@@ -775,7 +875,11 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <MediaPreview ref="mediaPreview" :media-list="mediaList" @cancel="cancelMedia" />
+    <MediaPreview
+      ref="mediaPreview"
+      :media-list="mediaList"
+      @cancel="cancelMedia"
+    />
   </div>
 </template>
 

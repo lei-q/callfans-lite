@@ -1,3 +1,5 @@
+import defaultScriptLogo from '#/assets/image/default-script-logo.png';
+
 export const columns = ($t) => [
   {
     label: $t('projectionMatrix.taskForm.taskName'),
@@ -20,6 +22,7 @@ export const columns = ($t) => [
   },
   {
     change: null,
+    defaultOptionLogo: defaultScriptLogo,
     label: $t('projectionMatrix.taskForm.selectTaskType'),
     labelKey: 'applicationType',
     options: [],

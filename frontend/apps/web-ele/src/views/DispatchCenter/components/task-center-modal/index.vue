@@ -23,7 +23,8 @@ import {
 } from '#/api';
 
 import { ElButton, ElEmpty, ElMessage, ElTooltip } from 'element-plus';
-import { CopyDocument, Delete, Edit } from '@element-plus/icons-vue';
+import { CopyDocument } from '@element-plus/icons-vue';
+import { Delete, Edit } from '#/components/AppIcon/element-plus';
 import { storeToRefs } from 'pinia';
 import { ref } from 'vue';
 

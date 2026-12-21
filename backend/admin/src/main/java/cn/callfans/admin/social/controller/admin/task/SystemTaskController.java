@@ -102,6 +102,12 @@ public class SystemTaskController {
      * @return 结果
      */
     @DataScope
+    @PostMapping("/failure-summary")
+    public AjaxResult<Map<String, Long>> failureSummary(@RequestBody TaskPageDTO criteria) {
+        return AjaxResult.success(ServiceStatus.SUCCESS, taskService.failureSummary(criteria));
+    }
+
+    @DataScope
     @PostMapping("/page")
     public AjaxResult<Page<JSONObject>> findPage(@RequestBody TaskPageDTO taskPageDTO) {
         Page<JSONObject> page = taskService.findPage(taskPageDTO);

@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 
 import { $t } from '@vben/locales';
-import { Delete } from '@element-plus/icons-vue';
+import { Delete } from '#/components/AppIcon/element-plus';
 
 const props = withDefaults(
   defineProps<{
@@ -30,9 +30,7 @@ const canShowMenu = computed(() => {
   if (props.targetType === 'edge') return true;
   if (props.targetType === 'node' && props.targetItem) {
     const nodeText = props.targetItem.attrs?.label?.text;
-    return (
-      nodeText !== $t('wcm.startNode') && nodeText !== $t('wcm.endNode')
-    );
+    return nodeText !== $t('wcm.startNode') && nodeText !== $t('wcm.endNode');
   }
   return true;
 });

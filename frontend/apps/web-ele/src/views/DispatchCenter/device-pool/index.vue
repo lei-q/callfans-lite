@@ -31,8 +31,7 @@ import { DeviceStatusOptions } from '#/dic-data';
 import type { DeviceItem, DevicePoolTab } from './types';
 import { collectTags, filterByTags, sortIdleFirst } from './deviceFilters';
 import { editDispatchApi, getDispatchDetailApi } from '#/api';
-import moreSvg from '#/assets/image/svg/more.svg';
-import scrcpySvg from '#/assets/image/svg/scrcpy.svg';
+import AppIcon from '#/components/AppIcon/index.vue';
 
 import DeviceClusterModal from '#/views/DispatchCenter/components/device-cluster/modal.vue';
 import ScrcpyDrawer from '#/views/DispatchCenter/components/ScrcpyDrawer/index.vue';
@@ -422,17 +421,17 @@ const filterOptions = [
         </el-tabs>
 
         <div class="flex items-center gap-4">
-          <img
-            :src="scrcpySvg"
-            alt="more"
+          <AppIcon
+            name="icon-slider-settings"
             class="cluster-icon h-[18px] w-[18px] cursor-pointer"
+            :size="18"
             @click="openScrcpyDrawer"
           />
 
-          <img
-            :src="moreSvg"
-            alt="more"
+          <AppIcon
+            name="icon-fangda1"
             class="cluster-icon h-[18px] w-[18px] cursor-pointer"
+            :size="18"
             @click="openClusterModal"
           />
           <!-- <i class="iconfont icon-fangda1" @click="openScrcpyDrawer"></i> -->

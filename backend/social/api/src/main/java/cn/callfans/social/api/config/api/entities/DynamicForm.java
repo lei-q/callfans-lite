@@ -83,4 +83,9 @@ public class DynamicForm extends BaseProfile {
      */
     @TableField(value = "biz_types", typeHandler = ListTypeHandler.class)
     private List<String> bizTypes;
+
+    /**
+     * 脚本执行优先级（1 最高 ~ 7 最低，默认 4）；数值越小越优先
+     */
+    private Integer priority;
 }

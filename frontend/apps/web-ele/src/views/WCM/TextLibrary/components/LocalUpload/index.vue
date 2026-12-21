@@ -3,7 +3,7 @@ import { ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { UploadFilled } from '@element-plus/icons-vue';
+import { UploadFilled } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 import type { UploadFile, UploadRawFile } from 'element-plus';
 
@@ -48,10 +48,7 @@ function cancelFn() {
 
 function validateFileType(file: UploadRawFile) {
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
-  return uploadFileType
-    .toLowerCase()
-    .split(',')
-    .includes(`.${ext}`);
+  return uploadFileType.toLowerCase().split(',').includes(`.${ext}`);
 }
 
 function validateFileSize(file: UploadRawFile) {
@@ -128,9 +125,13 @@ defineExpose({ open });
         :on-remove="onRemove"
       >
         <el-icon class="upload-icon"><UploadFilled /></el-icon>
-        <div class="el-upload__text">{{ $t('textLibrary.uploadDragText') }}</div>
+        <div class="el-upload__text">
+          {{ $t('textLibrary.uploadDragText') }}
+        </div>
         <template #tip>
-          <div class="el-upload__tip">{{ $t('textLibrary.uploadDragHint') }}</div>
+          <div class="el-upload__tip">
+            {{ $t('textLibrary.uploadDragHint') }}
+          </div>
         </template>
       </el-upload>
     </div>

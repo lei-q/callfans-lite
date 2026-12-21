@@ -15,9 +15,7 @@ import {
   updateWcmAiPluginGroupApi,
 } from '#/api';
 import { authClient } from '#/api/request';
-import popularSvg from '#/assets/image/svg/popular_recommend.svg';
-import deleteSvg from '#/assets/image/svg/delete.svg';
-import editSvg from '#/assets/image/svg/edit.svg';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { formatProcessUrl } from '#/utils/asset-url';
 
 import CEPlugIn from '../CEPlugIn/index.vue';
@@ -117,14 +115,18 @@ async function getWcmAiPluginList() {
       ...unCategories.value,
       ais: data.unCategories || [],
     };
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 async function getWcmAiPluginListOffshelve() {
   try {
     const response: any = await getWcmAiPluginListOffshelveApi();
     pendingListing.value = response?.data || [];
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 async function delEvent(
@@ -151,7 +153,9 @@ async function delEvent(
 
     ElMessage.success($t('pluginLibrary.deleteSuccess', { name }));
     await initAllInfo();
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 function CEPlugInShow(row: Record<string, any> = {}) {
@@ -188,7 +192,9 @@ async function shelveEvent() {
     checkValue.value = [];
     ElMessage.success($t('common.operationSuccess'));
     await initAllInfo();
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 function isValidLink(link: unknown) {
@@ -266,7 +272,9 @@ async function saveNewGroupName(row: Record<string, any>) {
     });
     ElMessage.success($t('common.operationSuccess'));
     await initAllInfo();
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 onMounted(async () => {
@@ -302,12 +310,12 @@ onMounted(async () => {
         v-show="item?.ais?.length"
       >
         <div class="header-box">
-          <i v-if="item.icon" :class="`icon iconfont ${item.icon}`"></i>
-          <img
-            v-else-if="item.svg"
-            :src="item.svg === 'popular_recommend' ? popularSvg : ''"
-            alt=""
+          <AppIcon v-if="item.icon" class="icon iconfont" :name="item.icon" />
+          <AppIcon
+            v-else-if="item.svg === 'hot-badge'"
             class="group-logo"
+            name="icon-hot-badge"
+            :size="25"
           />
           <img
             v-else-if="item.groupIconUrl"
@@ -318,7 +326,10 @@ onMounted(async () => {
           <span
             v-if="!item.isEditGroup"
             class="group-name"
-            :class="{ 'group-name--editable': isEdit && !isProtectedGroup(item.aiGroupName) }"
+            :class="{
+              'group-name--editable':
+                isEdit && !isProtectedGroup(item.aiGroupName),
+            }"
             @click="isEditEvent(item)"
           >
             {{ item.aiGroupName }}
@@ -334,11 +345,13 @@ onMounted(async () => {
             @keyup.enter="saveNewGroupName(item)"
           />
 
-          <img
-            v-show="isEdit && !item.isEditGroup && !isProtectedGroup(item.aiGroupName)"
+          <AppIcon
+            v-show="
+              isEdit && !item.isEditGroup && !isProtectedGroup(item.aiGroupName)
+            "
             class="del-btn"
-            :src="deleteSvg"
-            alt=""
+            name="icon-delete-badge"
+            :size="18"
             @click.stop="delEvent(item)"
           />
         </div>
@@ -373,18 +386,18 @@ onMounted(async () => {
                 </div>
 
                 <div v-if="isEdit" class="option-box">
-                  <img
+                  <AppIcon
                     v-if="canManagePluginInGroup(item.aiGroupName)"
                     class="option-btn"
-                    :src="editSvg"
-                    alt=""
+                    name="icon-edit-badge"
+                    :size="25"
                     @click.stop="CEPlugInShow(child)"
                   />
-                  <img
+                  <AppIcon
                     v-if="canManagePluginInGroup(item.aiGroupName)"
                     class="option-btn"
-                    :src="deleteSvg"
-                    alt=""
+                    name="icon-delete-badge"
+                    :size="25"
                     @click.stop="delEvent(child, 'plug-in')"
                   />
                 </div>
@@ -398,7 +411,7 @@ onMounted(async () => {
     <div v-show="isEdit" class="pending-listing-wrap">
       <div class="pending-header">
         <span class="title">
-          <i class="icon iconfont icon-weifenzu"></i>
+          <AppIcon name="icon-weifenzu" class="iconfont icon" />
           {{ $t('pluginLibrary.pendingListing') }}
         </span>
         <el-button link type="primary" @click="checkAll">
@@ -442,16 +455,16 @@ onMounted(async () => {
                   </div>
                 </el-checkbox>
                 <div class="option-box">
-                  <img
+                  <AppIcon
                     class="option-btn"
-                    :src="editSvg"
-                    alt=""
+                    name="icon-edit-badge"
+                    :size="25"
                     @click.prevent.stop="CEPlugInShow(item)"
                   />
-                  <img
+                  <AppIcon
                     class="option-btn"
-                    :src="deleteSvg"
-                    alt=""
+                    name="icon-delete-badge"
+                    :size="25"
                     @click.prevent.stop="delEvent(item, 'plug-in')"
                   />
                 </div>

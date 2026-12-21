@@ -3,7 +3,11 @@ import { nextTick, onBeforeUnmount, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Close, Document, UploadFilled } from '@element-plus/icons-vue';
+import {
+  Close,
+  Document,
+  UploadFilled,
+} from '#/components/AppIcon/element-plus';
 import type { UploadRawFile } from 'element-plus';
 import { ElMessage } from 'element-plus';
 
@@ -95,10 +99,7 @@ onBeforeUnmount(() => {
 function validateFileType(file: File) {
   const fileType = file.name.split('.').pop()?.toLowerCase() || '';
   if (!fileType) return false;
-  return uploadFileType
-    .toLowerCase()
-    .split(',')
-    .includes(`.${fileType}`);
+  return uploadFileType.toLowerCase().split(',').includes(`.${fileType}`);
 }
 
 function validateFileSize(file: File) {
@@ -252,10 +253,7 @@ async function batchUploadFiles(sourceType: 'directory' | 'file') {
     if (sourceType === 'directory') {
       ElMessage.success($t('sourceMaterial.upload.uploadSuccessFiltered'));
     }
-    await Promise.all([
-      store.getMaterialTypeTotal(),
-      store.getFolderTree(),
-    ]);
+    await Promise.all([store.getMaterialTypeTotal(), store.getFolderTree()]);
   } catch (error) {
     console.error('批量上传失败:', error);
     filesToUpload.forEach((file) => {
@@ -291,7 +289,9 @@ function removeEvent(file: UploadItem, source: 'directory' | 'file') {
     const index = fileFileList.value.findIndex((ele) => ele.uid === file.uid);
     if (index !== -1) fileFileList.value.splice(index, 1);
   } else {
-    const index = directoryFileList.value.findIndex((ele) => ele.uid === file.uid);
+    const index = directoryFileList.value.findIndex(
+      (ele) => ele.uid === file.uid,
+    );
     if (index !== -1) directoryFileList.value.splice(index, 1);
   }
 }
@@ -329,7 +329,9 @@ function onRemoveDirectory(file: UploadItem) {
           </p>
           <p class="ant-upload-text">
             {{ $t('sourceMaterial.upload.dragPrefix') }}
-            <span class="highlight-text">{{ $t('sourceMaterial.upload.fileKeyword') }}</span>
+            <span class="highlight-text">{{
+              $t('sourceMaterial.upload.fileKeyword')
+            }}</span>
             {{ $t('sourceMaterial.upload.dragSuffix') }}
           </p>
           <p class="ant-upload-hint">{{ $t('sourceMaterial.upload.hint') }}</p>
@@ -348,10 +350,15 @@ function onRemoveDirectory(file: UploadItem) {
           <div class="el-upload-list__item-info">
             <span class="el-upload-list__item-name">
               <el-icon><Document /></el-icon>
-              <span class="el-upload-list__item-file-name">{{ file.name }}</span>
+              <span class="el-upload-list__item-file-name">{{
+                file.name
+              }}</span>
             </span>
           </div>
-          <el-icon class="directory-file-remove" @click.stop="onRemoveFile(file)">
+          <el-icon
+            class="directory-file-remove"
+            @click.stop="onRemoveFile(file)"
+          >
             <Close />
           </el-icon>
         </li>
@@ -360,7 +367,7 @@ function onRemoveDirectory(file: UploadItem) {
 
     <div class="upload_dragger upload_dragger_directory_container">
       <div class="el-upload el-upload--text">
-        <div 
+        <div
           class="el-upload-dragger"
           @click="triggerDirectorySelect"
           @drop.prevent="onDirectoryDrop"
@@ -380,7 +387,9 @@ function onRemoveDirectory(file: UploadItem) {
           </p>
           <p class="ant-upload-text">
             {{ $t('sourceMaterial.upload.dragPrefix') }}
-            <span class="highlight-text">{{ $t('sourceMaterial.upload.folderKeyword') }}</span>
+            <span class="highlight-text">{{
+              $t('sourceMaterial.upload.folderKeyword')
+            }}</span>
             {{ $t('sourceMaterial.upload.dragSuffix') }}
           </p>
           <p class="ant-upload-hint">{{ $t('sourceMaterial.upload.hint') }}</p>
@@ -399,10 +408,15 @@ function onRemoveDirectory(file: UploadItem) {
           <div class="el-upload-list__item-info">
             <span class="el-upload-list__item-name">
               <el-icon><Document /></el-icon>
-              <span class="el-upload-list__item-file-name">{{ file.name }}</span>
+              <span class="el-upload-list__item-file-name">{{
+                file.name
+              }}</span>
             </span>
           </div>
-          <el-icon class="directory-file-remove" @click.stop="onRemoveDirectory(file)">
+          <el-icon
+            class="directory-file-remove"
+            @click.stop="onRemoveDirectory(file)"
+          >
             <Close />
           </el-icon>
         </li>

@@ -11,10 +11,11 @@ import {
 
 import { $t } from '@vben/locales';
 
-import { QuestionFilled } from '@element-plus/icons-vue';
+import { QuestionFilled } from '#/components/AppIcon/element-plus';
 
 import { useVbenForm } from '#/adapter/form';
 import { getProjectionSuiteScreenPageApi } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { useDictStore, useProjectionMatrixStore } from '#/store';
 import { trailingThrottle } from '#/utils/throttle';
 
@@ -290,7 +291,11 @@ const toggleModeFn = trailingThrottle(() => {
           <el-icon><QuestionFilled /></el-icon>
         </el-tooltip>
       </div>
-      <i class="icon iconfont icon-qiehuanliebiao" @click="toggleModeFn"></i>
+      <AppIcon
+        name="icon-qiehuanliebiao"
+        class="iconfont icon"
+        @click="toggleModeFn"
+      />
     </div>
 
     <div v-if="matrixIncomingDevices.length > 0" class="matrix-device-bar">
@@ -324,8 +329,16 @@ const toggleModeFn = trailingThrottle(() => {
         @keyup.enter="handleSearch"
       />
       <div class="icon-tools">
-        <i class="icon iconfont icon-search" @click.stop="handleSearch"></i>
-        <i class="icon iconfont icon-reset" @click.stop="handleReset"></i>
+        <AppIcon
+          name="icon-search"
+          class="iconfont icon"
+          @click.stop="handleSearch"
+        />
+        <AppIcon
+          name="icon-reset"
+          class="iconfont icon"
+          @click.stop="handleReset"
+        />
         <el-popover
           :visible="visiblePopover"
           trigger="click"
@@ -334,14 +347,14 @@ const toggleModeFn = trailingThrottle(() => {
           :teleported="true"
         >
           <template #reference>
-            <i
-              :class="`icon iconfont ${
-                visiblePopover
-                  ? 'icon-search-more-active active'
-                  : 'icon-search-more'
-              }`"
+            <AppIcon
+              class="icon iconfont"
+              :class="{ active: visiblePopover }"
+              :name="
+                visiblePopover ? 'icon-search-more-active' : 'icon-search-more'
+              "
               @click="togglePopover"
-            ></i>
+            />
           </template>
           <div class="serach_form">
             <Form />
@@ -372,7 +385,8 @@ const toggleModeFn = trailingThrottle(() => {
       font-weight: 400;
     }
 
-    & > i {
+    & > i,
+    & > svg.app-icon {
       margin-left: 10px;
       width: 20px;
       cursor: pointer;
@@ -390,11 +404,14 @@ const toggleModeFn = trailingThrottle(() => {
   .icon-tools {
     display: flex;
     align-items: center;
-    i {
+
+    i,
+    svg.app-icon {
       display: inline-block;
       width: 20px;
       margin-left: 10px;
       cursor: pointer;
+
       &.active {
         color: #0038bf;
       }

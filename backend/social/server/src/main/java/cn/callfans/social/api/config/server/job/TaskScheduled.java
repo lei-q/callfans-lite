@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit;
  * <ol>
  *     <li>统计运行中任务数，超过 20 不再启动新任务</li>
  *     <li>一级缓存占位（避免同一设备并发执行）</li>
- *     <li>READY 才弹出队列并交给 {@link TaskExecutorService} 执行</li>
+ *     <li>READY 才弹出队列并交给 {@link TaskExecutorService#submit} 提交（AIBOX 设备由派发窗口按优先级出队）</li>
  * </ol>
  * <b>AIBOX_L02 设备的槽位抢占（AIBOX 容量/换机）已下沉到 {@link TaskExecutorService#execute} 内部，
  * 由其统一处理</b>。这样无论任务从本定时扫描、{@link cn.callfans.social.api.config.server.consumer.SystemTaskConsumer}
@@ -170,8 +170,9 @@ public class TaskScheduled {
                         continue;
                     }
 
-                    // 6) 委托 TaskExecutorService 执行任务（含 AIBOX 抢占 + 跑 RPA + 保存 + 回写 + 发事件）
-                    taskExecutorService.execute(taskMessage, mobileDevice, applicationManagement);
+                    // 6) 交给 TaskExecutorService 提交任务（含 AIBOX 抢占 + 跑 RPA + 保存 + 回写 + 发事件）；
+                    //    AIBOX 设备会先入板卡队列，由派发窗口按优先级统一出队
+                    taskExecutorService.submit(taskMessage, mobileDevice, applicationManagement);
 
                     // 9) 更新用户维度的 cacheTask（"我的任务"列表）
                     refreshUserCacheTask(taskMessage, systemTaskLog, applicationManagement);
@@ -243,9 +244,7 @@ public class TaskScheduled {
                     continue;
                 }
                 probed++;
-                Object head = redisTemplate.opsForList().index(key, 0);
-                SystemTaskMessageDTO headMsg = head instanceof SystemTaskMessageDTO
-                        ? (SystemTaskMessageDTO) head : null;
+                SystemTaskMessageDTO headMsg = boardQueueService.peek(nodeIp);
                 SlotAdmissionService.WakeDecision wake = slotAdmissionService.evaluateWake(nodeIp);
                 if (wake.isFreeSlot()) {
                     log.info("[scan-wake] 检测到空闲槽位, 唤醒板卡队列, nodeIp={}, queueSize={}, 占槽明细={}",

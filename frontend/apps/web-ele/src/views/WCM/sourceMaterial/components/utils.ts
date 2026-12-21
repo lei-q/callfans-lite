@@ -1,3 +1,29 @@
+import { formatProcessUrl } from '#/utils/asset-url';
+
+const VIDEO_TYPES = new Set(['mp4', 'mov', 'avi', 'wmv', 'flv', 'webm', 'mkv']);
+
+export function isMaterialVideo(fileType?: string) {
+  return VIDEO_TYPES.has(fileType?.toLowerCase() ?? '');
+}
+
+export function getMaterialVideoCoverUrl(fileUrl?: string, fileType?: string) {
+  if (!fileUrl || !['avi', 'wmv'].includes(fileType?.toLowerCase() ?? '')) {
+    return '';
+  }
+  const url = new URL(
+    formatProcessUrl(fileUrl) || fileUrl,
+    window.location.origin,
+  );
+  if (
+    url.origin !== window.location.origin ||
+    !url.pathname.startsWith('/social/oss/view/')
+  ) {
+    return '';
+  }
+  url.searchParams.set('preview', 'cover');
+  return `${url.pathname}${url.search}`;
+}
+
 /** 从 Content-Disposition 解析下载文件名（对齐旧项目素材库下载） */
 export function parseMaterialDownloadFilename(
   contentDisposition?: string,

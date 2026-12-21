@@ -59,6 +59,7 @@ public class ScanTaskStatusJob {
         systemTaskLogs.forEach(systemTaskLog -> {
             if (systemTaskLog.getCreateTime().plusMinutes(30).isBefore(LocalDateTime.now())) {
                 systemTaskLog.setTaskStatus(TaskStatusEnum.FAIL);
+                systemTaskLog.setFailReason("TimeoutError");
                 systemTaskLog.setEndTime(LocalDateTime.now());
                 logs.add(systemTaskLog);
             }

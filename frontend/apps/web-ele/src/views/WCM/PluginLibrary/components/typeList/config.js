@@ -5,7 +5,7 @@ export function createDefaultGroups() {
     popular: {
       aiGroupName: $t('pluginLibrary.popularRecommendation'),
       ais: [],
-      svg: 'popular_recommend',
+      svg: 'hot-badge',
     },
     unCategories: {
       aiGroupName: $t('pluginLibrary.ungrouped'),

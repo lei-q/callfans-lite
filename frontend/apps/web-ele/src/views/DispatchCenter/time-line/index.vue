@@ -63,7 +63,7 @@ import {
   Unlock,
   VideoPause,
   VideoPlay,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 import { storeToRefs } from 'pinia';
 

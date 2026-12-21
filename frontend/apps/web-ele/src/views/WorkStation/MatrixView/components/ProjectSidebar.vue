@@ -8,7 +8,7 @@ import {
   EditPen,
   MoreFilled,
   Plus,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { $t } from '@vben/locales';
 import { ElMessageBox } from 'element-plus';
 
@@ -19,6 +19,7 @@ const ctx = inject<MatrixViewContext>('matrixView')!;
 const {
   projects,
   toggleProject,
+  selectProjectDevices,
   isProjectActive,
   openProjectPanel,
   deleteProject,
@@ -88,6 +89,11 @@ function handleSearch() {
 function handleClear() {
   searchKeyword.value = '';
   void fetchMatrixProjects('');
+}
+
+function handleProjectClick(projectId: string, event: MouseEvent) {
+  // 双击的第二个 click 不能再切换项目范围。
+  if (event.detail < 2) toggleProject(projectId);
 }
 
 function hasChildren(project: Project) {
@@ -173,34 +179,34 @@ async function handleDelete(project: Project) {
     </div>
 
     <div class="project-list">
-      <div
-        v-for="project in projects"
-        :key="project.id"
-        class="project-group"
-      >
+      <div v-for="project in projects" :key="project.id" class="project-group">
         <div
           class="project-item"
           :class="{
             active: isProjectActive(project.id),
             expandable: hasChildren(project),
           }"
-          @click="toggleProject(project.id)"
+          @click="handleProjectClick(project.id, $event)"
+          @dblclick.prevent="selectProjectDevices(project.id)"
         >
           <span
             v-if="hasChildren(project)"
             class="expand-icon"
             :class="{ open: isExpanded(project.id) }"
             @click="toggleExpand(project, $event)"
+            @dblclick.stop
           >
             <el-icon :size="12"><CaretRight /></el-icon>
           </span>
           <span v-else class="expand-placeholder" />
 
-          <span class="project-name" :title="project.name">{{ project.name }}</span>
+          <span class="project-name" :title="project.name">{{
+            project.name
+          }}</span>
           <span class="project-count">{{ project.slotCount }}</span>
 
           <el-dropdown trigger="click" placement="bottom-end" @click.stop>
-            <span class="more-btn" @click.stop>
+            <span class="more-btn" @click.stop @dblclick.stop>
               <el-icon :size="14"><MoreFilled /></el-icon>
             </span>
             <template #dropdown>
@@ -259,13 +265,16 @@ async function handleDelete(project: Project) {
             :key="child.id"
             class="project-item child"
             :class="{ active: isProjectActive(child.id) }"
-            @click="toggleProject(child.id)"
+            @click="handleProjectClick(child.id, $event)"
+            @dblclick.prevent="selectProjectDevices(child.id)"
           >
-            <span class="project-name" :title="child.name">{{ child.name }}</span>
+            <span class="project-name" :title="child.name">{{
+              child.name
+            }}</span>
             <span class="project-count">{{ child.slotCount }}</span>
 
             <el-dropdown trigger="click" placement="bottom-end" @click.stop>
-              <span class="more-btn" @click.stop>
+              <span class="more-btn" @click.stop @dblclick.stop>
                 <el-icon :size="14"><MoreFilled /></el-icon>
               </span>
               <template #dropdown>

@@ -13,6 +13,7 @@ import cn.callfans.social.api.config.api.dto.forest.body.StopJobBody;
 import cn.callfans.social.api.config.api.dto.task.SystemTaskLogPageDTO;
 import cn.callfans.social.api.config.api.dto.task.SystemTaskMessageDTO;
 import cn.callfans.social.api.config.api.dto.task.TaskCancelDTO;
+import cn.callfans.social.api.config.api.dto.task.TaskIdsDTO;
 import cn.callfans.social.api.config.api.entities.*;
 import cn.callfans.social.api.config.api.enums.ProjectAccountStatusEnum;
 import cn.callfans.social.api.config.api.enums.TaskStatusEnum;
@@ -172,6 +173,10 @@ public class SystemTaskLogServiceImpl extends ServiceImpl<SystemTaskLogMapper, S
 
             // 转换任务状态为中文
             vo.setTaskStatus(localizeTaskStatus(systemTaskLog.getTaskStatus()));
+            if (systemTaskLog.getTaskStatus() == TaskStatusEnum.FAIL || systemTaskLog.getTaskStatus() == TaskStatusEnum.TIMEOUT) {
+                vo.setFailureCategory(cn.callfans.social.api.config.server.service.task.TaskFailure
+                        .classify(vo.getFailReason(), systemTaskLog.getTaskStatus()).name());
+            }
 
             // 补充关联信息
             if (Objects.nonNull(vo.getAccId())) {
@@ -539,6 +544,89 @@ public class SystemTaskLogServiceImpl extends ServiceImpl<SystemTaskLogMapper, S
 
         // ====== Phase 4: 短事务 DB（自注入走代理触发新事务边界）======
         self.cancelTaskInTx(systemTask, systemTaskLogs, pauseEvent);
+    }
+
+    /**
+     * 批量取消任务：逐条复用 {@link #cancelTask(TaskCancelDTO)}，单条失败（任务不存在、未运行等）
+     * 只记日志并计入失败数，不影响其余任务继续取消。
+     * <p>
+     * 兜底：当任务存在 IN_EXECUTION 日志、但所有日志都没有合法 rpaJobId（RPA 侧已无对应作业）时，
+     * {@link #cancelTask} 会以「当前任务未运行，或已中断」拒绝取消；批量入口此时跳过远端取消，
+     * 仅本地置 CANCEL，避免这类卡在执行中的历史任务无法取消。单条取消行为保持不变。
+     *
+     * @param taskIdsDTO 任务id集合
+     * @return 取消失败的任务数量
+     */
+    @Override
+    public int batchCancelTask(TaskIdsDTO taskIdsDTO) {
+        List<String> taskIds = taskIdsDTO == null ? null : taskIdsDTO.getTaskIds();
+        if (CollUtil.isEmpty(taskIds)) {
+            String message = messageSource.getMessage("task.ids.not.empty",
+                    null, "任务id不能为空", LocaleContextHolder.getLocale());
+            throw new BusinessException(message);
+        }
+        int failedCount = 0;
+        for (String taskId : taskIds) {
+            TaskCancelDTO taskCancelDTO = new TaskCancelDTO();
+            taskCancelDTO.setId(taskId);
+            try {
+                if (needLocalCancel(taskId)) {
+                    log.warn("批量取消任务-日志缺失合法 rpaJobId（RPA 已无对应作业），改为仅本地置 CANCEL, taskId={}", taskId);
+                    cancelTaskLocally(taskId);
+                } else {
+                    cancelTask(taskCancelDTO);
+                }
+            } catch (Exception e) {
+                failedCount++;
+                log.warn("批量取消任务-单条取消失败, taskId={}, reason={}", taskId, e.getMessage());
+            }
+        }
+        log.info("批量取消任务完成, total={}, failedCount={}", taskIds.size(), failedCount);
+        return failedCount;
+    }
+
+    /**
+     * 批量取消兜底判定：存在 IN_EXECUTION 日志、且所有日志都没有合法 rpaJobId 时，
+     * {@link #cancelTask} 会以「当前任务未运行，或已中断」拒绝取消，此时改走仅本地置 CANCEL。
+     *
+     * @param taskId 任务id
+     * @return true 表示需要走仅本地取消
+     */
+    private boolean needLocalCancel(String taskId) {
+        List<SystemTaskLog> systemTaskLogs = this.list(
+                new LambdaQueryWrapper<SystemTaskLog>().eq(SystemTaskLog::getSystemTaskId, taskId));
+        if (CollUtil.isEmpty(systemTaskLogs)) {
+            return false;
+        }
+        boolean hasInExecution = systemTaskLogs.stream()
+                .anyMatch(l -> TaskStatusEnum.IN_EXECUTION.equals(l.getTaskStatus()));
+        boolean hasValidJobId = systemTaskLogs.stream()
+                .anyMatch(l -> isValidJobId(l.getRpaJobId()));
+        return hasInExecution && !hasValidJobId;
+    }
+
+    /**
+     * 仅本地置 CANCEL：跳过 RPA 远端取消，缓存剔除 + 短事务落库 + 调度状态同步与
+     * {@link #cancelTask} 保持一致（仅批量取消入口使用）。
+     *
+     * @param taskId 任务id
+     */
+    private void cancelTaskLocally(String taskId) {
+        SystemTask systemTask = taskService.getById(taskId);
+        if (EmptyUtil.isNullOrEmpty(systemTask)) {
+            String message = messageSource.getMessage("task.not.exists",
+                    null, "该任务不存在", LocaleContextHolder.getLocale());
+            throw new BusinessException(message);
+        }
+        List<SystemTaskLog> systemTaskLogs = this.list(
+                new LambdaQueryWrapper<SystemTaskLog>().eq(SystemTaskLog::getSystemTaskId, taskId));
+        if (EmptyUtil.isNullOrEmpty(systemTaskLogs)) {
+            String message = messageSource.getMessage("task.log.not.exists",
+                    null, "该任务日志不存在", LocaleContextHolder.getLocale());
+            throw new BusinessException(message);
+        }
+        evictCaches(systemTask, systemTaskLogs);
+        self.cancelTaskInTx(systemTask, systemTaskLogs, false);
     }
 
     /**

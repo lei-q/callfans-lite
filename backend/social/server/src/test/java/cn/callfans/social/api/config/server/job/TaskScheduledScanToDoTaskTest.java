@@ -326,7 +326,7 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         // 不应该再去 pop 或调用 execute
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(taskExecutorService, never()).executeRpa(any());
     }
 
@@ -337,9 +337,9 @@ class TaskScheduledScanToDoTaskTest {
 
         taskScheduled.scanToDoTask();
 
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(taskExecutorService, never()).executeRpa(any());
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(accountInfoRepository, never()).saveOrUpdate(any(AccountInfo.class));
     }
 
@@ -353,7 +353,7 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         verify(mobileDeviceService, never()).getById(anyString());
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(taskExecutorService, never()).executeRpa(any());
     }
 
@@ -369,7 +369,7 @@ class TaskScheduledScanToDoTaskTest {
 
         taskScheduled.scanToDoTask();
 
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(taskExecutorService, never()).executeRpa(any());
     }
 
@@ -413,9 +413,9 @@ class TaskScheduledScanToDoTaskTest {
         // 3) 弹出队列
         verify(listOperations).leftPop("toDoTask:0");
         // 4) rpa 执行
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
         // 5) 任务保存
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
         // 6) 事件发布
         // eventPublisher.publishEvent 已下沉到 TaskExecutorService
         // 7) systemTask 的 IN_EXECUTION / deviceId / deviceIp 字段由 TaskExecutorService.execute 负责设置，
@@ -454,7 +454,7 @@ class TaskScheduledScanToDoTaskTest {
         // TaskScheduled 不再直接调 acquireDeviceSlot —— 抢占已下沉到 executor
         verify(mobileDeviceService, never()).acquireDeviceSlot(anyString());
         // 由 executor 统一处理 AIBOX 抢占（详见 TaskExecutorServiceTest）
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
     }
 
     @Test
@@ -481,7 +481,7 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         verify(listOperations, never()).leftPop(anyString());
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(taskExecutorService, never()).executeRpa(any());
         // expire 不应被调用（占位失败时不设置过期）
         verify(redisTemplate, never()).expire(anyString(), anyLong(), any(TimeUnit.class));
@@ -514,7 +514,7 @@ class TaskScheduledScanToDoTaskTest {
 
         // 重构后：applicationManagement 检查在 TaskScheduled 内执行（早于委托给 executor），
         // app 为 null 时 TaskScheduled 直接 return，不会委托给 taskExecutorService.execute。
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         // 占位已被 tryOccupy 成功后还会被 releaseOccupy 释放（return 前）
         verify(taskExecutorService).releaseOccupy(deviceIp);
     }
@@ -560,7 +560,7 @@ class TaskScheduledScanToDoTaskTest {
         assertEquals("job-acct", accountInfo.getJobId());
 
         // systemTask 路径不应被触发
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         // systemTaskLogService.saveOrUpdate 已下沉到 TaskExecutorService，不再由 TaskScheduled 调用
     }
 
@@ -585,7 +585,7 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         verify(listOperations, never()).leftPop(anyString());
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).submit(any(), any(), any());
         verify(taskExecutorService, never()).executeRpa(any());
         verify(accountInfoRepository, never()).saveOrUpdate(any(AccountInfo.class));
     }
@@ -636,7 +636,7 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         // 关键断言：rpa 只应被调用 2 次（remainingSlots = 2）
-        verify(taskExecutorService, times(2)).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService, times(2)).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
         // 队列只弹 2 次
         verify(listOperations).leftPop("toDoTask:0");
         verify(listOperations).leftPop("toDoTask:1");
@@ -687,7 +687,7 @@ class TaskScheduledScanToDoTaskTest {
         // 第一次 taskExecutorService.execute 抛异常（任何异常都会被 catch）
         doThrow(new RuntimeException("execute boom"))
                 .doNothing()
-                .when(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+                .when(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
         // dispatchDevicePoolRepository / eventPublisher / systemTaskLogService / taskService.saveOrUpdate
 // 已下沉到 TaskExecutorService，TaskScheduled 不再直接调用。
         when(listOperations.range(anyString(), eq(0L), eq(-1L))).thenReturn(new ArrayList<>());
@@ -696,7 +696,7 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         // execute 被调用 2 次（第一条异常、第二条成功）
-        verify(taskExecutorService, times(2)).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService, times(2)).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
         // 系统任务日志保存已下沉
     }
 
@@ -731,8 +731,8 @@ class TaskScheduledScanToDoTaskTest {
 
         taskScheduled.scanToDoTask();
 
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
         // projectId 为空 → updateDevicePoolStatus 直接 return，不查池
         // dispatchDevicePoolRepository 已下沉到 TaskExecutorService
     }
@@ -779,7 +779,7 @@ class TaskScheduledScanToDoTaskTest {
         // 状态不应被更新（因为是 EXCEPTION）
         verify(mockService, never()).updateById(any(DispatchDevicePool.class));
         // 整体任务保存仍然继续
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
     }
 
     @Test
@@ -819,7 +819,7 @@ class TaskScheduledScanToDoTaskTest {
         // dispatchDevicePoolRepository 已下沉到 TaskExecutorService，
         // 池状态更新由 TaskExecutorService.updateDevicePoolStatus() 负责，
         // 属于 TaskExecutorService 的单元测试覆盖范围。TaskScheduled 仅委托 execute。
-        verify(taskExecutorService).execute(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
+        verify(taskExecutorService).submit(any(SystemTaskMessageDTO.class), any(MobileDevice.class), any());
     }
 
     @Test
@@ -982,6 +982,6 @@ class TaskScheduledScanToDoTaskTest {
         taskScheduled.scanToDoTask();
 
         // 验证 TaskScheduled 把任务委托给了 TaskExecutorService.execute
-        verify(taskExecutorService).execute(eq(msg), eq(device), eq(app));
+        verify(taskExecutorService).submit(eq(msg), eq(device), eq(app));
     }
 }

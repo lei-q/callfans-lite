@@ -14,6 +14,7 @@ import cn.callfans.social.api.config.api.vo.app.DynamicFormVO;
 import cn.callfans.commons.exception.BusinessException;
 import cn.callfans.social.api.config.api.entities.DynamicForm;
 import cn.callfans.social.api.config.api.enums.ProjectBusinessEnum;
+import cn.callfans.social.api.config.api.enums.ScriptPriorityEnum;
 import cn.callfans.social.api.config.server.mapper.DynamicFormMapper;
 import cn.callfans.social.api.config.api.service.IDynamicFormService;
 import cn.hutool.core.bean.BeanUtil;
@@ -73,6 +74,13 @@ public class DynamicFormServiceImpl extends ServiceImpl<DynamicFormMapper, Dynam
             bizTypes = dynamicForm.getId() == null ? List.of(ProjectBusinessEnum.DEFAULT.name()) : null;
         }
         dynamicForm.setBizTypes(bizTypes);
+        // 执行优先级：收敛到 1~7；新增未传默认中级，更新未传保持原值（null 不更新）
+        Integer priority = ScriptPriorityEnum.normalize(dynamicFormDTO.getPriority());
+        if (priority != null) {
+            dynamicForm.setPriority(priority);
+        } else if (dynamicForm.getId() == null) {
+            dynamicForm.setPriority(ScriptPriorityEnum.DEFAULT_PRIORITY);
+        }
         this.saveOrUpdate(dynamicForm);
         return BeanUtil.toBean(dynamicForm, DynamicFormAddVO.class);
     }

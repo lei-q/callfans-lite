@@ -22,6 +22,8 @@ public enum TaskQueueReasonEnum {
     /** 板卡还有空闲槽位，但本次开机被盒子拒绝 / 槽位探测超时 / 残留容器，等待重试 */
     SLOT_START_FAILED("SLOT_START_FAILED", "空闲槽位本次开机未成功，正在自动重试"),
     DEVICE_BUSY("DEVICE_BUSY", "目标设备正在执行其他任务"),
+    /** 设备空闲时的短派发窗口：同批任务先收集再按优先级派发，通常只有几百毫秒 */
+    PRIORITY_WINDOW("PRIORITY_WINDOW", "等待同批任务按优先级统一派发"),
     GLOBAL_LIMIT("GLOBAL_LIMIT", "平台并发任务已达上限"),
     BOARD_UNREACHABLE("BOARD_UNREACHABLE", "所在板卡连接异常"),
     ;

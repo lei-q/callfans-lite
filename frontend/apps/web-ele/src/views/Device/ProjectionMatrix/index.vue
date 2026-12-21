@@ -3,7 +3,7 @@ import { computed, onBeforeMount, onMounted, onUnmounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { DArrowLeft, DArrowRight } from '@element-plus/icons-vue';
+import { DArrowLeft, DArrowRight } from '#/components/AppIcon/element-plus';
 
 import LocationForm from '#/components/LocationForm/index.vue';
 import ResolutionRatio from '#/components/ResolutionRatio/index.vue';

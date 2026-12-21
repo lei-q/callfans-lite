@@ -12,6 +12,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
+import java.util.Map;
 
 public interface ISystemTaskService extends IService<SystemTask> {
 
@@ -32,6 +33,8 @@ public interface ISystemTaskService extends IService<SystemTask> {
      * @return 结果
      */
     Page<JSONObject> findPage(TaskPageDTO taskPageDTO);
+
+    Map<String, Long> failureSummary(TaskPageDTO criteria);
 
     /**
      * 保存任务

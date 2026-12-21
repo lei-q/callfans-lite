@@ -46,6 +46,7 @@ watch(resolvedPath, () => {
     alt=""
     @error="broken = true"
   />
+  <slot v-else />
 </template>
 
 <style scoped>

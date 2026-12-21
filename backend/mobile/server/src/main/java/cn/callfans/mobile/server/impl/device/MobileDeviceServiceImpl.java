@@ -66,6 +66,7 @@ import cn.callfans.mobile.server.impl.notify.NotifyFacade;
 import cn.callfans.social.api.config.api.vo.device.ApkInfoResp;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.lang.Validator;
 import cn.hutool.core.net.NetUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
@@ -165,6 +166,10 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     private ISystemNotifyService systemNotifyService;
     @Resource
     private NotifyFacade notifyFacade;
+
+    /** 安装后自动授予运行时权限（一次性后置动作，失败不影响安装结果）。 */
+    @Resource
+    private AppPermissionGrantService appPermissionGrantService;
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
@@ -425,6 +430,12 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
         }
         log.info("更新设备数量：【{}】，已存在设备数量：【{}】", deviceVos.size(), existingDeviceMap.size());
         for (DeviceVo deviceVo : deviceVos) {
+            String deviceIp = deviceVo.getDeviceIp();
+            if (param.getChip() != ArmChipEnum.REAL_MOBILE && (param.getChip() == ArmChipEnum.AIBOX_L02 || StrUtil.isNotBlank(deviceIp))
+                    && !isDeviceIpAddress(deviceIp)) {
+                log.warn("节点 {} 的设备槽位 {} 返回了无效 IP，跳过同步", param.getNodeId(), deviceVo.getConIdx());
+                continue;
+            }
             String deviceLockKey = DEVICE_UPDATE_LOCK_PREFIX.concat(param.getNodeId().toString()).concat(":").concat(String.valueOf(deviceVo.getConIdx()));
             Optional<RLock> lockOptional = deviceLockDao.tryLockWithKey(deviceLockKey, 0, 120, TimeUnit.SECONDS);
             if (lockOptional.isEmpty()) {
@@ -567,6 +578,10 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
 
     private MobileDevice updateMobileDevice(MobileDevice existingDevice, UpdateDeviceParam param, DeviceVo deviceVo) throws IOException {
         log.info("更新已存在设备信息：[{}]", deviceVo.getConIdx());
+        if (param.getChip() == ArmChipEnum.AIBOX_L02 && !"RUNNING".equalsIgnoreCase(deviceVo.getStatus())) {
+            repairOfflineBoxIp(existingDevice, deviceVo);
+            return existingDevice;
+        }
         Map<String, String> deviceConfigInfo = DeviceClient.getDeviceConfigInfo(deviceVo.getDeviceIp(), param.getChip());
         switch (param.getChip()) {
             case ARM_3588, ARM_3399 -> {
@@ -584,7 +599,6 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                 existingDevice.setSerialNumber(existingDevice.getSn());
             }
             case AIBOX_L02 -> {
-                if (!"RUNNING".equalsIgnoreCase(deviceVo.getStatus())) return existingDevice;
                 existingDevice.setDeviceMode(deviceConfigInfo.get(AiboxDeviceAdbEnum.COMMAND_DEVICE_MODEL.getValue()));
                 existingDevice.setManufacturer(deviceConfigInfo.get(AiboxDeviceAdbEnum.COMMAND_DEVICE_MANUFACTURER.getValue()));
                 existingDevice.setBaseBand(deviceConfigInfo.get(AiboxDeviceAdbEnum.COMMAND_DEVICE_BASEBAND.getValue()));
@@ -1436,7 +1450,7 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             return AiboxResolveResult.fail("error.device.aibox.slot.not.found");
         }
         // 以盒子实时返回的设备主机 IP 校正内存 deviceIp，确保后续 ARM 操作使用最新 IP
-        if (StrUtil.isNotBlank(target.getDeviceIp())) {
+        if (isDeviceIpAddress(target.getDeviceIp())) {
             log.info("以盒子实时数据校正 DTO, operation={}, deviceId={}, nodeIp: {}->{}, deviceIp: {}->{}, deviceCode: {}->{}, wsPort: {}->{}",
                     operation, mobileDevice.getDeviceId(),
                     mobileDevice.getNodeIp(), target.getIp(),
@@ -1461,9 +1475,6 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
         if (MobileOperationEnum.POWER_ON.equals(operation) && isRunning) {
             if (StrUtil.isNotBlank(target.getContainerId())) {
                 mobileDevice.setDeviceCode(target.getContainerId());
-            }
-            if (StrUtil.isNotBlank(target.getDeviceIp())) {
-                mobileDevice.setDeviceIp(target.getDeviceIp());
             }
             if (target.getWsPort() != null && target.getWsPort() > 0) {
                 mobileDevice.setWsPort(target.getWsPort());
@@ -1890,6 +1901,15 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                     log.info("execResult：{}|{}|{}|", execResult.getStates(), execResult.getResult(), execResult.getLineResult());
                     if (execResult.getStates()) {
                         successCount.incrementAndGet();
+                        // 安装成功后再补授权：-g 只覆盖 Android 6~12，
+                        // Android 13+ 的 READ_MEDIA_* / POST_NOTIFICATIONS 与特殊权限需单独授予。
+                        // 授权失败只记日志，不改变安装结果与计数。
+                        if (AppPermissionGrantService.shouldGrant(param.getAutoGrantPermission(), true)) {
+                            // adb -s 按 adb devices 的序列号精确匹配，库里存纯 IP，必须补端口
+                            appPermissionGrantService.grantForDeviceIps(
+                                    List.of(toAdbTarget(datum.getDeviceIp(), datum.getPort())),
+                                    param.getPackageName());
+                        }
                     } else {
                         failCount.incrementAndGet();
                     }
@@ -1967,6 +1987,23 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             }
         }
         return installResult;
+    }
+
+    /**
+     * 拼出 adb 的 {@code -s} 目标（{@code ip:port}）。
+     * <p>库里的 {@code device_ip} 是纯 IP，端口单独存在 {@code device_port}；
+     * adb 的 {@code -s} 按 {@code adb devices} 列出的序列号精确匹配，
+     * 只传纯 IP 会命中不到已连接的 {@code ip:5555} 设备。
+     * <p>IP 为空或已带端口时原样返回（后者兼容历史脏数据）。
+     */
+    private static String toAdbTarget(String deviceIp, String port) {
+        if (StrUtil.isBlank(deviceIp)) {
+            return "";
+        }
+        if (deviceIp.contains(":")) {
+            return deviceIp;
+        }
+        return StrUtil.isBlank(port) ? deviceIp + ":5555" : deviceIp + ":" + port;
     }
 
     /**
@@ -3047,7 +3084,7 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                         refreshDevice.getDeviceId(), refreshDevice.getConIdx());
                 return null;
             }
-            if (StrUtil.isNotBlank(target.getDeviceIp())) {
+            if (isDeviceIpAddress(target.getDeviceIp())) {
                 String oldDeviceIp = refreshDevice.getDeviceIp();
                 // 只有真正变化的字段才写库：批量刷新时大部分设备 IP/槽位无变化，
                 // 逐台无条件 UPDATE 会白刷一遍表。
@@ -6729,7 +6766,7 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                 wsDirty = true;
             }
             boolean ipDirty = false;
-            if (StrUtil.isNotBlank(self.getDeviceIp())
+            if (isDeviceIpAddress(self.getDeviceIp())
                     && !self.getDeviceIp().equals(device.getDeviceIp())) {
                 log.info("syncDeviceFromBox 校正 deviceIp, deviceId={}, phoneSN={}, old={}, new={}",
                         device.getId(), device.getConIdx(), device.getDeviceIp(), self.getDeviceIp());
@@ -6781,6 +6818,19 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             return false;
         }
         return status.contains("Up") || status.toUpperCase().contains("RUNNING");
+    }
+
+    // 已按节点 + phoneSN 匹配。停机时只修正无效旧地址，保留原有状态、绑定和有效地址。
+    static void repairOfflineBoxIp(MobileDevice existing, DeviceVo snapshot) {
+        if ("STOPPED".equalsIgnoreCase(snapshot.getStatus())
+                && existing.getConIdx() != null && existing.getConIdx().equals(snapshot.getConIdx())
+                && !isDeviceIpAddress(existing.getDeviceIp()) && isDeviceIpAddress(snapshot.getDeviceIp())) {
+            existing.setDeviceIp(snapshot.getDeviceIp());
+        }
+    }
+
+    private static boolean isDeviceIpAddress(String ip) {
+        return StrUtil.isNotBlank(ip) && (Validator.isIpv4(ip) || Validator.isIpv6(ip));
     }
 
     /**
@@ -7213,7 +7263,7 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                 knownWsPort = knownSelf.getWsPort();
                 device.setWsPort(String.valueOf(knownWsPort));
             }
-            if (StrUtil.isNotBlank(knownSelf.getDeviceIp())
+            if (isDeviceIpAddress(knownSelf.getDeviceIp())
                     && !knownSelf.getDeviceIp().equals(device.getDeviceIp())) {
                 knownDeviceIp = knownSelf.getDeviceIp();
                 device.setDeviceIp(knownDeviceIp);

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { Download, Loading } from '@element-plus/icons-vue';
+import { Download, Loading } from '#/components/AppIcon/element-plus';
 import { onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -30,10 +30,9 @@ const common = ref({
   },
 });
 
-
 function mccSuccess(res: any) {
   const c = Number(res?.code);
-  return c === 200
+  return c === 200;
 }
 
 function formatSize(bytes?: number) {
@@ -81,9 +80,9 @@ async function fetchList() {
     if (props.filter.appName) params.appName = props.filter.appName;
 
     const res: any = await mccAppPageApi(params);
-    const body = res.data
-    const results = body.records
-    common.value.pagination.total = body.total
+    const body = res.data;
+    const results = body.records;
+    common.value.pagination.total = body.total;
     common.value.list = results.map((el: any) => {
       el.installStatus = '';
       return el;
@@ -156,7 +155,9 @@ function onSizeChange(s: number) {
 <template>
   <div class="module-common">
     <div class="header">
-      <div class="title">{{ $t('upload.commonApp') }} ({{ common.pagination.total }})</div>
+      <div class="title">
+        {{ $t('upload.commonApp') }} ({{ common.pagination.total }})
+      </div>
       <el-button
         v-if="common.checked.length"
         type="danger"
@@ -179,12 +180,24 @@ function onSizeChange(s: number) {
         <div class="center">
           <div class="name">{{ item.appName }}</div>
           <div v-if="item.appVersion" class="desc">
-            {{ $t('upload.version') }}:{{ item.appVersion }}-{{ formatSize(Number(item.packageSize)) }}
+            {{ $t('upload.version') }}:{{ item.appVersion }}-{{
+              formatSize(Number(item.packageSize))
+            }}
           </div>
         </div>
         <div class="right actions-right">
-          <el-icon v-if="item.installStatus === 'pending'" class="spin" :size="26"><Loading /></el-icon>
-          <el-icon v-else class="install-ico" :size="22" @click.stop="installApp(item.appId)">
+          <el-icon
+            v-if="item.installStatus === 'pending'"
+            class="spin"
+            :size="26"
+            ><Loading
+          /></el-icon>
+          <el-icon
+            v-else
+            class="install-ico"
+            :size="22"
+            @click.stop="installApp(item.appId)"
+          >
             <Download />
           </el-icon>
         </div>

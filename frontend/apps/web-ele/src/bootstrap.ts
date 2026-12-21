@@ -23,10 +23,7 @@ import { onAppLocaleChange } from '#/locale/app-locale';
 
 import { preloadDynamicRoutes, router } from './router';
 
-import '#/assets/iconfont/iconfont.js';
-
 import 'element-plus/dist/index.css';
-import '#/assets/iconfont/iconfont.css';
 import '#/styles/layout-unified.css';
 import '#/styles/theme-shell.css';
 import '#/styles/theme-graphite.css';
@@ -98,9 +95,9 @@ async function bootstrap(namespace: string) {
   bindAppRouter(router);
   app.use(ElementPlus);
 
-  // Dev uses CDN alicdn icon CSS (injected by vite transformIndexHtml plugin).
-  // Prod bundles local iconfont from src/assets/iconfont/.
+  // 图标：开发环境用阿里图标库 CDN 的 sprite 与字体 CSS（vite 插件注入），其他环境用本地下载的 iconfont 文件
   if (!import.meta.env.DEV) {
+    await import('#/assets/iconfont/iconfont.js');
     await import('#/assets/iconfont/iconfont.css');
   }
 

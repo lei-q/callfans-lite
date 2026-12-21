@@ -4,7 +4,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class IpUtil {
-    private static final String IP_REGEX = "^([0-9]{1,3}\\.){3}[0-9]{1,3}$";
+    private static final String IPV4_OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
+    private static final String IP_REGEX = "^(?:" + IPV4_OCTET + "\\.){3}" + IPV4_OCTET + "$";
     private static final Pattern IP_PATTERN = Pattern.compile(IP_REGEX);
 
     /**
@@ -15,7 +16,7 @@ public class IpUtil {
      * 注意：仅校验"看起来合规"，实际解析交给代理客户端；该方法不用于 phoneIp 校验。
      */
     private static final String DOMAIN_REGEX =
-            "^([a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}$";
+            "^([a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$";
     private static final Pattern DOMAIN_PATTERN = Pattern.compile(DOMAIN_REGEX);
 
     public static boolean isValidIp(String ip) {
@@ -43,6 +44,6 @@ public class IpUtil {
         if (isValidIp(host)) {
             return true;
         }
-        return DOMAIN_PATTERN.matcher(host).matches();
+        return host.length() <= 253 && DOMAIN_PATTERN.matcher(host).matches();
     }
 }

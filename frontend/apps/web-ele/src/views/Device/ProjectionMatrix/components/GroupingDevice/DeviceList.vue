@@ -3,7 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, ArrowRight } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowRight } from '#/components/AppIcon/element-plus';
 import { useThrottleFn } from '@vueuse/core';
 import { ElMessage } from 'element-plus';
 import draggable from 'vuedraggable';
@@ -12,6 +12,7 @@ import {
   getProjectionDevicePageApi,
   postProjectionSuiteDeviceSortApi,
 } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { useProjectionMatrixStore } from '#/store';
 
 import { groupingDeviceDragKey } from './grouping-device-drag';
@@ -764,12 +765,13 @@ watch(
   >
     <div class="header" @mouseenter="onHeaderDragEnter">
       <div>
-        <i
+        <AppIcon
           v-show="info.id == active"
-          :class="`icon iconfont ${isCheckAll ? 'icon-checkbox' : 'icon-checkbox1'} check`"
+          class="icon iconfont check"
+          :name="isCheckAll ? 'icon-checkbox' : 'icon-checkbox1'"
           :title="$t('projectionMatrix.deviceList.selectAllOrNone')"
           @click="checkChangeFn"
-        ></i>
+        />
       </div>
       <div class="label" @click="suiteClick(info)">
         <el-icon v-show="info.id == active" class="suite-arrow"
@@ -813,14 +815,15 @@ watch(
             }"
             @click="toggleCheckInfo(item, $event)"
           >
-            <i
-              :class="`icon iconfont ${
+            <AppIcon
+              class="icon iconfont check"
+              :name="
                 checkDeviceID.includes(item.deviceId) ||
                 selectingDeviceIDs.includes(item.deviceId)
                   ? 'icon-checkbox'
                   : 'icon-checkbox1'
-              } check`"
-            ></i>
+              "
+            />
             <span class="num">{{ item.chipName }}-</span>
             <span class="deviceIdx">{{ item.conIdx }}</span>
             <span class="ip">{{ item.deviceIp }}</span>

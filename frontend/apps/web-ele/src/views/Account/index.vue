@@ -17,8 +17,9 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
-import { ArrowDown, User } from '@element-plus/icons-vue';
+import { ArrowDown, User } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { resolveAccountAvatarSrc } from '#/utils/account-avatar';
 import { formatProcessUrl } from '#/utils/asset-url';
 import { applyDeviceStatusAfterPowerOp } from '#/utils/sync-device-power-status';
 
@@ -121,8 +122,11 @@ function parseAppIdFromAccountPath(path: string) {
 }
 
 function accountRowAvatarSrc(row: AccountRow) {
-  const avatar = row.imageUrl || row.avatar;
-  return avatar ? formatProcessUrl(avatar) : undefined;
+  return (
+    resolveAccountAvatarSrc(row.imageUrl, row.appAccount) ||
+    resolveAccountAvatarSrc(row.avatar, row.appAccount) ||
+    undefined
+  );
 }
 
 /**
@@ -412,16 +416,11 @@ async function reloadList() {
   await (gridApi.reload?.() || gridApi.query?.());
 }
 
-function selectAccountRow(
-  accountId: number | string,
-  rows?: AccountRow[],
-) {
+function selectAccountRow(accountId: number | string, rows?: AccountRow[]) {
   const grid = (gridApi as any).grid;
   if (!grid) return;
   const list =
-    rows ||
-    (grid.getTableData?.()?.fullData as AccountRow[] | undefined) ||
-    [];
+    rows || (grid.getTableData?.()?.fullData as AccountRow[] | undefined) || [];
   const row = list.find(
     (item) => item.id == accountId || item.accountId == accountId,
   );
@@ -469,9 +468,8 @@ async function edit(row?: AccountRow) {
     params = {
       appId: selectedAppIds.value[0],
       appName:
-        platforms.value.find(
-          (item) => `${item.id}` === selectedAppIds.value[0],
-        )?.applicationName || route.meta?.title,
+        platforms.value.find((item) => `${item.id}` === selectedAppIds.value[0])
+          ?.applicationName || route.meta?.title,
       loginStatus: 'NOT_LOGIN',
     };
   }
@@ -1287,7 +1285,7 @@ function clearNoticeAccountFilter() {
       <template #appAccount="{ row }">
         <div class="info-box">
           <div
-            class="account-info flex align-center gap-1"
+            class="account-info align-center flex gap-1"
             @click="viewUserInfo(row)"
           >
             <div class="photo">
@@ -1380,10 +1378,7 @@ function clearNoticeAccountFilter() {
           <el-button link type="primary" @click="planManageFn(row)">{{
             $t('account.buttons.planManage')
           }}</el-button>
-          <el-dropdown
-            :disabled="!canAccountLogin(row)"
-            trigger="click"
-          >
+          <el-dropdown :disabled="!canAccountLogin(row)" trigger="click">
             <el-button
               link
               type="primary"

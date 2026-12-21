@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 
-import { View } from '@element-plus/icons-vue';
+import { View } from '#/components/AppIcon/element-plus';
 import { $t } from '@vben/locales';
 
 import { formatProcessUrl } from '#/utils/asset-url';

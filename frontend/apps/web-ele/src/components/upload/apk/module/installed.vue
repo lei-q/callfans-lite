@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { Loading } from '@element-plus/icons-vue';
+import { Loading } from '#/components/AppIcon/element-plus';
 import { onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -33,7 +33,7 @@ function mccOk(res: any) {
   const c = res?.code;
   if (c === undefined || c === null) return true;
   const n = Number(c);
-  return n === 200
+  return n === 200;
 }
 
 function formatSize(bytes?: number) {
@@ -65,21 +65,31 @@ function chooseApp(appId?: number | string) {
 }
 
 function deviceIdsParam(): string {
-  if (props.filter.deviceId !== '' && props.filter.deviceId !== undefined && props.filter.deviceId !== null) {
+  if (
+    props.filter.deviceId !== '' &&
+    props.filter.deviceId !== undefined &&
+    props.filter.deviceId !== null
+  ) {
     return String(props.filter.deviceId);
   }
   return props.deviceIds.map((id) => String(id)).join(',');
 }
 
 function targetDeviceIdsForUnload(): Array<string | number> {
-  if (props.filter.deviceId !== '' && props.filter.deviceId !== undefined && props.filter.deviceId !== null) {
+  if (
+    props.filter.deviceId !== '' &&
+    props.filter.deviceId !== undefined &&
+    props.filter.deviceId !== null
+  ) {
     return [props.filter.deviceId];
   }
   return [...props.deviceIds];
 }
 
 async function setOften() {
-  const ids = record.value.checked.filter((id) => !props.commonAppIds.includes(id));
+  const ids = record.value.checked.filter(
+    (id) => !props.commonAppIds.includes(id),
+  );
   record.value.checked = ids;
   if (!ids.length) return;
 
@@ -130,12 +140,12 @@ async function fetchList() {
   record.value.loading = true;
   try {
     const res: any = await mccAppRecordPageApi(data);
-    const inner = res?.data 
-    const results = inner.records
+    const inner = res?.data;
+    const results = inner.records;
     results.forEach((ele: any) => {
       ele.unloadStatus = '';
     });
-    record.value.pagination.total = inner.total
+    record.value.pagination.total = inner.total;
     record.value.list = results;
   } catch {
     record.value.list = [];
@@ -144,9 +154,14 @@ async function fetchList() {
   }
 }
 
-function unloadApp(recordId: string | number, appId: string | number, appName: string) {
+function unloadApp(
+  recordId: string | number,
+  appId: string | number,
+  appName: string,
+) {
   record.value.list.forEach((ele) => {
-    if (recordId === ele.recordId && appId === ele.appId) ele.unloadStatus = 'pending';
+    if (recordId === ele.recordId && appId === ele.appId)
+      ele.unloadStatus = 'pending';
   });
   setTimeout(async () => {
     try {
@@ -185,7 +200,9 @@ function onSizeChange(s: number) {
 <template>
   <div class="module-installed">
     <div class="header">
-      <div class="title">{{ $t('upload.installedApp') }} ({{ record.pagination.total }})</div>
+      <div class="title">
+        {{ $t('upload.installedApp') }} ({{ record.pagination.total }})
+      </div>
       <el-button
         v-if="record.checked.length"
         type="primary"
@@ -205,18 +222,29 @@ function onSizeChange(s: number) {
         :class="{ active: record.checked.includes(item.appId) }"
         @click="chooseApp(item.appId)"
       >
-        <img v-if="item.appIcon" :src="formatAppIcon(item.appIcon)" alt="" class="logo" />
+        <img
+          v-if="item.appIcon"
+          :src="formatAppIcon(item.appIcon)"
+          alt=""
+          class="logo"
+        />
         <div class="center">
           <div class="name">{{ item.appName }}</div>
           <div v-if="item.appVersion" class="desc">
-            {{ $t('upload.version') }}:{{ item.appVersion }}-{{ formatSize(Number(item.packageSize)) }}
+            {{ $t('upload.version') }}:{{ item.appVersion }}-{{
+              formatSize(Number(item.packageSize))
+            }}
           </div>
         </div>
         <div class="right actions-right">
           <div v-if="item.unloadStatus === 'pending'" class="loading">
             <el-icon class="spin" :size="28"><Loading /></el-icon>
           </div>
-          <div v-else class="unload" @click.stop="unloadApp(item.recordId, item.appId, item.appName)">
+          <div
+            v-else
+            class="unload"
+            @click.stop="unloadApp(item.recordId, item.appId, item.appName)"
+          >
             {{ $t('upload.uninstall') }}
           </div>
         </div>
@@ -325,7 +353,9 @@ function onSizeChange(s: number) {
   cursor: pointer;
   border: 1px solid #ff4d4f;
   border-radius: 40px;
-  transition: background 0.2s, color 0.2s;
+  transition:
+    background 0.2s,
+    color 0.2s;
 }
 
 .unload:hover {

@@ -155,4 +155,9 @@ public class SystemTask extends BaseProfile {
      * 事件id
      */
     private Long eventId;
+
+    /**
+     * 执行优先级（1 最高 ~ 7 最低，默认 4）；派单时从脚本优先级快照，队列按此排序
+     */
+    private Integer priority;
 }

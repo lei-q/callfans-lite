@@ -37,6 +37,7 @@ import com.gy.android.cmd.ConnectCmd;
 import com.gy.android.cmdexec.local.ExecLocal;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -152,6 +153,56 @@ public class TaskExecutorService {
      */
     @Resource
     private RpaBoardRegistrationService rpaBoardRegistrationService;
+
+    /**
+     * 派发窗口时长（毫秒）：AIBOX 设备空闲时也先入队等这么久，让同一批到达的任务
+     * 按优先级排序后再派发。取值要覆盖"同一秒批量生成任务"的到达抖动，又不能太长，默认 500ms。
+     */
+    @Value("${callfans.task.dispatch-window-millis:500}")
+    private long dispatchWindowMillis;
+
+    /**
+     * 提交任务：先入板卡队列并开一个短派发窗口，再由派发侧按优先级统一出队。
+     * <p>
+     * 与 {@link #execute} 的分工：{@code submit} 只把任务交给队列，{@code execute} 才是
+     * "当前就可以跑"的执行动作（由 {@link SlotDispatchListener} 在槽位/设备就绪后调用）。
+     * <p>
+     * <b>为什么空闲也不直接执行：</b>同一时刻到达的多条任务里，最先到达的那条会直接抢到
+     * 空闲设备并开始跑，之后到达的高优先级任务只能排在它后面 —— 优先级对"第一批任务"完全失效。
+     * 入队 + 窗口的意义就是先收集再排序。
+     * <p>
+     * 调用方（{@link cn.callfans.social.api.config.server.consumer.SystemTaskConsumer} /
+     * {@link TaskScheduled}）已用 {@code tryOccupy} 做过设备忙检查，这里会释放该占位，
+     * 占位统一由派发侧在执行前重新获取；否则设备会被白占一整个窗口，窗口到期自己反而拿不到占位。
+     *
+     * @param msg    任务消息
+     * @param device 目标设备
+     * @param app    应用（可为 null）
+     */
+    public void submit(SystemTaskMessageDTO msg, MobileDevice device, ApplicationManagement app) {
+        if (msg == null || device == null) {
+            return;
+        }
+        // 非 AIBOX 设备没有板卡槽位队列，也就不存在排队顺序 → 保持立即执行
+        if (!slotAdmissionService.isAiboxDevice(device)) {
+            execute(msg, device, app);
+            return;
+        }
+        String nodeIp = device.getNodeIp();
+        if (StrUtil.isBlank(nodeIp)) {
+            // 板卡节点缺失（数据异常）：没有队列维度，退回原立即执行路径，避免任务被吞
+            execute(msg, device, app);
+            return;
+        }
+        // 队列里已有等待中的任务 → 直接让位排队，新任务不能插到它们前面
+        boolean hasWaiting = boardQueueService.queueSize(nodeIp) > 0;
+        releaseOccupy(device.getDeviceIp());
+        if (!hasWaiting) {
+            // 队列为空：开窗口收集同批任务，到期后由 DispatchWindowScheduler 统一派发
+            boardQueueService.holdDispatch(nodeIp, dispatchWindowMillis);
+        }
+        enqueue(msg, device, ProjectAccountStatusEnum.QUEUE, TaskQueueReasonEnum.PRIORITY_WINDOW);
+    }
 
     /**
      * 执行一个任务：跑 RPA → 回填 systemTask/systemTaskLog → 回写 DispatchJobTask.rpaJobId
@@ -628,17 +679,23 @@ public class TaskExecutorService {
 
         // 入板卡 FIFO 队列（替代旧的 toDoTask/{deviceIp}）
         boardQueueService.enqueue(device.getNodeIp(), msg, reason, lastError);
-        // 排队诊断：把"本次为什么没起来 / 卡槽被哪个设备 IP 占用 / 下次何时重试"
-        // 写进任务 AI 诊断日志，用户在任务列表就能直接看到排队原因
-        queueDiagnosisService.diagnoseQueued(device.getNodeIp(), msg, reason, lastError);
+        // 派发窗口只是几百毫秒的"凑批"等待，不算真正排队：不写排队诊断、不发"排队中"通知，
+        // 否则每条任务都会多一条无意义的 ai_log 与推送；真正排队（其它原因）照常记录。
+        if (TaskQueueReasonEnum.PRIORITY_WINDOW != reason) {
+            // 排队诊断：把"本次为什么没起来 / 卡槽被哪个设备 IP 占用 / 下次何时重试"
+            // 写进任务 AI 诊断日志，用户在任务列表就能直接看到排队原因
+            queueDiagnosisService.diagnoseQueued(device.getNodeIp(), msg, reason, lastError);
+        }
         updateDevicePoolStatus(device.getId().toString(), st.getProjectId(), poolStatus);
 
         // 推送设备池变更事件（入队后池状态变化，立即同步给前端）
         eventPublisher.publishEvent(new DispatchEventChangedEvent(String.valueOf(st.getProjectId()), null));
 
-        // 排队通知（去重：同一任务只发一次 TASK_QUEUED）
-        sendTaskNotifyOnce(msg, NotifyScene.TASK_QUEUED, "任务排队中",
-                "任务已进入板卡排队队列，等待空闲槽位", "QUEUED");
+        if (TaskQueueReasonEnum.PRIORITY_WINDOW != reason) {
+            // 排队通知（去重：同一任务只发一次 TASK_QUEUED）
+            sendTaskNotifyOnce(msg, NotifyScene.TASK_QUEUED, "任务排队中",
+                    "任务已进入板卡排队队列，等待空闲槽位", "QUEUED");
+        }
 
         log.info("任务入板卡队列, nodeIp={}, deviceIp={}, systemTaskId={}, reason={}",
                 device.getNodeIp(), device.getDeviceIp(), st.getId(), reason.getCode());
@@ -961,6 +1018,10 @@ public class TaskExecutorService {
                 reasonText = reasonText.substring(reasonText.length() - 2000);
             }
             systemTaskLog.setAiLog(null);
+            // 异常原文可能含地址、账号等，列表只使用稳定的错误标识。
+            String code = cn.callfans.social.api.config.server.service.task.TaskFailure.extract(errorReason);
+            systemTaskLog.setFailReason(code != null ? code
+                    : (updateDeviceRisk ? "RpaDispatchError" : "DeviceSlotAcquireError"));
             systemTaskLogService.updateById(systemTaskLog);
             try {
                 systemTaskLogRepository.appendAiLog(Long.valueOf(systemTaskLog.getId()), reasonText);

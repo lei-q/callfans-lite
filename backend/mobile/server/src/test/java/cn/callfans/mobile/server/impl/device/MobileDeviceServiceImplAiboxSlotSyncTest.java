@@ -46,6 +46,26 @@ import static org.mockito.Mockito.when;
  */
 class MobileDeviceServiceImplAiboxSlotSyncTest {
 
+    @Test
+    void stoppedBoxRepairsOnlyInvalidIpOnSameSlot() {
+        MobileDevice d = new MobileDevice();
+        d.setConIdx(50);
+        d.setDeviceIp("1");
+        DeviceVo s = DeviceVo.builder().conIdx(51).status("STOPPED").deviceIp("172.26.11.50").build();
+        MobileDeviceServiceImpl.repairOfflineBoxIp(d, s);
+        org.junit.jupiter.api.Assertions.assertEquals("1", d.getDeviceIp());
+        s.setConIdx(50);
+        s.setDeviceIp("67");
+        MobileDeviceServiceImpl.repairOfflineBoxIp(d, s);
+        org.junit.jupiter.api.Assertions.assertEquals("1", d.getDeviceIp());
+        s.setDeviceIp("172.26.11.50");
+        MobileDeviceServiceImpl.repairOfflineBoxIp(d, s);
+        org.junit.jupiter.api.Assertions.assertEquals("172.26.11.50", d.getDeviceIp());
+        s.setDeviceIp("172.26.11.51");
+        MobileDeviceServiceImpl.repairOfflineBoxIp(d, s);
+        org.junit.jupiter.api.Assertions.assertEquals("172.26.11.50", d.getDeviceIp());
+    }
+
     private static final Long DEVICE_ID = 2077602031437783042L;
 
     private MobileDeviceServiceImpl service;
@@ -191,6 +211,19 @@ class MobileDeviceServiceImplAiboxSlotSyncTest {
         device.setWsPort("5551");
         device.setDeviceIp("172.26.11.50");
         return device;
+    }
+
+    @Test
+    void syncIgnoresInvalidIpReturnedByBox() throws Exception {
+        MobileDevice device = syncTargetDevice();
+        DeviceVo boxEntry = boxDevice(50, "0", "Up 2 hours");
+        boxEntry.setDeviceIp("67");
+        when(aiBoxL02Client.devices_AiBox(anyString(), any())).thenReturn(List.of(boxEntry));
+
+        syncMethod.invoke(service, device, true);
+
+        assertEquals("172.26.11.50", device.getDeviceIp());
+        verify(mobileDeviceMapper, never()).update(any(), any());
     }
 
     @Test

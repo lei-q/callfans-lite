@@ -10,7 +10,7 @@ import { computed } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowRight, QuestionFilled } from '@element-plus/icons-vue';
+import { ArrowRight, QuestionFilled } from '#/components/AppIcon/element-plus';
 
 import FileManagerDrawer from '#/components/WebAdb/FileManagerDrawer.vue';
 import LiveManage from '#/components/WebAdb/LiveManage.vue';

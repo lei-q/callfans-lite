@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
+import AppIcon from '#/components/AppIcon/index.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -58,7 +59,7 @@ function handlePress(e: MouseEvent, key: string) {
       :hide-after="0"
     >
       <div class="control-btn" @click="handlePress($event, btn.key)">
-        <i :class="`icon iconfont ${btn.icon}`"></i>
+        <AppIcon class="icon iconfont" :name="btn.icon" />
       </div>
     </el-tooltip>
   </div>

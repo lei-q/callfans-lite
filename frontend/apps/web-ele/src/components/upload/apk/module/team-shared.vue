@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { Download, Loading } from '@element-plus/icons-vue';
+import { Download, Loading } from '#/components/AppIcon/element-plus';
 import { onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -126,7 +126,9 @@ function onSizeChange(s: number) {
 <template>
   <div class="module-team-shared">
     <div class="header">
-      <div class="title">{{ $t('upload.commonApp') }} ({{ shared.pagination.total }})</div>
+      <div class="title">
+        {{ $t('upload.commonApp') }} ({{ shared.pagination.total }})
+      </div>
     </div>
 
     <div v-loading="shared.loading" class="app-list">
@@ -135,12 +137,24 @@ function onSizeChange(s: number) {
         <div class="center">
           <div class="name">{{ item.appName }}</div>
           <div v-if="item.appVersion" class="desc">
-            {{ $t('upload.version') }}:{{ item.appVersion }}-{{ formatSize(item.packageSize) }}
+            {{ $t('upload.version') }}:{{ item.appVersion }}-{{
+              formatSize(item.packageSize)
+            }}
           </div>
         </div>
         <div class="right actions-right">
-          <el-icon v-if="item.installStatus === 'pending'" class="spin" :size="26"><Loading /></el-icon>
-          <el-icon v-else class="install-ico" :size="22" @click.stop="installApp(item.appId)">
+          <el-icon
+            v-if="item.installStatus === 'pending'"
+            class="spin"
+            :size="26"
+            ><Loading
+          /></el-icon>
+          <el-icon
+            v-else
+            class="install-ico"
+            :size="22"
+            @click.stop="installApp(item.appId)"
+          >
             <Download />
           </el-icon>
         </div>

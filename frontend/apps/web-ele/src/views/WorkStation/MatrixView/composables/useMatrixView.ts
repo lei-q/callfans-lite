@@ -168,6 +168,7 @@ export function useMatrixView() {
   const matrixPageTotal = ref(0);
   /** 避免筛选/刷新与加载更多竞态覆盖 */
   let matrixPageReqSeq = 0;
+  let matrixPageRequest: Promise<void> | undefined;
   const globalStats = ref<GlobalStats>({ ...emptyGlobalStats });
   /** 统计接口加载中；未返回前卡片显示 "-"，不要把默认 0 当真实数据 */
   const statsLoading = ref(true);
@@ -310,6 +311,9 @@ export function useMatrixView() {
   /** 当前激活项目绑定的设备 ID（GET .../projects/{id}/devices） */
   const activeProjectDeviceIdSet = ref<Set<string>>(new Set());
   let projectDevicesReqSeq = 0;
+  let projectScopeRequest: Promise<void> | undefined;
+  const projectDeviceSelectionActive = ref(false);
+  const projectFocusRequest = ref<{ deviceId: string } | null>(null);
   const selectedDevice = ref<DeviceSlot | null>(null);
   /** 右栏详情：接口 data 直接拷贝后供模板取值 */
   const deviceDetail = ref<MatrixDeviceDetail | null>(null);
@@ -472,11 +476,23 @@ export function useMatrixView() {
     }
   }
 
-  async function fetchMatrixPage(options?: {
+  interface MatrixPageLoadOptions {
     append?: boolean;
     /** 静默刷新：不显示列表 loading（设备操作后同步最新状态用） */
     silent?: boolean;
-  }) {
+  }
+
+  function fetchMatrixPage(options?: MatrixPageLoadOptions) {
+    if (options?.append && matrixPageRequest) return matrixPageRequest;
+    const request = loadMatrixPage(options);
+    matrixPageRequest = request;
+    void request.then(() => {
+      if (matrixPageRequest === request) matrixPageRequest = undefined;
+    });
+    return request;
+  }
+
+  async function loadMatrixPage(options?: MatrixPageLoadOptions) {
     if (!displayMode.value) return;
     const append = options?.append === true;
     const silent = options?.silent === true;
@@ -597,8 +613,7 @@ export function useMatrixView() {
     filterExpanded.value = false;
     activeFilterPresetId.value = null;
     activeProjectIds.value.clear();
-    activeProjectDeviceIdSet.value = new Set();
-    projectDevicesReqSeq += 1;
+    clearActiveProjectScope();
     manualExpandedChips.value.clear();
     clearSelection();
     void fetchMatrixPage();
@@ -859,23 +874,6 @@ export function useMatrixView() {
     syncSelectionPanel();
   }
 
-  /** 按当前激活项目同步范围：只记录项目内设备，不自动选中/切换右侧面板 */
-  function syncSelectionByActiveProjects() {
-    if (!activeProjectIds.value.size) {
-      activeProjectDeviceIdSet.value = new Set();
-      return;
-    }
-    if (activeProjectIds.value.has(UNGROUPED_PROJECT_ID)) {
-      activeProjectDeviceIdSet.value = new Set();
-      return;
-    }
-    activeProjectDeviceIdSet.value = new Set(
-      allDevices.value
-        .filter((d) => isDeviceInProjectScope(d) && d.id)
-        .map((d) => d.id),
-    );
-  }
-
   /** 记录项目绑定的设备 ID（仅高亮范围，不写入选中集） */
   function setActiveProjectDeviceIds(deviceIds: string[]) {
     activeProjectDeviceIdSet.value = new Set(deviceIds.filter(Boolean));
@@ -884,30 +882,97 @@ export function useMatrixView() {
   /** 取消某个项目时，清除项目范围（不改动手动选中的设备） */
   function clearActiveProjectScope() {
     activeProjectDeviceIdSet.value = new Set();
+    projectFocusRequest.value = null;
+    projectDevicesReqSeq += 1;
+    projectScopeRequest = undefined;
   }
 
-  /** 项目单选：再点取消；选中时只高亮项目范围，不自动选中设备、不切换右侧面板 */
-  async function toggleProject(projectId: string) {
-    if (activeProjectIds.value.has(projectId)) {
-      projectDevicesReqSeq += 1;
-      activeProjectIds.value = new Set();
-      clearActiveProjectScope();
-      return;
+  function activateProject(projectId: string) {
+    if (activeProjectIds.value.has(projectId) && projectScopeRequest) {
+      return projectScopeRequest;
     }
 
     activeProjectIds.value = new Set([projectId]);
     clearActiveProjectScope();
+    const seq = projectDevicesReqSeq;
+    projectScopeRequest = (async () => {
+      try {
+        const res = await getWorkstationMatrixProjectDevicesApi(projectId);
+        if (seq === projectDevicesReqSeq) setActiveProjectDeviceIds(res?.data ?? []);
+      } catch {
+        if (seq === projectDevicesReqSeq) projectScopeRequest = undefined;
+      }
+    })();
+    return projectScopeRequest;
+  }
 
-    const seq = ++projectDevicesReqSeq;
-    try {
-      const res = await getWorkstationMatrixProjectDevicesApi(projectId);
-      if (seq !== projectDevicesReqSeq) return;
-      if (!activeProjectIds.value.has(projectId)) return;
-      setActiveProjectDeviceIds(res?.data ?? []);
-    } catch {
-      if (seq !== projectDevicesReqSeq) return;
+  /** 单击查看橙色项目范围，再点同一个预览中的项目可取消。 */
+  function toggleProject(projectId: string) {
+    if (activeProjectIds.value.has(projectId) && !projectDeviceSelectionActive.value) {
+      activeProjectIds.value = new Set();
       clearActiveProjectScope();
+      return;
     }
+    void showProjectDevices(projectId, false);
+  }
+
+  function selectProjectDevices(projectId: string) {
+    return showProjectDevices(projectId, true);
+  }
+
+  async function showProjectDevices(projectId: string, selectDevices: boolean) {
+    clearSelection();
+    const originalSelection = selectedDeviceIds.value;
+    const scopeRequest = activateProject(projectId);
+    const scopeSeq = projectDevicesReqSeq;
+    const isCurrent = () =>
+      scopeSeq === projectDevicesReqSeq && selectedDeviceIds.value === originalSelection;
+
+    await scopeRequest;
+    if (!isCurrent() || !projectScopeRequest) return;
+
+    const projectIds = activeProjectDeviceIdSet.value;
+    const pendingIds = new Set(projectIds);
+    const findFirstShownDevice = (ids: Set<string>) => {
+      for (const block of chipRows.value) {
+        if (block.kind !== 'open') continue;
+        const device = block.row.slots.find((slot) =>
+          ids.has(slot.id) && isDeviceShownInGrid(slot),
+        );
+        if (device) return device.id;
+      }
+    };
+
+    while (isCurrent() && pendingIds.size > 0) {
+      await matrixPageRequest;
+      if (!isCurrent()) return;
+      for (const device of allDevices.value) pendingIds.delete(device.id);
+      if (!selectDevices && findFirstShownDevice(projectIds)) break;
+      if (pendingIds.size === 0 || !matrixHasMore.value) break;
+
+      const page = matrixPageCurrent.value;
+      await fetchMatrixPage({ append: true });
+      if (matrixHasMore.value && matrixPageCurrent.value === page) return;
+    }
+
+    if (!isCurrent() || projectIds !== activeProjectDeviceIdSet.value) return;
+    if (!selectDevices) {
+      const deviceId = findFirstShownDevice(projectIds);
+      if (deviceId) projectFocusRequest.value = { deviceId };
+      return;
+    }
+    const devices = allDevices.value.filter((device) =>
+      projectIds.has(device.id) && isDeviceSelectable(device),
+    );
+    if (!devices.length) {
+      ElMessage.info($t('matrixView.message.projectNoSelectableDevices'));
+      return;
+    }
+    selectedDeviceIds.value = new Set(devices.map(deviceKey));
+    projectDeviceSelectionActive.value = true;
+    syncSelectionPanel();
+    const deviceId = findFirstShownDevice(new Set(devices.map((device) => device.id)));
+    if (deviceId) projectFocusRequest.value = { deviceId };
   }
 
   function selectUngrouped() {
@@ -921,6 +986,8 @@ export function useMatrixView() {
   }
 
   function clearSelection() {
+    projectDeviceSelectionActive.value = false;
+    projectFocusRequest.value = null;
     selectedDeviceIds.value = new Set();
     batchDimmedDeviceIds.value = new Set();
     deviceSelectorRaw.value = null;
@@ -1041,6 +1108,7 @@ export function useMatrixView() {
 
   function syncSelectionPanel() {
     const size = selectedDeviceIds.value.size;
+    if (size === 0) projectDeviceSelectionActive.value = false;
     // 清理已不在选中集中的暂暗项
     if (batchDimmedDeviceIds.value.size) {
       const selectedIds = new Set(
@@ -1136,11 +1204,11 @@ export function useMatrixView() {
   /** 多选面板：按当前选中设备 ID 拉 device-selector */
   async function fetchDeviceSelector() {
     const deviceIds = selectedDevices.value.map((d) => d.id).filter(Boolean);
+    const seq = ++deviceSelectorReqSeq;
     if (deviceIds.length < 2) {
       deviceSelectorRaw.value = null;
       return;
     }
-    const seq = ++deviceSelectorReqSeq;
     try {
       const res = await postWorkstationMatrixDeviceSelectorApi({ deviceIds });
       if (seq !== deviceSelectorReqSeq) return;
@@ -2197,6 +2265,8 @@ export function useMatrixView() {
     deviceSelector,
     selectedDevices,
     activeSelectedDevices,
+    projectDeviceSelectionActive,
+    projectFocusRequest,
     showDetailPanel,
     showProjectPanel,
     projectEditMode,
@@ -2243,6 +2313,7 @@ export function useMatrixView() {
     deselectDeviceById,
     toggleBatchSlotDim,
     toggleProject,
+    selectProjectDevices,
     selectUngrouped,
     isProjectActive,
     openProjectPanel,

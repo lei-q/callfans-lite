@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Loading } from '@element-plus/icons-vue';
+import { Loading, User } from '#/components/AppIcon/element-plus';
+
+import { resolveAccountAvatarSrc } from '#/utils/account-avatar';
 
 import {
   CURRENT_TASK_STATUS,
@@ -53,6 +55,7 @@ const cardClass = computed(() => {
   return {
     // 手动选中：主题色高亮；项目范围/编辑中：橙色（不覆盖选中态）
     selected,
+    'project-selected': inProject && selected && ctx.projectDeviceSelectionActive.value,
     'project-highlight': inProject && !selected,
     'edit-highlight': ctx.isDeviceInEditingProject(props.device) && !selected,
     // 三种视觉层次：权限模糊 > 不可用透明度 > 筛选未命中弱化 > 正常
@@ -81,6 +84,25 @@ const primary = computed(() => {
   }
   return list[0] ?? null;
 });
+
+/** 账号概览头像：改写域名；加载失败或用户名脏数据时回落到平台图标 */
+const avatarBroken = ref(false);
+const primaryAvatarSrc = computed(() => {
+  const account = primary.value;
+  return resolveAccountAvatarSrc(
+    account?.avatarUrl,
+    account?.appAccount || account?.handle,
+  );
+});
+watch(primaryAvatarSrc, () => {
+  avatarBroken.value = false;
+});
+const showPrimaryAvatar = computed(
+  () => !!primaryAvatarSrc.value && !avatarBroken.value,
+);
+function onPrimaryAvatarError() {
+  avatarBroken.value = true;
+}
 
 /** 账号概览 / 信息提醒：未选社媒平台时提示先选平台 */
 const needSelectPlatform = computed(
@@ -322,14 +344,19 @@ function handleClick(e: MouseEvent) {
           {{ $t('matrixView.card.selectPlatform') }}
         </span>
         <div v-else-if="primary" class="profile">
-          <div
-            v-if="primary.avatarUrl"
-            class="avatar avatar-img"
-          >
-            <img :src="primary.avatarUrl" alt="" draggable="false" />
+          <div v-if="showPrimaryAvatar" class="avatar avatar-img">
+            <img
+              :key="primaryAvatarSrc"
+              :src="primaryAvatarSrc"
+              alt=""
+              draggable="false"
+              @error="onPrimaryAvatarError"
+            />
           </div>
           <div v-else class="avatar avatar-logo">
-            <PlatformLogo :account="primary" :size="22" />
+            <PlatformLogo :account="primary" :size="22">
+              <User class="avatar-default" aria-hidden="true" />
+            </PlatformLogo>
           </div>
           <div class="profile-info">
             <div class="uname">{{ primary.handle }}</div>
@@ -596,6 +623,10 @@ function handleClick(e: MouseEvent) {
     border-color: #e6a23c;
   }
 
+  &.selected.project-selected {
+    border-color: #1677ff;
+  }
+
   /* 未筛选（浅色）：淡灰雾 + 细颗粒；选中时仍保留灰度，仅叠加选中边框 */
   &.not-filtered {
     &::before {
@@ -685,6 +716,10 @@ html.dark .device-card {
   &.project-highlight,
   &.edit-highlight {
     border-color: #e6a23c;
+  }
+
+  &.selected.project-selected {
+    border-color: #409eff;
   }
 
   &.not-filtered {
@@ -918,6 +953,15 @@ html:not(.dark) .device-card.unavailable .card-header {
 
   .avatar-logo {
     background: transparent;
+  }
+
+  .avatar-default {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 7px;
+    background: var(--el-text-color-placeholder);
+    border-radius: 50%;
   }
 
   .profile-info {

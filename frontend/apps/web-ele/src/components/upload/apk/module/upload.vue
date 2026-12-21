@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { Loading } from '@element-plus/icons-vue';
+import { Loading } from '#/components/AppIcon/element-plus';
 import { computed, ref } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -76,7 +76,10 @@ function formatSize(bytes?: number) {
   return `${Math.round(b * 100) / 100} ${sizes[i]}`;
 }
 
-async function compressBase64(base64String: string, ratio = 0.5): Promise<string> {
+async function compressBase64(
+  base64String: string,
+  ratio = 0.5,
+): Promise<string> {
   const img = new Image();
   const promise = new Promise<void>((resolve) => {
     img.onload = () => resolve();
@@ -96,7 +99,7 @@ function mccOk(res: any) {
   const c = res?.code;
   if (c === undefined || c === null) return true;
   const n = Number(c);
-  return n === 200
+  return n === 200;
 }
 
 async function installApp(filePathId: string) {
@@ -110,8 +113,13 @@ async function installApp(filePathId: string) {
   }
 }
 
-async function uploadFile(timestamp: number, file: File, appInfo: Record<string, unknown>) {
-  const idxOf = () => upload.value.list.findIndex((ele) => ele.timestamp === timestamp);
+async function uploadFile(
+  timestamp: number,
+  file: File,
+  appInfo: Record<string, unknown>,
+) {
+  const idxOf = () =>
+    upload.value.list.findIndex((ele) => ele.timestamp === timestamp);
   const formData = new FormData();
   formData.append('file', file);
   Object.keys(appInfo).forEach((key) => {
@@ -135,7 +143,9 @@ async function uploadFile(timestamp: number, file: File, appInfo: Record<string,
 
     const raw = res && typeof res === 'object' ? res : {};
     const payload =
-      raw.data !== undefined && raw.data !== null && typeof raw.data === 'object'
+      raw.data !== undefined &&
+      raw.data !== null &&
+      typeof raw.data === 'object'
         ? raw.data
         : raw;
     const filePathId = payload.filePathId as string | undefined;
@@ -213,7 +223,8 @@ async function changeFile(e: Event) {
       try {
         const parser = new ApkParser(file);
         const res: any = await parser.parse();
-        const label = res.application?.label?.[0] || file.name.replace(/\.[^/.]+$/, '');
+        const label =
+          res.application?.label?.[0] || file.name.replace(/\.[^/.]+$/, '');
         const iconRaw = res.icon || '';
         const appIcon =
           typeof iconRaw === 'string' && iconRaw.length > 5000
@@ -257,7 +268,8 @@ async function changeFile(e: Event) {
 async function deleteApp(filePathIds: string[]) {
   if (filePathIds.length > 1) upload.value.loading = true;
   upload.value.list.forEach((ele) => {
-    if (filePathIds.includes(ele.filePathId || '')) ele.deleteStatus = 'pending';
+    if (filePathIds.includes(ele.filePathId || ''))
+      ele.deleteStatus = 'pending';
   });
   try {
     const res: any = await mccAppDelApi({
@@ -265,8 +277,12 @@ async function deleteApp(filePathIds: string[]) {
       filePathIds,
     });
     if (mccOk(res)) {
-      upload.value.list = upload.value.list.filter((ele) => !filePathIds.includes(ele.filePathId || ''));
-      upload.value.checked = upload.value.checked.filter((id) => !filePathIds.includes(id));
+      upload.value.list = upload.value.list.filter(
+        (ele) => !filePathIds.includes(ele.filePathId || ''),
+      );
+      upload.value.checked = upload.value.checked.filter(
+        (id) => !filePathIds.includes(id),
+      );
     }
   } finally {
     upload.value.loading = false;
@@ -274,7 +290,9 @@ async function deleteApp(filePathIds: string[]) {
 }
 
 async function setOften() {
-  const nextIds = upload.value.checked.filter((id) => !props.commonAppIds.includes(id));
+  const nextIds = upload.value.checked.filter(
+    (id) => !props.commonAppIds.includes(id),
+  );
   upload.value.checked = nextIds;
   if (!nextIds.length) return;
   upload.value.loading = true;
@@ -313,7 +331,9 @@ async function setOften() {
         v-for="(item, index) in upload.list"
         :key="index"
         class="item column"
-        :class="{ active: item.filePathId && upload.checked.includes(item.filePathId) }"
+        :class="{
+          active: item.filePathId && upload.checked.includes(item.filePathId),
+        }"
         @click="chooseApp(item.filePathId)"
       >
         <div class="row">
@@ -321,7 +341,9 @@ async function setOften() {
           <div class="center">
             <div class="name">{{ item.appName }}</div>
             <div v-if="item.appVersion" class="desc">
-              {{ $t('upload.version') }}:{{ item.appVersion }}-{{ formatSize(item.size) }}
+              {{ $t('upload.version') }}:{{ item.appVersion }}-{{
+                formatSize(item.size)
+              }}
             </div>
           </div>
           <div class="right">
@@ -336,8 +358,17 @@ async function setOften() {
             >
               {{ $t('upload.delete') }}
             </div>
-            <div v-else-if="item.uploadStatus === 'pending' && item.uploadProgress != null" class="prog">
-              <el-progress :percentage="item.uploadProgress" type="dashboard" :width="42" />
+            <div
+              v-else-if="
+                item.uploadStatus === 'pending' && item.uploadProgress != null
+              "
+              class="prog"
+            >
+              <el-progress
+                :percentage="item.uploadProgress"
+                type="dashboard"
+                :width="42"
+              />
             </div>
             <div
               v-else-if="
@@ -352,7 +383,10 @@ async function setOften() {
           </div>
         </div>
 
-        <div v-if="item.uploadStatus && item.uploadStatus !== 'success'" class="message">
+        <div
+          v-if="item.uploadStatus && item.uploadStatus !== 'success'"
+          class="message"
+        >
           <div v-if="item.uploadStatus === 'error'" class="error">
             {{ $t('upload.uploadFailed') }}
           </div>
@@ -365,7 +399,11 @@ async function setOften() {
           <div v-if="item.installStatus === 'pending'" class="pending">
             {{ $t('upload.installing') }}
           </div>
-          <el-tooltip v-if="item.installStatus === 'error'" placement="right" :content="item.installMsg">
+          <el-tooltip
+            v-if="item.installStatus === 'error'"
+            placement="right"
+            :content="item.installMsg"
+          >
             <div class="error">{{ $t('upload.installFailed') }}</div>
           </el-tooltip>
           <div v-if="item.installStatus === 'success'" class="finished">

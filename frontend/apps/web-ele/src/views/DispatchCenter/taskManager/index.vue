@@ -25,7 +25,7 @@ import { formatDateTime } from '#/utils/date';
 
 import CETaskCenterModal from '../components/task-center-modal/index.vue';
 import CETaskFormModal from '../components/task-form-modal/index.vue';
-import listSvg from '#/assets/image/svg/list.svg';
+import AppIcon from '#/components/AppIcon/index.vue';
 import {
   formatProjectStatus,
   resolveTargetUrl,
@@ -202,11 +202,11 @@ function open(targetUrl: string) {
             </el-option>
           </el-select>
 
-          <img
-            :src="listSvg"
-            alt="list"
-            @click="toggleCenter"
+          <AppIcon
+            name="icon-list-view"
             class="memo-icon h-[20px] w-[20px] cursor-pointer"
+            :size="20"
+            @click="toggleCenter"
           />
           <!-- <el-icon @click="toggleCenter" class="memo-icon cursor-pointer"
             ><Memo

@@ -7,7 +7,7 @@ import {
   Monitor,
   Setting,
   WarningFilled,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { $t } from '@vben/locales';
 import { useAccessStore } from '@vben/stores';
 
@@ -166,11 +166,7 @@ watch(
       </div>
 
       <div class="notify-panel__footer">
-        <button
-          type="button"
-          class="link-btn footer-link"
-          @click="openViewAll"
-        >
+        <button type="button" class="link-btn footer-link" @click="openViewAll">
           {{ $t('notification.viewAll') }}
         </button>
       </div>
@@ -185,11 +181,7 @@ watch(
     append-to-body
   >
     <div class="notify-drawer-actions">
-      <button
-        type="button"
-        class="link-btn"
-        @click="notifyStore.markAllRead()"
-      >
+      <button type="button" class="link-btn" @click="notifyStore.markAllRead()">
         {{ $t('notification.markAllRead') }}
       </button>
       <button type="button" class="link-btn" @click="notifyStore.clearAll()">

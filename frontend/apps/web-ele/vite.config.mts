@@ -95,10 +95,18 @@ export default defineConfig(async (cfg) => {
                   tag: 'link',
                   attrs: {
                     rel: 'stylesheet',
-                    href: '//at.alicdn.com/t/c/font_4694754_zi8hkq5ltlq.css',
+                    href: 'https://at.alicdn.com/t/c/font_5261461_voant71z8a.css',
                     crossorigin: 'anonymous',
                   },
                   injectTo: 'head-prepend',
+                },
+                {
+                  tag: 'script',
+                  attrs: {
+                    src: 'https://at.alicdn.com/t/c/font_5261461_voant71z8a.js',
+                    crossorigin: 'anonymous',
+                  },
+                  injectTo: 'body',
                 },
               ],
             };

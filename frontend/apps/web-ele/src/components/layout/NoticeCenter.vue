@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-import { ArrowRight, Bell, Check, Close } from '@element-plus/icons-vue';
+import { ArrowRight, Bell, Check, Close } from '#/components/AppIcon/element-plus';
 import { $t } from '@vben/locales';
 import { useAccessStore } from '@vben/stores';
 import { ElMessageBox } from 'element-plus';
@@ -91,15 +91,11 @@ const sections = computed(() => [
     label: $t('notification.center.sectionWatch'),
     items: filteredItems.value.filter((item) => item.section === 'WATCH'),
   },
-  ...(activeTab.value === 'read'
-    ? [
-        {
-          key: 'AUTO',
-          label: $t('notification.center.sectionAuto'),
-          items: filteredItems.value.filter((item) => item.section === 'AUTO'),
-        },
-      ]
-    : []),
+  {
+    key: 'AUTO',
+    label: $t('notification.center.sectionAuto'),
+    items: filteredItems.value.filter((item) => item.section === 'AUTO'),
+  },
 ]);
 
 const visibleSectionCount = computed(() =>

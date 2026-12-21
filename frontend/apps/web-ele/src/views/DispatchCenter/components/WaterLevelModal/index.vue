@@ -15,7 +15,7 @@ import { useVbenModal } from '@vben/common-ui';
 import { useDispatchTaskStore, useDictStore } from '#/store';
 import { storeToRefs } from 'pinia';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { CircleCloseFilled } from '@element-plus/icons-vue';
+import { CircleCloseFilled } from '#/components/AppIcon/element-plus';
 
 import {
   updateDispatchWaterLevelApi,
@@ -50,8 +50,7 @@ function nextStepKey() {
 
 function sortSteps(list: StepRow[]) {
   return [...list].sort(
-    (a, b) =>
-      new Date(a.timePoint).getTime() - new Date(b.timePoint).getTime(),
+    (a, b) => new Date(a.timePoint).getTime() - new Date(b.timePoint).getTime(),
   );
 }
 
@@ -94,8 +93,7 @@ function mapDetailSteps(detail: Record<string, any> | null): StepRow[] {
 
 async function refreshProjectDetail() {
   const projectId =
-    dispatchStore.selectedProject ||
-    selectedProjectDetail.value?.projectId;
+    dispatchStore.selectedProject || selectedProjectDetail.value?.projectId;
   if (!projectId) {
     throw new Error('missing projectId');
   }
@@ -186,8 +184,7 @@ function mergeDraftIntoSteps(
     result.push(draftStep);
   }
   return result.sort(
-    (a, b) =>
-      new Date(a.timePoint).getTime() - new Date(b.timePoint).getTime(),
+    (a, b) => new Date(a.timePoint).getTime() - new Date(b.timePoint).getTime(),
   );
 }
 
@@ -200,8 +197,7 @@ function addDraftStep() {
   if (!draftStep) return;
 
   const existsIdx = steps.value.findIndex(
-    (item) =>
-      normalizeMinuteTime(item.timePoint) === draftStep.timePoint,
+    (item) => normalizeMinuteTime(item.timePoint) === draftStep.timePoint,
   );
   if (existsIdx >= 0) {
     steps.value[existsIdx] = {
@@ -224,15 +220,11 @@ async function removeStep(item: StepRow) {
   if (removingKey.value) return;
 
   try {
-    await ElMessageBox.confirm(
-      $t('common.confirmDelete'),
-      $t('common.tip'),
-      {
-        type: 'warning',
-        cancelButtonText: $t('common.no'),
-        confirmButtonText: $t('common.yes'),
-      },
-    );
+    await ElMessageBox.confirm($t('common.confirmDelete'), $t('common.tip'), {
+      type: 'warning',
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+    });
   } catch {
     return;
   }
@@ -333,8 +325,7 @@ const [Form, formApi] = useVbenForm({
 
     await updateDispatchWaterLevelApi({
       projectId:
-        dispatchStore.selectedProject ||
-        selectedProjectDetail.value?.projectId,
+        dispatchStore.selectedProject || selectedProjectDetail.value?.projectId,
       appId: selectedProjectDetail.value?.appId,
       slope: values.slope,
       peak: values.peak,
@@ -431,11 +422,7 @@ defineExpose({ open });
     <div class="step-list-wrap">
       <div class="step-list-title">{{ stepCountLabel }}</div>
       <div v-if="steps.length" class="step-list">
-        <div
-          v-for="item in steps"
-          :key="item._key"
-          class="step-list-item"
-        >
+        <div v-for="item in steps" :key="item._key" class="step-list-item">
           <span class="step-time">{{ item.timePoint }}</span>
           <span class="step-value">{{ item.waterLevel }}</span>
           <el-icon

@@ -12,7 +12,7 @@
  */
 import { computed } from 'vue';
 
-import { Notification } from '@element-plus/icons-vue';
+import { Notification } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 import { preferences } from '@vben/preferences';
 

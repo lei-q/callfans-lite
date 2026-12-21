@@ -13,12 +13,21 @@ import dayjs from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
 import { storeToRefs } from 'pinia';
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+} from 'vue';
 
 import { $t } from '@vben/locales';
 import { preferences } from '@vben/preferences';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
+import AppIcon from '#/components/AppIcon/index.vue';
 import TaskForm from '#/components/TaskForm/index.vue';
 import {
   cancelDetachSystemScheduleOccurrenceApi,
@@ -94,16 +103,25 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  (event: 'delete-schedule', payload: { scheduleIds: Array<number | string> }): void;
+  (
+    event: 'delete-schedule',
+    payload: { scheduleIds: Array<number | string> },
+  ): void;
   (event: 'external-drop', payload: any): void;
-  (event: 'range-change', payload: {
-    currentDate?: Date;
-    end?: string;
-    endMs?: number;
-    start?: string;
-    startMs?: number;
-  }): void;
-  (event: 'save-event', payload: { operationType: string; record: PlainEvent }): void;
+  (
+    event: 'range-change',
+    payload: {
+      currentDate?: Date;
+      end?: string;
+      endMs?: number;
+      start?: string;
+      startMs?: number;
+    },
+  ): void;
+  (
+    event: 'save-event',
+    payload: { operationType: string; record: PlainEvent },
+  ): void;
   (
     event: 'batch-save-event',
     payload: {
@@ -113,13 +131,23 @@ const emit = defineEmits<{
       records: PlainEvent[];
     },
   ): void;
-  (event: 'staging-added', payload: { accountId?: number | string; expandStaging?: boolean; scheduleId: number | string }): void;
+  (
+    event: 'staging-added',
+    payload: {
+      accountId?: number | string;
+      expandStaging?: boolean;
+      scheduleId: number | string;
+    },
+  ): void;
   /** 循环日程脱离 / 取消脱离成功后，通知父级刷新看板 */
   (event: 'detach-changed'): void;
   (event: 'timezone-applied'): void;
   (event: 'today-click'): void;
   /** 右键「跳转任务管理」：带上命中的账号/设备，交给父级做交接 */
-  (event: 'jump-task-manage', payload?: { accountId?: number | string; deviceIp?: string }): void;
+  (
+    event: 'jump-task-manage',
+    payload?: { accountId?: number | string; deviceIp?: string },
+  ): void;
 }>();
 
 const fullCalendarStore = useFullCalendarStore();
@@ -127,13 +155,21 @@ const { timeZone: fcTimeZoneRef } = storeToRefs(fullCalendarStore);
 const dictStore = useDictStore();
 
 const taskStatusDictChildren = computed(
-  () => (dictStore.dictInfo as Record<string, { children?: Array<{ content?: string; name?: string }> }>)?.TASK_STATUS?.children || [],
+  () =>
+    (
+      dictStore.dictInfo as Record<
+        string,
+        { children?: Array<{ content?: string; name?: string }> }
+      >
+    )?.TASK_STATUS?.children || [],
 );
 
 function formatTaskStatusText(val: unknown) {
   if (!val) return '';
   const s = String(val).trim();
-  const item = taskStatusDictChildren.value.find(el => el.name === s || el.content === s);
+  const item = taskStatusDictChildren.value.find(
+    (el) => el.name === s || el.content === s,
+  );
   return item?.content ?? s;
 }
 
@@ -267,7 +303,8 @@ const BATCH_IGNORE_KEYS = [
 
 /** 右键所点日程是否命中当前批量选中集合（用于决定右键菜单是否展示「批量删除」） */
 const isContextEventInSelection = computed(() => {
-  if (!props.enableEventBatchDelete || selectedEventIds.value.size < 2) return false;
+  if (!props.enableEventBatchDelete || selectedEventIds.value.size < 2)
+    return false;
   const id = currentDataEvents.value?.id;
   if (id === undefined || id === null || id === '') return false;
   return selectedEventIds.value.has(id);
@@ -346,11 +383,17 @@ function scheduleInitDraggable() {
   }, 150);
 }
 
-const dragSnapshot = ref<null | { end: number; id: number | string; start: number }>(null);
+const dragSnapshot = ref<null | {
+  end: number;
+  id: number | string;
+  start: number;
+}>(null);
 const skipStagingOnDragStop = ref(false);
 let isResizing = false;
 
-const isEdit = computed(() => !!(currentDataEvents.value && currentDataEvents.value.id));
+const isEdit = computed(
+  () => !!(currentDataEvents.value && currentDataEvents.value.id),
+);
 const canEditEvents = computed(() => props.enableEventDrag && !props.disabled);
 
 /** 循环日程（DAY/WEEK/MONTH）：只有它能「脱离」某一期 */
@@ -496,7 +539,18 @@ function toggleEventSelection(eventId: unknown, jsEvent?: MouseEvent) {
   const targetId = record?.id ?? eventId;
   if (typeof targetId !== 'string' && typeof targetId !== 'number') return;
 
-  console.log('[toggleSelection] eventId=', eventId, 'targetId=', targetId, 'record?.repeatParentId=', record?.repeatParentId, 'ctrlOrShift=', jsEvent ? (jsEvent.ctrlKey || jsEvent.metaKey || jsEvent.shiftKey) : false, 'currentSelection=', Array.from(selectedEventIds.value));
+  console.log(
+    '[toggleSelection] eventId=',
+    eventId,
+    'targetId=',
+    targetId,
+    'record?.repeatParentId=',
+    record?.repeatParentId,
+    'ctrlOrShift=',
+    jsEvent ? jsEvent.ctrlKey || jsEvent.metaKey || jsEvent.shiftKey : false,
+    'currentSelection=',
+    Array.from(selectedEventIds.value),
+  );
 
   const next = new Set(selectedEventIds.value);
   if (jsEvent && (jsEvent.ctrlKey || jsEvent.metaKey || jsEvent.shiftKey)) {
@@ -511,7 +565,10 @@ function toggleEventSelection(eventId: unknown, jsEvent?: MouseEvent) {
     next.add(targetId);
   }
   selectedEventIds.value = next;
-  console.log('[toggleSelection] newSelection=', Array.from(selectedEventIds.value));
+  console.log(
+    '[toggleSelection] newSelection=',
+    Array.from(selectedEventIds.value),
+  );
 }
 
 function clearEventSelection() {
@@ -715,11 +772,22 @@ async function batchMoveSelectedEvents(
     deltaMinutes: Math.round(deltaMs / 60_000),
     selectedEventIds: Array.from(selectedEventIds.value),
     selectedSize: selectedEventIds.value.size,
-    draggedRecord: { id: draggedRecord.id, start: draggedRecord.start, end: draggedRecord.end, repeatParentId: draggedRecord.repeatParentId, taskCategory: draggedRecord.taskCategory },
+    draggedRecord: {
+      id: draggedRecord.id,
+      start: draggedRecord.start,
+      end: draggedRecord.end,
+      repeatParentId: draggedRecord.repeatParentId,
+      taskCategory: draggedRecord.taskCategory,
+    },
   });
 
   if (!props.enableEventBatchDelete || selectedEventIds.value.size < 2) {
-    console.log('[batchMove] ABORT: enableEventBatchDelete=', props.enableEventBatchDelete, 'selectedSize=', selectedEventIds.value.size);
+    console.log(
+      '[batchMove] ABORT: enableEventBatchDelete=',
+      props.enableEventBatchDelete,
+      'selectedSize=',
+      selectedEventIds.value.size,
+    );
     return;
   }
 
@@ -730,8 +798,13 @@ async function batchMoveSelectedEvents(
     const draggedOldStart = parseTimeMs(draggedOriginal.start);
     const draggedOldEnd = parseTimeMs(draggedOriginal.end);
     if (draggedOldStart && draggedOldEnd) {
-      const draggedChildren = calendarRecords.value.filter((e) => e.repeatParentId == draggedOriginal.id);
-      console.log('[batchMove] dragged event children count=', draggedChildren.length);
+      const draggedChildren = calendarRecords.value.filter(
+        (e) => e.repeatParentId == draggedOriginal.id,
+      );
+      console.log(
+        '[batchMove] dragged event children count=',
+        draggedChildren.length,
+      );
       for (const child of draggedChildren) {
         const childOldStart = parseTimeMs(child.start);
         const childOldEnd = parseTimeMs(child.end);
@@ -749,18 +822,36 @@ async function batchMoveSelectedEvents(
         child.start = childNewStart;
         child.end = childNewEnd;
 
-        const childUpdated: PlainEvent = { ...child, start: childNewStart, end: childNewEnd };
+        const childUpdated: PlainEvent = {
+          ...child,
+          start: childNewStart,
+          end: childNewEnd,
+        };
         childUpdated.color = computeEventColor(childUpdated);
         childUpdated.backgroundColor = computeEventColor(childUpdated);
         childUpdated.borderColor = computeEventBorderColor(childUpdated);
 
-        console.log('[batchMove] DRAGGED CHILD moved: id=', child.id, 'repeatParentId=', child.repeatParentId, 'newStart=', childNewStart, 'newEnd=', childNewEnd);
+        console.log(
+          '[batchMove] DRAGGED CHILD moved: id=',
+          child.id,
+          'repeatParentId=',
+          child.repeatParentId,
+          'newStart=',
+          childNewStart,
+          'newEnd=',
+          childNewEnd,
+        );
       }
     }
   }
 
   for (const selectedId of selectedEventIds.value) {
-    console.log('[batchMove] --- processing selectedId=', selectedId, 'type=', typeof selectedId);
+    console.log(
+      '[batchMove] --- processing selectedId=',
+      selectedId,
+      'type=',
+      typeof selectedId,
+    );
 
     if (selectedId == draggedId) {
       console.log('[batchMove] SKIP: selectedId == draggedId');
@@ -768,25 +859,47 @@ async function batchMoveSelectedEvents(
     }
 
     const record = findCalendarEvent(selectedId);
-    console.log('[batchMove] findCalendarEvent result:', record ? { id: record.id, repeatParentId: record.repeatParentId, taskCategory: record.taskCategory, start: record.start, end: record.end } : 'NULL');
+    console.log(
+      '[batchMove] findCalendarEvent result:',
+      record
+        ? {
+            id: record.id,
+            repeatParentId: record.repeatParentId,
+            taskCategory: record.taskCategory,
+            start: record.start,
+            end: record.end,
+          }
+        : 'NULL',
+    );
 
     if (!record?.id) {
       console.log('[batchMove] SKIP: record not found or no id');
       continue;
     }
     if (record.repeatParentId) {
-      console.log('[batchMove] SKIP: has repeatParentId=', record.repeatParentId);
+      console.log(
+        '[batchMove] SKIP: has repeatParentId=',
+        record.repeatParentId,
+      );
       continue;
     }
     if (isSystemScheduleCategory(record.taskCategory)) {
-      console.log('[batchMove] SKIP: system schedule category=', record.taskCategory);
+      console.log(
+        '[batchMove] SKIP: system schedule category=',
+        record.taskCategory,
+      );
       continue;
     }
 
     const oldStart = parseTimeMs(record.start);
     const oldEnd = parseTimeMs(record.end);
     if (!oldStart || !oldEnd) {
-      console.log('[batchMove] SKIP: invalid time oldStart=', oldStart, 'oldEnd=', oldEnd);
+      console.log(
+        '[batchMove] SKIP: invalid time oldStart=',
+        oldStart,
+        'oldEnd=',
+        oldEnd,
+      );
       continue;
     }
 
@@ -795,7 +908,10 @@ async function batchMoveSelectedEvents(
 
     const fcEvt = getCalendarApi()?.getEventById(String(record.id));
     if (!fcEvt) {
-      console.log('[batchMove] SKIP: FullCalendar event not found by id=', record.id);
+      console.log(
+        '[batchMove] SKIP: FullCalendar event not found by id=',
+        record.id,
+      );
       continue;
     }
 
@@ -811,10 +927,24 @@ async function batchMoveSelectedEvents(
     updated.borderColor = computeEventBorderColor(updated);
 
     batchRecords.push(updated);
-    console.log('[batchMove] INCLUDED: id=', record.id, 'newStart=', newStart, 'newEnd=', newEnd);
+    console.log(
+      '[batchMove] INCLUDED: id=',
+      record.id,
+      'newStart=',
+      newStart,
+      'newEnd=',
+      newEnd,
+    );
 
-    const children = calendarRecords.value.filter((e) => e.repeatParentId == record.id);
-    console.log('[batchMove] children for id=', record.id, 'count=', children.length);
+    const children = calendarRecords.value.filter(
+      (e) => e.repeatParentId == record.id,
+    );
+    console.log(
+      '[batchMove] children for id=',
+      record.id,
+      'count=',
+      children.length,
+    );
     for (const child of children) {
       const childOldStart = parseTimeMs(child.start);
       const childOldEnd = parseTimeMs(child.end);
@@ -832,12 +962,25 @@ async function batchMoveSelectedEvents(
       child.start = childNewStart;
       child.end = childNewEnd;
 
-      const childUpdated: PlainEvent = { ...child, start: childNewStart, end: childNewEnd };
+      const childUpdated: PlainEvent = {
+        ...child,
+        start: childNewStart,
+        end: childNewEnd,
+      };
       childUpdated.color = computeEventColor(childUpdated);
       childUpdated.backgroundColor = computeEventColor(childUpdated);
       childUpdated.borderColor = computeEventBorderColor(childUpdated);
 
-      console.log('[batchMove] CHILD moved: id=', child.id, 'repeatParentId=', child.repeatParentId, 'newStart=', childNewStart, 'newEnd=', childNewEnd);
+      console.log(
+        '[batchMove] CHILD moved: id=',
+        child.id,
+        'repeatParentId=',
+        child.repeatParentId,
+        'newStart=',
+        childNewStart,
+        'newEnd=',
+        childNewEnd,
+      );
     }
   }
 
@@ -847,7 +990,11 @@ async function batchMoveSelectedEvents(
     deltaMinutes: Math.round(deltaMs / 60_000),
   });
 
-  emit('batch-save-event', { operationType: 'drop', records: batchRecords, deltaMinutes: Math.round(deltaMs / 60_000) });
+  emit('batch-save-event', {
+    operationType: 'drop',
+    records: batchRecords,
+    deltaMinutes: Math.round(deltaMs / 60_000),
+  });
 }
 
 function handleEventClick(info: any) {
@@ -903,7 +1050,9 @@ function computeEventColor(evt: PlainEvent) {
     deviceColourOf(evt) || evt.taskColour || evt.backgroundColor || '#409eff';
   const now = Date.now();
   const taskEnd = parseTimeMs(evt.end);
-  const isRepeatChild = !!(evt.repeatParentId || `${evt.id || ''}`.includes('-repeat-'));
+  const isRepeatChild = !!(
+    evt.repeatParentId || `${evt.id || ''}`.includes('-repeat-')
+  );
   let color = taskEnd >= now ? colour : '#C0C0C0';
   const repeatEnd = evt.repeatEndTime ?? evt.endTime;
   if (repeatEnd) {
@@ -918,7 +1067,6 @@ function computeEventColor(evt: PlainEvent) {
   return color;
 }
 
-
 const TASK_STATUS_BORDER: Record<string, string> = {
   CANCEL: 'rgba(0, 0, 0, 0.25)',
   FAIL: '#f5222d',
@@ -931,7 +1079,12 @@ function computeEventBorderColor(evt: PlainEvent) {
   const taskEnd = parseTimeMs(evt.end);
   if (!taskEnd || taskEnd >= Date.now()) return fill;
   const st = evt.taskStatus;
-  if (st != null && st !== '' && typeof st === 'string' && TASK_STATUS_BORDER[st]) {
+  if (
+    st != null &&
+    st !== '' &&
+    typeof st === 'string' &&
+    TASK_STATUS_BORDER[st]
+  ) {
     return TASK_STATUS_BORDER[st]!;
   }
   return fill;
@@ -967,12 +1120,18 @@ function findCalendarEvent(eventId: unknown) {
     : hit;
 }
 
-function checkOverlap(startMs: number, endMs: number, excludeId?: null | number | string, excludeIds?: Set<number | string>) {
+function checkOverlap(
+  startMs: number,
+  endMs: number,
+  excludeId?: null | number | string,
+  excludeIds?: Set<number | string>,
+) {
   const accountId = props.accountIds[0];
   const siblings = calendarRecords.value.filter((e) => {
     if (e.accountId !== accountId) return false;
     if (e.id == excludeId || e.repeatParentId == excludeId) return false;
-    if (excludeIds?.has(e.id) || excludeIds?.has(e.repeatParentId!)) return false;
+    if (excludeIds?.has(e.id) || excludeIds?.has(e.repeatParentId!))
+      return false;
     return true;
   });
   return siblings.some((other) => {
@@ -982,11 +1141,20 @@ function checkOverlap(startMs: number, endMs: number, excludeId?: null | number 
   });
 }
 
-function validateEventTime(evt: PlainEvent, excludeId?: null | number | string, batchExcludeIds?: Set<number | string>) {
+function validateEventTime(
+  evt: PlainEvent,
+  excludeId?: null | number | string,
+  batchExcludeIds?: Set<number | string>,
+) {
   const startMs = parseTimeMs(evt.start);
   const endMs = parseTimeMs(evt.end);
   if (!startMs || !endMs) return false;
-  return checkOverlap(startMs, endMs, excludeId ?? evt.id ?? null, batchExcludeIds);
+  return checkOverlap(
+    startMs,
+    endMs,
+    excludeId ?? evt.id ?? null,
+    batchExcludeIds,
+  );
 }
 
 function getCalendarApi() {
@@ -1018,14 +1186,20 @@ function handleFoldTimeClick() {
   const expanded = foldTimeSchedule.value;
   calendarOptions.slotMinTime = expanded ? '00:00:00' : '08:00:00';
   const foldBtn = calendarOptions.customButtons?.foldTime;
-  if (foldBtn) foldBtn.text = expanded ? $t('fullcalendar.foldTime') : $t('fullcalendar.expandTime');
+  if (foldBtn)
+    foldBtn.text = expanded
+      ? $t('fullcalendar.foldTime')
+      : $t('fullcalendar.expandTime');
   api.setOption('customButtons', { ...calendarOptions.customButtons });
   nextTick(() => api.scrollToTime('08:00:00'));
 }
 
 function showContextMenu(mouseEvent: MouseEvent, fcEvent: any) {
   let plain: PlainEvent =
-    fcEvent && fcEvent.id !== undefined && fcEvent.id !== null && fcEvent.id !== ''
+    fcEvent &&
+    fcEvent.id !== undefined &&
+    fcEvent.id !== null &&
+    fcEvent.id !== ''
       ? {
           ...(fcEvent.extendedProps || {}),
           end: fcEvent.endStr || fcEvent.end || '',
@@ -1035,7 +1209,10 @@ function showContextMenu(mouseEvent: MouseEvent, fcEvent: any) {
         }
       : { ...(fcEvent || {}) };
 
-  const editObj = plain.id !== undefined && plain.id !== null && plain.id !== '' ? findCalendarEvent(plain.id) : null;
+  const editObj =
+    plain.id !== undefined && plain.id !== null && plain.id !== ''
+      ? findCalendarEvent(plain.id)
+      : null;
 
   // 记录右键点中的「这一期」的开始时间（脱离接口按它定位期次）
   const clickedStart = fcEvent?.startStr || fcEvent?.start;
@@ -1049,7 +1226,9 @@ function showContextMenu(mouseEvent: MouseEvent, fcEvent: any) {
     fullCalendarRef.value?.getApi?.()?.unselect?.();
 
     if (plain.repeatParentId) {
-      const parentObj = calendarRecords.value.find((el) => el.id == plain.repeatParentId);
+      const parentObj = calendarRecords.value.find(
+        (el) => el.id == plain.repeatParentId,
+      );
       if (parentObj) plain = { ...parentObj };
     }
   }
@@ -1071,7 +1250,7 @@ function showContextMenu(mouseEvent: MouseEvent, fcEvent: any) {
   const offsetX =
     typeof props.offsetX === 'number'
       ? props.offsetX
-      : (Number.parseFloat(String(props.offsetX || 0)) || 0);
+      : Number.parseFloat(String(props.offsetX || 0)) || 0;
   contextMenuPosition.left = left - offsetX;
   contextMenuPosition.top = top - 54.8 - 16;
   contextMenuVisible.value = true;
@@ -1085,7 +1264,9 @@ function getTimeStrForClientY(clientY: number, fcRoot: HTMLElement) {
   const rowRoot = tbody || slots;
   const rows = Array.from(rowRoot.querySelectorAll('tr'));
   for (const tr of rows) {
-    const slot = tr.querySelector('.fc-timegrid-slot[data-time]') as HTMLElement | null;
+    const slot = tr.querySelector(
+      '.fc-timegrid-slot[data-time]',
+    ) as HTMLElement | null;
     if (!slot) continue;
     const r = tr.getBoundingClientRect();
     if (clientY >= r.top && clientY < r.bottom) {
@@ -1094,7 +1275,9 @@ function getTimeStrForClientY(clientY: number, fcRoot: HTMLElement) {
   }
   let nearest: { dist: number; time: string } | null = null;
   for (const tr of rows) {
-    const slot = tr.querySelector('.fc-timegrid-slot[data-time]') as HTMLElement | null;
+    const slot = tr.querySelector(
+      '.fc-timegrid-slot[data-time]',
+    ) as HTMLElement | null;
     if (!slot) continue;
     const r = tr.getBoundingClientRect();
     const mid = (r.top + r.bottom) / 2;
@@ -1105,28 +1288,38 @@ function getTimeStrForClientY(clientY: number, fcRoot: HTMLElement) {
   return nearest?.time || '08:00:00';
 }
 
-function resolveEmptyGridAnchor(target: HTMLElement, ev: MouseEvent, fcRoot: HTMLElement): PlainEvent | null {
+function resolveEmptyGridAnchor(
+  target: HTMLElement,
+  ev: MouseEvent,
+  fcRoot: HTMLElement,
+): PlainEvent | null {
   const accountId = props.accountIds[0];
   const tz = fcTimeZoneRef.value?.value ?? LOCAL_TIMEZONE;
 
   const timeCol =
     (target.closest('.fc-timegrid-col[data-date]') as HTMLElement | null) ||
-    (target.closest('td.fc-timegrid-col:not(.fc-timegrid-axis)') as HTMLElement | null);
-  let dateStr = timeCol?.dataset?.date || timeCol?.getAttribute('data-date') || undefined;
+    (target.closest(
+      'td.fc-timegrid-col:not(.fc-timegrid-axis)',
+    ) as HTMLElement | null);
+  let dateStr =
+    timeCol?.dataset?.date || timeCol?.getAttribute('data-date') || undefined;
   // 周视图点到空白格时命中的是整行 lane（不属于某一列），按鼠标 X 反查所在日期列
   if (!dateStr) {
-    const hitCol = [...fcRoot.querySelectorAll('.fc-timegrid-col[data-date]')].find(
-      (col) => {
-        const rect = col.getBoundingClientRect();
-        return ev.clientX >= rect.left && ev.clientX <= rect.right;
-      },
-    );
+    const hitCol = [
+      ...fcRoot.querySelectorAll('.fc-timegrid-col[data-date]'),
+    ].find((col) => {
+      const rect = col.getBoundingClientRect();
+      return ev.clientX >= rect.left && ev.clientX <= rect.right;
+    });
     dateStr = hitCol?.getAttribute('data-date') || undefined;
   }
   if (dateStr) {
     const timePart = getTimeStrForClientY(ev.clientY, fcRoot);
     const d = dayjs.tz(`${dateStr} ${timePart}`, 'YYYY-MM-DD HH:mm:ss', tz);
-    const snapped = adjustToNearestMinutesDate(d.toDate(), slotStepMinutes.value);
+    const snapped = adjustToNearestMinutesDate(
+      d.toDate(),
+      slotStepMinutes.value,
+    );
     const startMs = snapped.getTime();
     const endMs = dayjs(startMs).add(slotStepMinutes.value, 'minute').valueOf();
     return { accountId, end: endMs, start: startMs, title: '' };
@@ -1135,7 +1328,11 @@ function resolveEmptyGridAnchor(target: HTMLElement, ev: MouseEvent, fcRoot: HTM
   const dayCell = target.closest('.fc-daygrid-day') as HTMLElement | null;
   const dayDate = dayCell?.dataset?.date;
   if (dayDate) {
-    const base = dayjs.tz(dayDate, 'YYYY-MM-DD', tz).hour(8).minute(0).second(0);
+    const base = dayjs
+      .tz(dayDate, 'YYYY-MM-DD', tz)
+      .hour(8)
+      .minute(0)
+      .second(0);
     const startMs = base.valueOf();
     const endMs = base.add(slotStepMinutes.value, 'minute').valueOf();
     return { accountId, end: endMs, start: startMs, title: '' };
@@ -1179,7 +1376,10 @@ function handleDocumentDblClick(ev: MouseEvent) {
   if (ev.button !== 0) return;
 
   // 用坐标取元素：FC 重绘后 ev.target 可能已经失效
-  const target = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+  const target = document.elementFromPoint(
+    ev.clientX,
+    ev.clientY,
+  ) as HTMLElement | null;
   if (!target || !root.contains(target)) return;
 
   const now = Date.now();
@@ -1229,10 +1429,7 @@ function openTaskFormFromCalendar() {
     return;
   }
   const tz = fcTimeZoneRef.value?.value ?? LOCAL_TIMEZONE;
-  const endTime = formatScheduleWallClock(
-    cur.repeatEndTime ?? cur.endTime,
-    tz,
-  );
+  const endTime = formatScheduleWallClock(cur.repeatEndTime ?? cur.endTime, tz);
   taskFormRef.value?.open({
     ...cur,
     accountId: cur.accountId ?? props.accountIds[0],
@@ -1299,7 +1496,8 @@ function onTaskFormSubmit(taskSchedules: Record<string, any>): void {
     const newEvent: PlainEvent = !id
       ? {
           ...payload,
-          accountId: payload.accountId ?? anchor.accountId ?? props.accountIds[0],
+          accountId:
+            payload.accountId ?? anchor.accountId ?? props.accountIds[0],
           allDay: false,
           end: Number.isNaN(endMs) ? end : endMs,
           id: createRandomScheduleId(),
@@ -1353,7 +1551,9 @@ async function handleContextMenuItemClick(methodName: string) {
   }
 
   if (methodName === 'cutEvent' || methodName === 'copyEvent') {
-    copyRowInfo.value = JSON.parse(JSON.stringify(currentDataEvents.value || {}));
+    copyRowInfo.value = JSON.parse(
+      JSON.stringify(currentDataEvents.value || {}),
+    );
     copyOperationType.value =
       methodName === 'cutEvent' ? 'cutEvent' : 'copyEvent';
     hideContextMenu();
@@ -1461,9 +1661,7 @@ async function detachOccurrence() {
     clearEventSelection();
     emit('detach-changed');
   } catch (error: any) {
-    ElMessage.error(
-      error?.message || $t('fullcalendar.detachFailed'),
-    );
+    ElMessage.error(error?.message || $t('fullcalendar.detachFailed'));
   }
 }
 
@@ -1481,9 +1679,7 @@ async function cancelDetachOccurrence() {
     clearEventSelection();
     emit('detach-changed');
   } catch (error: any) {
-    ElMessage.error(
-      error?.message || $t('fullcalendar.detachCancelFailed'),
-    );
+    ElMessage.error(error?.message || $t('fullcalendar.detachCancelFailed'));
   }
 }
 
@@ -1529,7 +1725,8 @@ async function pasteEvent() {
     };
   }
 
-  const excludeId = copyOperationType.value === 'cutEvent' ? taskSchedules.id : null;
+  const excludeId =
+    copyOperationType.value === 'cutEvent' ? taskSchedules.id : null;
   if (validateEventTime(taskSchedules, excludeId)) {
     ElMessage.warning($t('fullcalendar.timeConflict'));
     return;
@@ -1573,14 +1770,19 @@ function isEditableTarget(target: EventTarget | null) {
 
 /** 光标下的日程；重复日程归到父记录，系统类日程不可复制 */
 function resolveEventUnderPointer(): PlainEvent | null {
-  const el = document.elementFromPoint(pointerPos.x, pointerPos.y) as HTMLElement | null;
+  const el = document.elementFromPoint(
+    pointerPos.x,
+    pointerPos.y,
+  ) as HTMLElement | null;
   const hit = el?.closest('.fc-event[data-event-id]') as HTMLElement | null;
   const id = hit?.getAttribute('data-event-id');
   if (!id) return null;
   let plain: PlainEvent | null = findCalendarEvent(id);
   if (!plain) return null;
   if (plain.repeatParentId) {
-    const parentObj = calendarRecords.value.find((item) => item.id == plain!.repeatParentId);
+    const parentObj = calendarRecords.value.find(
+      (item) => item.id == plain!.repeatParentId,
+    );
     if (parentObj) plain = { ...parentObj };
   }
   if (isSystemScheduleCategory(plain.taskCategory)) return null;
@@ -1628,7 +1830,12 @@ function handleShortcutKeydown(ev: KeyboardEvent) {
     clearEventSelection();
     return;
   }
-  if (props.disabled || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) {
+  if (
+    props.disabled ||
+    !(ev.ctrlKey || ev.metaKey) ||
+    ev.altKey ||
+    ev.shiftKey
+  ) {
     return;
   }
   const key = (ev.key || '').toLowerCase();
@@ -1638,7 +1845,10 @@ function handleShortcutKeydown(ev: KeyboardEvent) {
   const root = wrapperRef.value;
   if (!root) return;
   // 只在鼠标位于本日历上方时生效，避免影响页面其它区域
-  const el = document.elementFromPoint(pointerPos.x, pointerPos.y) as HTMLElement | null;
+  const el = document.elementFromPoint(
+    pointerPos.x,
+    pointerPos.y,
+  ) as HTMLElement | null;
   if (!el || !root.contains(el)) return;
 
   if (key === 'c' || key === 'x') {
@@ -1658,13 +1868,20 @@ function isPointInStagingDrop(clientX: number, clientY: number) {
   const el = props.stagingDropEl;
   if (!el || typeof el.getBoundingClientRect !== 'function') return false;
   const r = el.getBoundingClientRect();
-  return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  return (
+    clientX >= r.left &&
+    clientX <= r.right &&
+    clientY >= r.top &&
+    clientY <= r.bottom
+  );
 }
 
 function moveCalendarEventToStaging(fcEvent: any) {
   const raw = findCalendarEvent(fcEvent.id);
   if (!raw?.id) return;
-  const exists = (props.stagingList || []).some((s: any) => s.scheduleId == raw.id);
+  const exists = (props.stagingList || []).some(
+    (s: any) => s.scheduleId == raw.id,
+  );
   if (exists) {
     ElMessage.warning($t('fullcalendar.stagingDuplicate'));
     return;
@@ -1712,7 +1929,8 @@ async function handleEventDragStop(info: any) {
     if (!event?.start || !jsEvent) return;
     const sameSlot =
       event.start.getTime() === dragSnapshot.value.start &&
-      (event.end ? event.end.getTime() : event.start.getTime()) === dragSnapshot.value.end;
+      (event.end ? event.end.getTime() : event.start.getTime()) ===
+        dragSnapshot.value.end;
     if (!sameSlot) return;
     if (!isPointInStagingDrop(jsEvent.clientX, jsEvent.clientY)) return;
     await moveCalendarEventToStaging(event);
@@ -1763,7 +1981,13 @@ async function handleEventDrop(info: any) {
       selectedEventIds.value.size > 1 &&
       dragSnapshot.value;
 
-    if (validateEventTime(tempCalendarEvent, calendarEvent.id, isBatchMode ? selectedEventIds.value : undefined)) {
+    if (
+      validateEventTime(
+        tempCalendarEvent,
+        calendarEvent.id,
+        isBatchMode ? selectedEventIds.value : undefined,
+      )
+    ) {
       revert();
       ElMessage.warning($t('fullcalendar.timeConflict'));
       return;
@@ -1786,7 +2010,9 @@ async function handleEventDrop(info: any) {
       isBatchMode,
       originalStart: dragSnapshot.value?.start,
       newStart: start.getTime(),
-      deltaMs: dragSnapshot.value ? start.getTime() - dragSnapshot.value.start : null,
+      deltaMs: dragSnapshot.value
+        ? start.getTime() - dragSnapshot.value.start
+        : null,
     });
 
     if (isBatchMode) {
@@ -1811,7 +2037,9 @@ async function handleEventResize(info: any) {
 
 async function onEventReceive(info: any) {
   try {
-    const draggedData = JSON.parse(info.draggedEl.getAttribute('data-event') || '{}');
+    const draggedData = JSON.parse(
+      info.draggedEl.getAttribute('data-event') || '{}',
+    );
     const defaultData = JSON.parse(JSON.stringify(draggedData));
     const { start, end } = info.event;
 
@@ -1833,7 +2061,10 @@ async function onEventReceive(info: any) {
       return;
     }
 
-    if (defaultData.fromScheduleStaging || defaultData.sourceType === 'staging') {
+    if (
+      defaultData.fromScheduleStaging ||
+      defaultData.sourceType === 'staging'
+    ) {
       merged = {
         ...merged,
         parentId: undefined,
@@ -1886,7 +2117,9 @@ function initDraggable() {
         const raw = JSON.parse(eventEl?.dataset?.event || '{}');
         const rawDuration = raw.durationTime ?? slotStepMinutes.value;
         const durationMinutes =
-          Number.isFinite(+rawDuration) && +rawDuration > 0 ? +rawDuration : slotStepMinutes.value;
+          Number.isFinite(+rawDuration) && +rawDuration > 0
+            ? +rawDuration
+            : slotStepMinutes.value;
         return {
           ...raw,
           duration: formatTimeDivision(durationMinutes, 's'),
@@ -1922,50 +2155,60 @@ function patchMonthDayDensity() {
   if (!wrap || api?.view?.type !== 'dayGridMonth') return;
 
   const moreWord =
-    typeof calendarOptions.moreLinkText === 'string' ? calendarOptions.moreLinkText : 'more';
+    typeof calendarOptions.moreLinkText === 'string'
+      ? calendarOptions.moreLinkText
+      : 'more';
 
-  wrap.querySelectorAll<HTMLElement>('.fc-dayGridMonth-view .fc-daygrid-day[data-date]').forEach((cell) => {
-    const eventsRoot = cell.querySelector<HTMLElement>('.fc-daygrid-day-events');
-    if (!eventsRoot) return;
+  wrap
+    .querySelectorAll<HTMLElement>(
+      '.fc-dayGridMonth-view .fc-daygrid-day[data-date]',
+    )
+    .forEach((cell) => {
+      const eventsRoot = cell.querySelector<HTMLElement>(
+        '.fc-daygrid-day-events',
+      );
+      if (!eventsRoot) return;
 
-    eventsRoot.querySelectorAll<HTMLElement>('.fc-month-density-more').forEach((el) => el.remove());
+      eventsRoot
+        .querySelectorAll<HTMLElement>('.fc-month-density-more')
+        .forEach((el) => el.remove());
 
-    const harnesses = Array.from(
-      eventsRoot.querySelectorAll<HTMLElement>(
-        '.fc-daygrid-event-harness:not(.fc-event-mirror)',
-      ),
-    );
+      const harnesses = Array.from(
+        eventsRoot.querySelectorAll<HTMLElement>(
+          '.fc-daygrid-event-harness:not(.fc-event-mirror)',
+        ),
+      );
 
-    harnesses.forEach((h) => h.style.removeProperty('display'));
+      harnesses.forEach((h) => h.style.removeProperty('display'));
 
-    const nativeMore = eventsRoot.querySelector<HTMLElement>(
-      '.fc-daygrid-more-link:not(.fc-month-density-more)',
-    );
-    if (nativeMore) nativeMore.style.removeProperty('display');
+      const nativeMore = eventsRoot.querySelector<HTMLElement>(
+        '.fc-daygrid-more-link:not(.fc-month-density-more)',
+      );
+      if (nativeMore) nativeMore.style.removeProperty('display');
 
-    const n = harnesses.length;
-    if (n <= MONTH_CELL_EXPAND_MAX) return;
+      const n = harnesses.length;
+      if (n <= MONTH_CELL_EXPAND_MAX) return;
 
-    harnesses.forEach((h, i) => {
-      h.style.display = i < MONTH_CELL_COLLAPSED_ROWS ? '' : 'none';
+      harnesses.forEach((h, i) => {
+        h.style.display = i < MONTH_CELL_COLLAPSED_ROWS ? '' : 'none';
+      });
+
+      if (nativeMore) nativeMore.style.display = 'none';
+
+      const hiddenCnt = n - MONTH_CELL_COLLAPSED_ROWS;
+      const a = document.createElement('a');
+      a.className = 'fc-more-link fc-daygrid-more-link fc-month-density-more';
+      a.href = '#';
+      a.textContent = `+${hiddenCnt} ${moreWord}`;
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const dateStr = cell.getAttribute('data-date');
+        if (!dateStr) return;
+        api.gotoDate(dateStr);
+        api.changeView('timeGridDay');
+      });
+      eventsRoot.appendChild(a);
     });
-
-    if (nativeMore) nativeMore.style.display = 'none';
-
-    const hiddenCnt = n - MONTH_CELL_COLLAPSED_ROWS;
-    const a = document.createElement('a');
-    a.className = 'fc-more-link fc-daygrid-more-link fc-month-density-more';
-    a.href = '#';
-    a.textContent = `+${hiddenCnt} ${moreWord}`;
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      const dateStr = cell.getAttribute('data-date');
-      if (!dateStr) return;
-      api.gotoDate(dateStr);
-      api.changeView('timeGridDay');
-    });
-    eventsRoot.appendChild(a);
-  });
 }
 
 const calendarOptions = reactive<CalendarOptions>({
@@ -2120,7 +2363,9 @@ function applyCalendarLocaleOptions() {
   calendarOptions.moreLinkText = 'more';
   const foldBtn = calendarOptions.customButtons?.foldTime;
   if (foldBtn) {
-    foldBtn.text = foldTimeSchedule.value ? $t('fullcalendar.foldTime') : $t('fullcalendar.expandTime');
+    foldBtn.text = foldTimeSchedule.value
+      ? $t('fullcalendar.foldTime')
+      : $t('fullcalendar.expandTime');
   }
   const todayBtn = calendarOptions.customButtons?.today;
   if (todayBtn) {
@@ -2340,11 +2585,15 @@ defineExpose({
               <div
                 v-if="
                   showAccountInTooltip &&
-                  !isSystemScheduleCategory(arg.event.extendedProps?.taskCategory)
+                  !isSystemScheduleCategory(
+                    arg.event.extendedProps?.taskCategory,
+                  )
                 "
                 class="fc-event-tooltip__row"
               >
-                <span class="fc-event-tooltip__label">{{ $t('task.accountLabel') }}</span>
+                <span class="fc-event-tooltip__label">{{
+                  $t('task.accountLabel')
+                }}</span>
                 <span class="fc-event-tooltip__value">
                   <span>{{ arg.event.extendedProps?.deviceIp || '-' }}</span>
                   <template v-if="arg.event.extendedProps?.nickName">
@@ -2353,29 +2602,59 @@ defineExpose({
                 </span>
               </div>
               <div class="fc-event-tooltip__row">
-                <span class="fc-event-tooltip__label">{{ $t('task.scheduleNameLabel') }}</span>
-                <span class="fc-event-tooltip__value">{{ arg.event.title }}</span>
+                <span class="fc-event-tooltip__label">{{
+                  $t('task.scheduleNameLabel')
+                }}</span>
+                <span class="fc-event-tooltip__value">{{
+                  arg.event.title
+                }}</span>
               </div>
               <div
                 v-if="arg.event.extendedProps?.taskType"
                 class="fc-event-tooltip__row"
               >
-                <span class="fc-event-tooltip__label">{{ $t('task.taskType') }}</span>
-                <span class="fc-event-tooltip__value">{{ arg.event.extendedProps.taskType }}</span>
+                <span class="fc-event-tooltip__label">{{
+                  $t('task.taskType')
+                }}</span>
+                <span class="fc-event-tooltip__value">{{
+                  arg.event.extendedProps.taskType
+                }}</span>
               </div>
               <div class="fc-event-tooltip__row">
-                <span class="fc-event-tooltip__label">{{ $t('task.executeTimeLabel') }}</span>
-                <span class="fc-event-tooltip__value">{{ formatDateTime(arg.event.start) }}</span>
+                <span class="fc-event-tooltip__label">{{
+                  $t('task.executeTimeLabel')
+                }}</span>
+                <span class="fc-event-tooltip__value">{{
+                  formatDateTime(arg.event.start)
+                }}</span>
               </div>
-              <div v-if="arg.event.extendedProps?.repeatEndTime" class="fc-event-tooltip__row">
-                <span class="fc-event-tooltip__label">{{ $t('task.timeRangeLabel') }}</span>
+              <div
+                v-if="arg.event.extendedProps?.repeatEndTime"
+                class="fc-event-tooltip__row"
+              >
+                <span class="fc-event-tooltip__label">{{
+                  $t('task.timeRangeLabel')
+                }}</span>
                 <span class="fc-event-tooltip__value">
-                  {{ formatDateTime(arg.event.extendedProps?.scheduleStart || arg.event.start) }}
-                  <span> {{ formatDateTime(arg.event.extendedProps?.repeatEndTime) }}</span>
+                  {{
+                    formatDateTime(
+                      arg.event.extendedProps?.scheduleStart || arg.event.start,
+                    )
+                  }}
+                  <span>
+                    {{
+                      formatDateTime(arg.event.extendedProps?.repeatEndTime)
+                    }}</span
+                  >
                 </span>
               </div>
-              <div v-if="arg.event.extendedProps?.taskStatus" class="fc-event-tooltip__row">
-                <span class="fc-event-tooltip__label">{{ $t('task.status') }}</span>
+              <div
+                v-if="arg.event.extendedProps?.taskStatus"
+                class="fc-event-tooltip__row"
+              >
+                <span class="fc-event-tooltip__label">{{
+                  $t('task.status')
+                }}</span>
                 <span class="fc-event-tooltip__value">{{
                   formatTaskStatusText(arg.event.extendedProps.taskStatus)
                 }}</span>
@@ -2383,14 +2662,15 @@ defineExpose({
             </div>
           </template>
           <div class="arg-box">
-            <i
+            <AppIcon
+              name="icon-down"
+              class="iconfont icon sign"
               v-if="
                 showPlanScheduleSign &&
                 arg.event.extendedProps?.planId &&
                 arg.event.extendedProps?.planId != 0
               "
-              class="icon iconfont icon-down sign"
-            ></i>
+            />
             <img
               v-if="appIconOf(arg.event)"
               class="fc-app-logo"
@@ -2410,14 +2690,15 @@ defineExpose({
           </div>
         </el-tooltip>
         <div v-else class="arg-box">
-          <i
+          <AppIcon
+            name="icon-down"
+            class="iconfont icon sign"
             v-if="
               showPlanScheduleSign &&
               arg.event.extendedProps?.planId &&
               arg.event.extendedProps?.planId != 0
             "
-            class="icon iconfont icon-down sign"
-          ></i>
+          />
           <img
             v-if="appIconOf(arg.event)"
             class="fc-app-logo"
@@ -2454,7 +2735,10 @@ defineExpose({
       <div
         v-if="!disabled && contextMenuVisible"
         class="custom-contextmenu"
-        :style="{ left: `${contextMenuPosition.left}px`, top: `${contextMenuPosition.top}px` }"
+        :style="{
+          left: `${contextMenuPosition.left}px`,
+          top: `${contextMenuPosition.top}px`,
+        }"
       >
         <ul>
           <li
@@ -2469,20 +2753,32 @@ defineExpose({
           >
             {{ $t('fullcalendar.batchEdit') }}
           </li>
-          <li v-if="canDetachOccurrence" @click="handleContextMenuItemClick('detachOccurrence')">
+          <li
+            v-if="canDetachOccurrence"
+            @click="handleContextMenuItemClick('detachOccurrence')"
+          >
             {{ $t('fullcalendar.detach') }}
           </li>
-          <li v-if="canCancelDetach" @click="handleContextMenuItemClick('cancelDetach')">
+          <li
+            v-if="canCancelDetach"
+            @click="handleContextMenuItemClick('cancelDetach')"
+          >
             {{ $t('fullcalendar.detachCancel') }}
           </li>
           <li
-            v-show="isEdit && !isSystemScheduleCategory(currentDataEvents?.taskCategory)"
+            v-show="
+              isEdit &&
+              !isSystemScheduleCategory(currentDataEvents?.taskCategory)
+            "
             @click="handleContextMenuItemClick('editEvent')"
           >
             {{ $t('fullcalendar.editSchedule') }}
           </li>
           <li
-            v-show="isEdit && !isSystemScheduleCategory(currentDataEvents?.taskCategory)"
+            v-show="
+              isEdit &&
+              !isSystemScheduleCategory(currentDataEvents?.taskCategory)
+            "
             @click="handleContextMenuItemClick('delEvent')"
           >
             {{ $t('fullcalendar.delete') }}
@@ -2507,7 +2803,9 @@ defineExpose({
           >
             {{ $t('fullcalendar.copy') }}
           </li>
-          <li v-show="!isEdit" @click="handleContextMenuItemClick('editEvent')">{{ $t('fullcalendar.newSchedule') }}</li>
+          <li v-show="!isEdit" @click="handleContextMenuItemClick('editEvent')">
+            {{ $t('fullcalendar.newSchedule') }}
+          </li>
           <li
             v-show="!isEdit"
             :class="{ disable: !copyRowInfo }"
@@ -2595,7 +2893,11 @@ defineExpose({
   --fc-button-active-text-color: #fff;
   --fc-button-padding-x: 0.75em;
   --fc-button-padding-y: 0.42em;
-  --fc-today-bg-color: color-mix(in srgb, var(--el-color-primary, #409eff) 8%, transparent);
+  --fc-today-bg-color: color-mix(
+    in srgb,
+    var(--el-color-primary, #409eff) 8%,
+    transparent
+  );
   /* 点选时间格：实心主题色（时间文字见 .fc-slot-time） */
   --fc-highlight-color: var(--el-color-primary, #409eff);
 }
@@ -2649,8 +2951,7 @@ defineExpose({
 .task-calendar-wrap :deep(.fc .fc-button:focus),
 .task-calendar-wrap :deep(.fc .fc-button:focus-visible) {
   outline: none !important;
-  box-shadow: 0 0 0 2px
-    var(--el-color-primary-light-7, rgb(64 158 255 / 35%)) !important;
+  box-shadow: 0 0 0 2px var(--el-color-primary-light-7, rgb(64 158 255 / 35%)) !important;
 }
 
 .task-calendar-wrap :deep(.fc .fc-button:active) {
@@ -2683,35 +2984,54 @@ defineExpose({
 }
 
 /* FC 默认给「非当月」整角加 opacity，这里改由字色区分，避免发虚难认 */
-.task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-day-other .fc-daygrid-day-top) {
+.task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-day-other .fc-daygrid-day-top) {
 }
 
-.task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-daygrid-day:not(.fc-day-other) .fc-daygrid-day-number) {
+.task-calendar-wrap
+  :deep(
+    .fc-dayGridMonth-view
+      .fc-daygrid-day:not(.fc-day-other)
+      .fc-daygrid-day-number
+  ) {
   color: var(--el-color-primary, #409eff) !important;
   font-weight: 500;
   text-decoration: none !important;
 }
 
-.task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-day-other .fc-daygrid-day-number) {
+.task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-day-other .fc-daygrid-day-number) {
   color: #a8b4c4 !important;
   font-weight: 400;
   text-decoration: none !important;
 }
 
-html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-daygrid-week-number) {
+html.dark
+  .task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-daygrid-week-number) {
   background-color: var(--el-fill-color-dark) !important;
   color: var(--el-text-color-regular) !important;
 }
 
-html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-daygrid-week-number:hover) {
+html.dark
+  .task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-daygrid-week-number:hover) {
   color: var(--el-text-color-primary) !important;
 }
 
-html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-daygrid-day:not(.fc-day-other) .fc-daygrid-day-number) {
+html.dark
+  .task-calendar-wrap
+  :deep(
+    .fc-dayGridMonth-view
+      .fc-daygrid-day:not(.fc-day-other)
+      .fc-daygrid-day-number
+  ) {
   color: var(--el-color-primary) !important;
 }
 
-html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-day-other .fc-daygrid-day-number) {
+html.dark
+  .task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-day-other .fc-daygrid-day-number) {
   color: var(--el-text-color-secondary) !important;
 }
 
@@ -2723,8 +3043,16 @@ body.dark .task-calendar-wrap :deep(.fc),
   --fc-border-color: #3d4a5c;
   --fc-neutral-bg-color: rgb(255 255 255 / 6%);
   --fc-neutral-text-color: rgb(255 255 255 / 65%);
-  --fc-today-bg-color: color-mix(in srgb, var(--el-color-primary, #409eff) 10%, transparent);
-  --fc-highlight-color: color-mix(in srgb, var(--el-color-primary, #409eff) 12%, transparent);
+  --fc-today-bg-color: color-mix(
+    in srgb,
+    var(--el-color-primary, #409eff) 10%,
+    transparent
+  );
+  --fc-highlight-color: color-mix(
+    in srgb,
+    var(--el-color-primary, #409eff) 12%,
+    transparent
+  );
   --fc-non-business-color: rgb(255 255 255 / 5%);
   --fc-button-bg-color: var(--el-fill-color-blank, #141414);
   --fc-button-border-color: var(--el-border-color, #4c4d4f);
@@ -2869,7 +3197,6 @@ body.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .arg-box b),
   filter: brightness(1.05);
 }
 
-
 :deep(.fc .fc-toolbar-title) {
   color: var(--el-text-color-primary);
 }
@@ -3004,7 +3331,9 @@ body.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .arg-box b),
   color: #20486f !important;
 }
 
-html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .arg-box .fc-task-type) {
+html.dark
+  .task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .arg-box .fc-task-type) {
   color: rgb(255 255 255 / 78%) !important;
 }
 
@@ -3021,7 +3350,8 @@ html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .arg-box .fc-task-type
   margin-top: 1px;
 }
 
-.task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-daygrid-event .fc-event-main) {
+.task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-daygrid-event .fc-event-main) {
   padding-left: 2px;
   padding-right: 2px;
 }
@@ -3036,12 +3366,15 @@ html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .arg-box .fc-task-type
   color: var(--el-color-primary, #409eff) !important;
 }
 
-.task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-more-link.fc-daygrid-more-link) {
+.task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-more-link.fc-daygrid-more-link) {
   /* font-weight: 500; */
   color: var(--el-color-primary, #409eff) !important;
 }
 
-html.dark .task-calendar-wrap :deep(.fc-dayGridMonth-view .fc-more-link.fc-daygrid-more-link) {
+html.dark
+  .task-calendar-wrap
+  :deep(.fc-dayGridMonth-view .fc-more-link.fc-daygrid-more-link) {
   color: var(--el-color-primary-light-3) !important;
 }
 

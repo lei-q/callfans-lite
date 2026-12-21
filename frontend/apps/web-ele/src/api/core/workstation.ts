@@ -57,7 +57,7 @@ export async function getWorkstationMatrixProjectDetailApi(id: string) {
 
 /** 项目下设备 ID 集合 GET /social/workstation/matrix/projects/{projectId}/devices */
 export async function getWorkstationMatrixProjectDevicesApi(projectId: string) {
-  return socialClient.get<string[]>(
+  return socialClient.get<{ data?: string[] }>(
     `/workstation/matrix/projects/${projectId}/devices`,
   );
 }

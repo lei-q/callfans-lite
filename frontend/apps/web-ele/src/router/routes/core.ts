@@ -127,6 +127,20 @@ const coreRoutes: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/Task/detail/:taskId',
+    component: BasicLayout,
+    meta: { title: 'task.executionDetail', hideInMenu: true },
+    children: [
+      {
+        path: '',
+        name: 'TaskExecutionDetail',
+        component: () => import('#/views/Task/index.vue'),
+        props: { taskDetail: true },
+        meta: { title: 'task.executionDetail', hideInMenu: true, keepAlive: false },
+      },
+    ],
+  },
+  {
     path: '/WCM/template/detail/:id?',
     component: BasicLayout,
     meta: { title: 'wcm.templateDetail', hideInMenu: true },

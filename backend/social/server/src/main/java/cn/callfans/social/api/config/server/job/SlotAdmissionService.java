@@ -118,6 +118,20 @@ public class SlotAdmissionService {
     }
 
     /**
+     * 是否走板卡槽位/优先级队列的 AIBOX 设备，口径与 {@link #admit} 完全一致。
+     * <p>
+     * 非 AIBOX 设备没有板卡槽位概念，也就没有排队顺序可言，入口侧据此决定
+     * "先入队等窗口" 还是 "立即执行"。
+     */
+    public boolean isAiboxDevice(MobileDevice device) {
+        if (device == null || device.getArmId() == null) {
+            return false;
+        }
+        ArmServer armServer = armServerService.getById(device.getArmId());
+        return armServer != null && ArmChipEnum.AIBOX_L02.equals(armServer.getChipCode());
+    }
+
+    /**
      * 队列对账/唤醒入口：判断该板卡当前是否还有可放行的空闲槽位，并给出真实阻塞原因。
      * <p>
      * 定时对账（{@code TaskScheduled#reconcileBoardQueue}）与扫描唤醒（{@code TaskScheduled#wakeBoardQueues}）

@@ -1191,9 +1191,7 @@ public class NetworkServiceImpl implements NetworkService {
                         continue;
                     }
 
-                    NetworkLinkDTO networkLinkDTO = new NetworkLinkDTO();
-                    networkLinkDTO.setNetworkLink(model.getNetworkLink());
-                    ProxySplitLinkVO proxySplitLinkVO = this.splitLink(networkLinkDTO);
+                    ProxySplitLinkVO proxySplitLinkVO = parseNetworkLinkForWrite(model.getNetworkLink());
 
                     // 构造"完整协议"键：协议|host|port|user|pass 五元组
                     // 复用上方已有的 agreementUpper 局部变量（line ~1114），避免重名
@@ -1363,6 +1361,31 @@ public class NetworkServiceImpl implements NetworkService {
     }
 
 
+    private void validateNetworkHost(String host) {
+        if (StrUtil.isNotBlank(host) && !IpUtil.isValidHost(host)) {
+            String message = messageSource.getMessage("network.ip.format.error", null,
+                    "请输入有效的 IP 地址或域名", LocaleContextHolder.getLocale());
+            throw new BusinessException(message);
+        }
+    }
+
+    private ProxySplitLinkVO parseNetworkLinkForWrite(String link) {
+        if (StrUtil.isBlank(link)) {
+            return new ProxySplitLinkVO();
+        }
+        ProxySplitLinkVO parsed = splitLink(NetworkLinkDTO.builder().networkLink(link).build());
+        if (link.startsWith("vmess://")) {
+            return parsed == null ? new ProxySplitLinkVO() : parsed;
+        }
+        if (StrUtil.isBlank(parsed.getProxyLinkIp()) || StrUtil.isBlank(parsed.getProxyLinkPort())) {
+            String message = messageSource.getMessage("network.link.format.error", null,
+                    "网络链接格式错误，无法解析端口", LocaleContextHolder.getLocale());
+            throw new BusinessException(message);
+        }
+        validateNetworkHost(parsed.getProxyLinkIp());
+        return parsed;
+    }
+
     /**
      * 保存网络配置
      *
@@ -1370,19 +1393,11 @@ public class NetworkServiceImpl implements NetworkService {
      */
     @Override
     public void saveNetwork(MobileNetworkSaveDTO dto) {
+        validateNetworkHost(dto.getIp());
+        validateNetworkHost(dto.getProxyLinkIp());
         // 解析 networkLink → 用于协议级去重 + 落库四元组（host/port/user/pass）。
         // 兼容 socks5:// / http:// / https:// 前缀（见 splitLink）。
-        ProxySplitLinkVO parsed = null;
-        if (StrUtil.isNotBlank(dto.getNetworkLink())) {
-            try {
-                parsed = splitLink(NetworkLinkDTO.builder().networkLink(dto.getNetworkLink()).build());
-            } catch (Exception ignored) {
-                // 解析失败不阻断新增，由上游"无法下发"语义兜底
-            }
-        }
-        if (parsed == null) {
-            parsed = new ProxySplitLinkVO();
-        }
+        ProxySplitLinkVO parsed = parseNetworkLinkForWrite(dto.getNetworkLink());
         // DTO 显式传值优先于解析结果（前端可能手工拆分后单独传）
         if (StrUtil.isNotBlank(dto.getProxyLinkIp())) parsed.setProxyLinkIp(dto.getProxyLinkIp());
         if (StrUtil.isNotBlank(dto.getProxyLinkPort())) parsed.setProxyLinkPort(dto.getProxyLinkPort());
@@ -1505,6 +1520,7 @@ public class NetworkServiceImpl implements NetworkService {
      */
     @Override
     public void updateNetwork(MobileNetworkUpdateDTO dto) {
+        validateNetworkHost(dto.getIp());
         MobileNetwork mobileNetwork = mobileNetworkRepository.getById(dto.getId());
         if (ObjectUtils.isEmpty(mobileNetwork)) {
             String message = messageSource.getMessage("network.config.not.exists",
@@ -1513,17 +1529,7 @@ public class NetworkServiceImpl implements NetworkService {
         }
 
         // 解析新的 networkLink（兼容 socks5:// 前缀），用于协议级去重
-        ProxySplitLinkVO parsed = null;
-        if (StrUtil.isNotBlank(dto.getNetworkLink())) {
-            try {
-                parsed = splitLink(NetworkLinkDTO.builder().networkLink(dto.getNetworkLink()).build());
-            } catch (Exception ignored) {
-                // 解析失败不阻断更新
-            }
-        }
-        if (parsed == null) {
-            parsed = new ProxySplitLinkVO();
-        }
+        ProxySplitLinkVO parsed = parseNetworkLinkForWrite(dto.getNetworkLink());
         // MobileNetworkUpdateDTO 不携带 proxyLinkIp/Port/User/Pass 字段，
         // 完整协议四元组全部来自 networkLink 解析结果。
 
@@ -1559,6 +1565,9 @@ public class NetworkServiceImpl implements NetworkService {
 
     /**
      * 续费网络配置
+     * <p>
+     * 到期时间有两种口径：调用方显式指定时精确设置为该值；未指定时沿用历史语义（在原到期时间上加 6 个月），
+     * 保证平台侧只传 id 的旧调用行为不变。显式指定的时间必须晚于当前时间，与新增/修改网络的口径一致。
      *
      * @param dto 参数
      */
@@ -1570,8 +1579,7 @@ public class NetworkServiceImpl implements NetworkService {
                     null, "该网络配置不存在", LocaleContextHolder.getLocale());
             throw new BusinessException(message);
         }
-        // 到期时间加6个月
-        mobileNetwork.setExpirationTime(mobileNetwork.getExpirationTime().plusMonths(6));
+        mobileNetwork.setExpirationTime(resolveRenewExpiration(mobileNetwork.getExpirationTime(), dto.getExpirationTime()));
         mobileNetwork.setNetworkStatus(LEISURE);
         if (mobileNetworkAssRepository.getService().exists(Wrappers.lambdaQuery(MobileNetworkAssociation.class)
                 .eq(MobileNetworkAssociation::getNetworkId, mobileNetwork.getId()))) {
@@ -1591,6 +1599,30 @@ public class NetworkServiceImpl implements NetworkService {
         } catch (Exception e) {
             log.warn("代理续费后关闭 N2 通知失败, networkId={}", mobileNetwork.getId(), e);
         }
+    }
+
+    /**
+     * 计算续费后的到期时间。
+     * <p>
+     * 显式指定：精确使用该值（不再叠加 6 个月），且必须晚于当前时间；
+     * 未指定：在原到期时间上加 6 个月，原值为空时以当前时间为基准（历史数据到期时间缺失时不抛空指针）。
+     *
+     * @param currentExpiration 当前到期时间，可为 null
+     * @param specified         调用方指定的到期时间，可为 null
+     * @return 续费后的到期时间
+     */
+    private LocalDateTime resolveRenewExpiration(LocalDateTime currentExpiration, LocalDateTime specified) {
+        LocalDateTime now = LocalDateTime.now();
+        if (specified == null) {
+            LocalDateTime base = currentExpiration == null ? now : currentExpiration;
+            return base.plusMonths(6);
+        }
+        if (specified.isBefore(now)) {
+            String message = messageSource.getMessage("expiration.time.before.now",
+                    null, "到期时间不能早于当前时间", LocaleContextHolder.getLocale());
+            throw new BusinessException(message);
+        }
+        return specified;
     }
 
     /**
@@ -3637,7 +3669,7 @@ public class NetworkServiceImpl implements NetworkService {
                 while (stripped.startsWith("/")) {
                     stripped = stripped.substring(1);
                 }
-                String[] split = stripped.split(":");
+                String[] split = stripped.split(":", -1);
                 if (split.length == 4) {
                     // 格式1 / 格式0: host:port:user:pass
                     result.setProxyLinkIp(split[0]);
@@ -3949,7 +3981,8 @@ public class NetworkServiceImpl implements NetworkService {
             List<String> routedIps = routeManager.addRoute(proxyHost);
             try {
                 result = doTestProxy(proxyHost, proxyPort, proxyInfo);
-                if (result != null) {
+                // doTestProxy 恒返回非 null（失败为 false），必须判真值，否则失败也会打印"成功"
+                if (Boolean.TRUE.equals(result)) {
                     log.debug("经网关测试代理成功: host={}, exitIp={}", proxyHost, result);
                     return result;
                 }

@@ -61,7 +61,7 @@ export type TaskLogRow = {
     fileName?: string;
     fileOriginalName?: string;
   }>;
-  taskPics?: Array<{ file?: string; fileName?: string }>;
+  taskPics?: Array<{ file?: string; fileName?: string; fileOriginalName?: string }>;
   /** AI 诊断图 */
   aiPhotos?: Array<{ file?: string; fileName?: string; fileOriginalName?: string }>;
   /** AI 诊断日志 */

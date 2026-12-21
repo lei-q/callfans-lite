@@ -30,3 +30,14 @@
   - 保留 Lite 的改动：Feishu 读本机 feishu.json、UploadFile 缺图占位、JWT 放行 /auth/cloud/、数据中心 SQL 聚合重构、评论记录终态同步收口到 DispatchCommentRecordStateService（含 RC 入场保留）、云机被拒原因兼容 message/reason 老字段。
 - 同日对照 callfans-platform `test` 94cbe56（9dee8912 → 94cbe56，15 个提交）：仍是 license 模块（多供应商模型配置、设备地区本地化）与 platform-management 的自动关联日志，Lite 没有 license 模块，未合并。
 - 同日对照 platformweb = gitee callfans-platform-admin `test` a647d09：平台后台自己的 SPA，Lite 前端来自 social-media-web-vue3，未合并。
+- 2026-12-21：从 gitee callfans-standard `test` 同步到 13da1b386（基线 88199fb03 → 该提交，39 个提交）。
+  新增功能：脚本执行优先级（高/中/低，板卡队列按优先级出队 + 派发窗口）、任务批量取消、任务失败原因补查与汇总（Q22/Q35）、代理连通性校验与网络续费指定到期时间、视频封面生成与预览错误处理（Q11）、素材/任务预览修正、AIBOX APK 安装后自动授予运行时权限、设备指纹脚本 ICCID 修正。
+  做法同前（三方合并）：Lite 没改过的直接取上游，改过的合并；`deploy/`、`docs/`、`Jenkinsfile`、`.gitlab-ci.yml`、`db/*.sql` 不带。
+  库表变更转成 SQLite 迁移 V39：`social_app_form` / `social_application_program_org` / `social_system_task` / `social_dispatch_job_task` 新增 `priority`（默认 4）。
+  Lite 适配：
+  - UploadFile 合并上游视频 Range、封面预览与预览错误处理，但 Lite 无 `MinioClient`，改用 `OssUtil.statObject`（本地目录/MinIO 双模式）实现对象元信息查询；保留缺图占位。
+  - `UploadFilePreviewTest` 改测 Lite 的 `OssUtil.statObject`；其余上游新增单测随文件带入。
+- 同日对照 callfans-platform `test` 720191b（94cbe56 → 720191b，4 个提交）：
+  - 动态表单/应用脚本优先级字段（`AppFormDTO` / `ApplicationProgram` / `DynamicFormDTO` / `DynamicFormVO`）在 Lite 侧已随 standard 同步进 `DynamicFormDTO` / `DynamicFormVO` / `ApplicationProgram` 并连通本机 `/platform/dynamic/form`；
+  - `ModelAutomationServiceImpl` 改本地 JSON 属于平台 license 模块，Lite 没有该模块，不适用。
+- 同日对照 platformweb = gitee callfans-platform-admin `test` 8b09690e（a647d09f → 8b09690e，17 个提交）：Lite 的 Platform 页面是自己重写的 Lite 版，按功能手工带入：应用管理脚本执行优先级配置、AIBOX 无效设备 IP 隐藏（`device-ip-display` + DeviceBoard/ContainerPool）、AppIcon 扩展图标导出；iconfont 资源与 socialweb 同步已更新。关联中心 Q01 统计口径 / 模型管理配置表单在 Lite 后端已按统一口径实现或 Lite 无对应页面，未逐行移植。

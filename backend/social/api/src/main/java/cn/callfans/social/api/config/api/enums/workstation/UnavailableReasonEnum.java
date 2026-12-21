@@ -7,15 +7,14 @@ import lombok.Getter;
 /**
  * 设备不可用原因(矩阵总览设备卡 · UNAVAILABLE 命中原因)。
  *
- * <p>判定口径(详见 MatrixQueryServiceImpl#resolveAvailability):
+ * <p>判定口径与 {@code MatrixQueryServiceImpl#classifyAvailability} / 顶部「不可用」统计一致
+ * (详见 {@code MatrixQueryServiceImpl#resolveAvailability}):
  * <ul>
- *   <li>{@link #MANUALLY_MARKED} —— {@code mobile_device.is_lock = true}(运维手动锁定)</li>
- *   <li>{@link #NOT_REFRESHED}   —— {@code mobile_device.deployed = false}(未执行一键新机)</li>
- *   <li>{@link #NO_PROXY}        —— 设备未关联任何代理;或关联了代理但代理未启用</li>
+ *   <li>{@link #MANUALLY_MARKED}   —— {@code mobile_device.is_lock = true}(运维手动锁定)</li>
+ *   <li>{@link #NOT_REFRESHED}     —— {@code mobile_device.deployed = false}(未执行一键新机)</li>
+ *   <li>{@link #NO_PROXY}          —— 设备未关联任何代理;或关联了代理但代理未启用</li>
+ *   <li>{@link #ADB_UNRESPONSIVE}  —— ADB 探测不通,或降级时 {@code conn_ip} 为空</li>
  * </ul>
- *
- * <p>{@code ADB_UNRESPONSIVE} 暂未实现(项目无持久化 ADB 状态字段),
- * 留作扩展位;接 ADB 巡检后启用。
  *
  * @author lja
  * @since 2026-09-07
@@ -25,7 +24,8 @@ import lombok.Getter;
 public enum UnavailableReasonEnum implements BaseEnum<String> {
     MANUALLY_MARKED("availability.reason.manually.marked"),
     NOT_REFRESHED("availability.reason.not.refreshed"),
-    NO_PROXY("availability.reason.no.proxy")
+    NO_PROXY("availability.reason.no.proxy"),
+    ADB_UNRESPONSIVE("availability.reason.adb.unresponsive")
     ;
 
     private final String i18nKey;

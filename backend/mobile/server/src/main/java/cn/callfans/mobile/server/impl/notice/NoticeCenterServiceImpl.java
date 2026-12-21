@@ -819,8 +819,9 @@ public class NoticeCenterServiceImpl implements INoticeCenterService {
         vo.setFirstAt(notice.getFirstAt());
         vo.setLastAt(notice.getLastAt());
         vo.setResolvedAt(notice.getResolvedAt());
-        vo.setReadFlag(recipient.getReadFlag());
-        vo.setSection(resolveSection(notice, recipient));
+        String section = resolveSection(notice, recipient);
+        vo.setSection(section);
+        vo.setReadFlag(SECTION_AUTO.equals(section) ? Integer.valueOf(1) : recipient.getReadFlag());
         return vo;
     }
 

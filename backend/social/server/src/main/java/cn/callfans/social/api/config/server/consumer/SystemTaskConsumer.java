@@ -31,7 +31,8 @@ import org.springframework.stereotype.Component;
  *     <li>DispatchJobTask 维度忙检查（项目派单任务）</li>
  *     <li>SystemTaskLog 维度忙检查（立即执行 / 重跑任务，无 projectId / DispatchJobTask）</li>
  *     <li>设备级一级缓存占位 {@code task/{deviceIp}} 原子占用，占不到即排队</li>
- *     <li>READY 则交给 {@link TaskExecutorService} 执行，否则 {@link TaskExecutorService#enqueue} 入板卡队列</li>
+ *     <li>READY 则交给 {@link TaskExecutorService#submit} 提交（AIBOX 设备先入板卡队列，
+ *         由派发窗口按优先级出队），设备忙则 {@link TaskExecutorService#enqueue} 入板卡队列</li>
  * </ol>
  * 执行/入队动作本身已下沉到 {@link TaskExecutorService}，与 {@link cn.callfans.social.api.config.server.job.TaskScheduled} 共享同一份代码。
  */
@@ -116,8 +117,9 @@ public class SystemTaskConsumer /*implements RocketMQListener<SystemTaskMessageD
             return;
         }
         try {
-            // 5) 委托 TaskExecutorService 执行任务
-            taskExecutorService.execute(systemTaskMessage, mobileDevice, applicationManagement);
+            // 5) 交给 TaskExecutorService 提交：AIBOX 设备先入板卡队列并由派发窗口按优先级出队，
+            //    非 AIBOX 设备仍走立即执行
+            taskExecutorService.submit(systemTaskMessage, mobileDevice, applicationManagement);
         } catch (Exception e) {
             log.error("任务执行异常", e);
             // 异常时释放占位，避免该设备 1 小时内无法执行新任务

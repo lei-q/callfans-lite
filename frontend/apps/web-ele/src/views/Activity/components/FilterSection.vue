@@ -2,7 +2,15 @@
 // @ts-nocheck
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-import { Close, Filter, Plus, QuestionFilled, Refresh, Search, Setting } from '@element-plus/icons-vue';
+import {
+  Close,
+  Filter,
+  Plus,
+  QuestionFilled,
+  Refresh,
+  Search,
+  Setting,
+} from '#/components/AppIcon/element-plus';
 import dayjs from 'dayjs';
 import { ElMessage } from 'element-plus';
 import { $t } from '@vben/locales';
@@ -34,13 +42,34 @@ const ACCOUNT_HIGHLIGHT_FIELDS = [
   { value: 'totalPosts', labelKey: 'activity.highlight.fields.totalPosts' },
   { value: 'followers', labelKey: 'activity.highlight.fields.followers' },
   { value: 'fans', labelKey: 'activity.highlight.fields.fans' },
-  { value: 'followersGained', labelKey: 'activity.highlight.fields.followersGained' },
-  { value: 'likeAndCollect', labelKey: 'activity.highlight.fields.likeAndCollect' },
-  { value: 'interactions', labelKey: 'activity.highlight.fields.accountInteractions' },
-  { value: 'interactionRate', labelKey: 'activity.highlight.fields.accountInteractionRate' },
-  { value: 'clickRate', labelKey: 'activity.highlight.fields.accountClickRate' },
-  { value: 'avgWatchDuration', labelKey: 'activity.highlight.fields.accountAvgWatchDuration' },
-  { value: 'completionRate', labelKey: 'activity.highlight.fields.accountCompletionRate' },
+  {
+    value: 'followersGained',
+    labelKey: 'activity.highlight.fields.followersGained',
+  },
+  {
+    value: 'likeAndCollect',
+    labelKey: 'activity.highlight.fields.likeAndCollect',
+  },
+  {
+    value: 'interactions',
+    labelKey: 'activity.highlight.fields.accountInteractions',
+  },
+  {
+    value: 'interactionRate',
+    labelKey: 'activity.highlight.fields.accountInteractionRate',
+  },
+  {
+    value: 'clickRate',
+    labelKey: 'activity.highlight.fields.accountClickRate',
+  },
+  {
+    value: 'avgWatchDuration',
+    labelKey: 'activity.highlight.fields.accountAvgWatchDuration',
+  },
+  {
+    value: 'completionRate',
+    labelKey: 'activity.highlight.fields.accountCompletionRate',
+  },
 ];
 
 const OTHER_HIGHLIGHT_FIELDS = [
@@ -50,13 +79,25 @@ const OTHER_HIGHLIGHT_FIELDS = [
   { value: 'comments', labelKey: 'activity.highlight.fields.comments' },
   { value: 'collects', labelKey: 'activity.highlight.fields.collects' },
   { value: 'shares', labelKey: 'activity.highlight.fields.shares' },
-  { value: 'fansIncrements', labelKey: 'activity.highlight.fields.fansIncrements' },
+  {
+    value: 'fansIncrements',
+    labelKey: 'activity.highlight.fields.fansIncrements',
+  },
   { value: 'interactions', labelKey: 'activity.highlight.fields.interactions' },
-  { value: 'interactionRate', labelKey: 'activity.highlight.fields.interactionRate' },
+  {
+    value: 'interactionRate',
+    labelKey: 'activity.highlight.fields.interactionRate',
+  },
   { value: 'clickRate', labelKey: 'activity.highlight.fields.clickRate' },
-  { value: 'avgWatchDuration', labelKey: 'activity.highlight.fields.avgWatchDuration' },
+  {
+    value: 'avgWatchDuration',
+    labelKey: 'activity.highlight.fields.avgWatchDuration',
+  },
   { value: 'completeRate', labelKey: 'activity.highlight.fields.completeRate' },
-  { value: 'sourceHomepage', labelKey: 'activity.highlight.fields.sourceHomepage' },
+  {
+    value: 'sourceHomepage',
+    labelKey: 'activity.highlight.fields.sourceHomepage',
+  },
   { value: 'weightScore', labelKey: 'activity.highlight.fields.weightScore' },
 ];
 
@@ -91,7 +132,10 @@ const dateRangeModel = computed({
 });
 
 const highlightFieldOptions = computed(() => {
-  const source = props.currentTab === 'account' ? ACCOUNT_HIGHLIGHT_FIELDS : OTHER_HIGHLIGHT_FIELDS;
+  const source =
+    props.currentTab === 'account'
+      ? ACCOUNT_HIGHLIGHT_FIELDS
+      : OTHER_HIGHLIGHT_FIELDS;
   return source.map((field) => ({
     label: $t(field.labelKey),
     value: field.value,
@@ -134,7 +178,10 @@ function applyHighlightConditions() {
     if (!item.enabled) return false;
     if (!item.field) return false;
     if (!item.operator) return false;
-    if (item.operator !== 'empty' && (item.value === null || item.value === undefined || item.value === ''))
+    if (
+      item.operator !== 'empty' &&
+      (item.value === null || item.value === undefined || item.value === '')
+    )
       return false;
     return true;
   });
@@ -211,7 +258,9 @@ function deleteCondition(index: number) {
 
 function showColorPicker(_index: number, e: MouseEvent) {
   const target = e.currentTarget as HTMLElement;
-  const input = target?.querySelector?.('input[type="color"]') as HTMLInputElement | null;
+  const input = target?.querySelector?.(
+    'input[type="color"]',
+  ) as HTMLInputElement | null;
   input?.click();
 }
 
@@ -454,7 +503,10 @@ defineExpose({
           <div class="highlight-input-wrapper">
             <el-tooltip
               class="highlight-readonly-tooltip"
-              :content="localFilters.highlight || $t('activity.filter.highlightPlaceholder')"
+              :content="
+                localFilters.highlight ||
+                $t('activity.filter.highlightPlaceholder')
+              "
               placement="top"
               :show-after="200"
               :disabled="!localFilters.highlight"
@@ -468,19 +520,30 @@ defineExpose({
                 @click="toggleHighlightPanel"
               >
                 <template #suffix>
-                  <el-icon class="filter-suffix" @click.stop="toggleHighlightPanel">
+                  <el-icon
+                    class="filter-suffix"
+                    @click.stop="toggleHighlightPanel"
+                  >
                     <Filter />
                   </el-icon>
                 </template>
               </el-input>
             </el-tooltip>
 
-            <div v-show="highlightPanelVisible" class="highlight-dropdown-panel" @click.stop>
+            <div
+              v-show="highlightPanelVisible"
+              class="highlight-dropdown-panel"
+              @click.stop
+            >
               <div class="panel-header">
-                <span class="panel-title">{{ $t('activity.filter.highlightPanelTitle') }}</span>
+                <span class="panel-title">{{
+                  $t('activity.filter.highlightPanelTitle')
+                }}</span>
                 <div class="panel-header-icons">
                   <el-icon class="help-icon"><QuestionFilled /></el-icon>
-                  <el-icon class="close-icon" @click="closeHighlightPanel"><Close /></el-icon>
+                  <el-icon class="close-icon" @click="closeHighlightPanel"
+                    ><Close
+                  /></el-icon>
                 </div>
               </div>
               <div class="highlight-config">
@@ -495,14 +558,20 @@ defineExpose({
                     :style="{ backgroundColor: condition.color }"
                     @click="showColorPicker(index, $event)"
                   >
-                    <input v-model="condition.color" type="color" class="color-input" />
+                    <input
+                      v-model="condition.color"
+                      type="color"
+                      class="color-input"
+                    />
                   </div>
                   <el-select
                     v-model="condition.field"
                     class="field-select"
                     size="small"
                     show-overflow-tooltip
-                    :placeholder="$t('activity.filter.highlightFieldPlaceholder')"
+                    :placeholder="
+                      $t('activity.filter.highlightFieldPlaceholder')
+                    "
                   >
                     <el-option
                       v-for="field in highlightFieldOptions"
@@ -516,18 +585,34 @@ defineExpose({
                     class="op-select"
                     size="small"
                     show-overflow-tooltip
-                    :placeholder="$t('activity.filter.highlightOperatorPlaceholder')"
+                    :placeholder="
+                      $t('activity.filter.highlightOperatorPlaceholder')
+                    "
                   >
-                    <el-option value="gt" :label="$t('activity.highlight.operators.gt')" />
-                    <el-option value="lt" :label="$t('activity.highlight.operators.lt')" />
-                    <el-option value="eq" :label="$t('activity.highlight.operators.eq')" />
-                    <el-option value="empty" :label="$t('activity.highlight.operators.empty')" />
+                    <el-option
+                      value="gt"
+                      :label="$t('activity.highlight.operators.gt')"
+                    />
+                    <el-option
+                      value="lt"
+                      :label="$t('activity.highlight.operators.lt')"
+                    />
+                    <el-option
+                      value="eq"
+                      :label="$t('activity.highlight.operators.eq')"
+                    />
+                    <el-option
+                      value="empty"
+                      :label="$t('activity.highlight.operators.empty')"
+                    />
                   </el-select>
                   <el-input
                     v-model="condition.value"
                     size="small"
                     class="val-input"
-                    :placeholder="$t('activity.filter.highlightValuePlaceholder')"
+                    :placeholder="
+                      $t('activity.filter.highlightValuePlaceholder')
+                    "
                     :disabled="condition.operator === 'empty'"
                   />
                   <el-icon
@@ -561,14 +646,25 @@ defineExpose({
 
       <div class="filter-actions">
         <div class="customize-wrapper" @click.stop>
-          <el-button type="primary" plain @click.stop="customizePanelVisible = !customizePanelVisible">
+          <el-button
+            type="primary"
+            plain
+            @click.stop="customizePanelVisible = !customizePanelVisible"
+          >
             <el-icon class="btn-icon"><Setting /></el-icon>
             {{ $t('activity.filter.dataCustomizeButton') }}
           </el-button>
-          <div v-show="customizePanelVisible" class="customize-dropdown-panel" @click.stop>
+          <div
+            v-show="customizePanelVisible"
+            class="customize-dropdown-panel"
+            @click.stop
+          >
             <div class="panel-header">
               <span class="panel-title">{{ getCustomizeTitle() }}</span>
-              <el-icon class="close-icon" @click="customizePanelVisible = false">
+              <el-icon
+                class="close-icon"
+                @click="customizePanelVisible = false"
+              >
                 <Close />
               </el-icon>
             </div>
@@ -580,9 +676,20 @@ defineExpose({
               >
                 <div class="category-title">{{ category.category }}</div>
                 <div class="fields-grid">
-                  <div v-for="field in category.fields" :key="field.key" class="field-item">
-                    <el-checkbox v-model="field.checked" @change="handleFieldChange">
-                      <el-tooltip :content="field.label" placement="top" :show-after="300">
+                  <div
+                    v-for="field in category.fields"
+                    :key="field.key"
+                    class="field-item"
+                  >
+                    <el-checkbox
+                      v-model="field.checked"
+                      @change="handleFieldChange"
+                    >
+                      <el-tooltip
+                        :content="field.label"
+                        placement="top"
+                        :show-after="300"
+                      >
                         <span class="field-label">{{ field.label }}</span>
                       </el-tooltip>
                     </el-checkbox>
@@ -592,7 +699,9 @@ defineExpose({
             </div>
           </div>
         </div>
-        <el-button type="primary" plain @click="emit('export')">{{ $t('activity.filter.exportButton') }}</el-button>
+        <el-button type="primary" plain @click="emit('export')">{{
+          $t('activity.filter.exportButton')
+        }}</el-button>
       </div>
     </div>
   </div>

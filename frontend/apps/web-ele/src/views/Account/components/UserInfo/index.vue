@@ -8,7 +8,7 @@ import type {
   UploadRequestOptions,
 } from 'element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { User, View } from '@element-plus/icons-vue';
+import { User, View } from '#/components/AppIcon/element-plus';
 
 import { $t } from '@vben/locales';
 
@@ -20,6 +20,7 @@ import {
   updateAccountUserInfoApi,
 } from '#/api';
 import { socialClient } from '#/api/request';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { formatNumber } from '#/utils/format-number';
 import { formatProcessUrl } from '#/utils/asset-url';
 import EChartsUserInfo from '../ECharts/UserInfo.vue';
@@ -375,8 +376,9 @@ defineExpose({ open });
             <span class="right-title-text">{{
               $t('account.userInfo.personalPage')
             }}</span>
-            <i
-              class="icon iconfont icon-sync sync-icon"
+            <AppIcon
+              class="icon iconfont sync-icon"
+              name="icon-sync"
               :class="{ 'is-loading': syncing }"
               :title="$t('account.userInfo.sync')"
               @click="syncUserInfo"
@@ -416,7 +418,7 @@ defineExpose({ open });
                   >
                     <View />
                   </el-icon>
-                  <i class="icon iconfont icon-edit"></i>
+                  <AppIcon name="icon-edit" class="iconfont icon" />
                 </div>
               </div>
             </el-upload>

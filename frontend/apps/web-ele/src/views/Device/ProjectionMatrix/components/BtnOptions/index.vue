@@ -3,10 +3,15 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, ArrowRight, QuestionFilled } from '@element-plus/icons-vue';
+import {
+  ArrowDown,
+  ArrowRight,
+  QuestionFilled,
+} from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import { getApplicationManagementPageApi } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { hasCloudDevice } from '#/components/Scrcpy/WebAdb/utils';
 import { useProjectionDeviceActions } from '#/composables/useProjectionDeviceActions';
 import { useDictStore, useProjectionMatrixStore } from '#/store';
@@ -255,7 +260,14 @@ async function handleMenuClick(name: string) {
   activeMenuName.value = name;
   if (scrcpyKey.has(name)) {
     if (
-      !['ROTATE', 'SetUp', 'SETUP', 'SET_UP', 'VOLUME_DOWN', 'VOLUME_UP'].includes(name)
+      ![
+        'ROTATE',
+        'SetUp',
+        'SETUP',
+        'SET_UP',
+        'VOLUME_DOWN',
+        'VOLUME_UP',
+      ].includes(name)
     ) {
       clicked.value = {
         attr1: false,
@@ -576,7 +588,7 @@ async function refreshFn(e: any) {
       >
         <template #reference>
           <div class="btn_item" :title="item.content">
-            <i :class="`icon iconfont ${item.icon}`"></i>
+            <AppIcon class="icon iconfont" :name="item.icon" />
           </div>
         </template>
         <ul class="btn_list_menu">
@@ -706,11 +718,11 @@ async function refreshFn(e: any) {
         </div>
 
         <div class="btn_check_all" @click="checkAll">
-          <i class="icon iconfont icon-xuanze"></i>
+          <AppIcon name="icon-xuanze" class="iconfont icon" />
           {{ $t('projectionMatrix.btnOptions.selectAll') }}
         </div>
         <div class="btn_check_invert" @click="checkInvert">
-          <i class="icon iconfont icon-fanxuan"></i>
+          <AppIcon name="icon-fanxuan" class="iconfont icon" />
           {{ $t('projectionMatrix.btnOptions.invertSelection') }}
         </div>
         <div>
@@ -727,7 +739,7 @@ async function refreshFn(e: any) {
             {{ $t('projectionMatrix.btnOptions.removeAllDevices') }}
           </template>
           <div class="btn_del" @click="delFn">
-            <i class="icon iconfont icon-clear-speed"></i>
+            <AppIcon name="icon-clear-speed" class="iconfont icon" />
           </div>
         </el-tooltip>
 
@@ -742,7 +754,7 @@ async function refreshFn(e: any) {
                 tabindex="0"
                 @click.stop="refreshFn('refresh')"
               >
-                <i class="icon iconfont icon-reset"></i>
+                <AppIcon name="icon-reset" class="iconfont icon" />
               </span>
               <template #dropdown>
                 <el-dropdown-menu>

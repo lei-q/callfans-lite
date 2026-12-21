@@ -5,7 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
-import { ArrowDown } from '@element-plus/icons-vue';
+import { ArrowDown } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
@@ -87,7 +87,7 @@ const [Grid, gridApi] = useVbenVxeGrid({
           const payload = response?.data || {};
           return {
             items: payload.records || [],
-            total: payload.total || 0
+            total: payload.total || 0,
           };
         },
       },
@@ -224,10 +224,7 @@ onMounted(async () => {
         </template>
       </Grid>
 
-      <SetGroupingDialog
-        ref="setGroupingRef"
-        @success="onGroupingSuccess"
-      />
+      <SetGroupingDialog ref="setGroupingRef" @success="onGroupingSuccess" />
     </div>
   </Page>
 </template>

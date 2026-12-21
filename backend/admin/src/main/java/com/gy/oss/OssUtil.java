@@ -109,6 +109,22 @@ public class OssUtil {
         try { return Files.isRegularFile(resolve(bucket, object)); } catch (IllegalArgumentException e) { return false; }
     }
 
+    /** 对象元信息（大小 + 版本标识）；对象不存在返回 null。 */
+    public record ObjectStat(long size, String etag) {}
+
+    public ObjectStat statObject(String bucket, String object) {
+        if (minio != null) return minio.stat(bucket, object);
+        try {
+            Path p = resolve(bucket, object);
+            if (!Files.isRegularFile(p)) return null;
+            long size = Files.size(p);
+            long modified = Files.getLastModifiedTime(p).toMillis();
+            return new ObjectStat(size, Long.toHexString(size) + "-" + Long.toHexString(modified));
+        } catch (IllegalArgumentException | IOException e) {
+            return null;
+        }
+    }
+
     public boolean isFolderExist(String bucket, String folder) {
         if (minio != null) return minio.isFolderExist(bucket, folder);
         try { return Files.isDirectory(resolve(bucket, folder)); } catch (IllegalArgumentException e) { return false; }

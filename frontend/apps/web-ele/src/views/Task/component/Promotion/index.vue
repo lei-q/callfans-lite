@@ -22,6 +22,7 @@ import {
   batchUpdateScheduleTimeApi,
   updateSystemScheduleApi,
 } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import LocationForm from '#/components/LocationForm/index.vue';
 import ResolutionRatio from '#/components/ResolutionRatio/index.vue';
 import RightArrowCollapse from '#/components/RightArrowCollapse/index.vue';
@@ -124,7 +125,10 @@ async function setScropt(params: Record<string, unknown>) {
 
   const list = promotionScrcpyStore.checkDeviceList;
   list.forEach((el) => {
-    const checked = el?.check || (el.deviceId != null && promotionScrcpyStore.largeDeviceIds.has(el.deviceId));
+    const checked =
+      el?.check ||
+      (el.deviceId != null &&
+        promotionScrcpyStore.largeDeviceIds.has(el.deviceId));
     if (!checked) return;
     const key = el.deviceId ?? el.deviceIp ?? el.id;
     if (key === undefined || key === null) return;
@@ -136,7 +140,10 @@ async function setScropt(params: Record<string, unknown>) {
 function batchRefreshSuccess(params: Record<string, unknown>) {
   const list = promotionScrcpyStore.checkDeviceList;
   list.forEach((el) => {
-    const checked = el?.check || (el.deviceId != null && promotionScrcpyStore.largeDeviceIds.has(el.deviceId));
+    const checked =
+      el?.check ||
+      (el.deviceId != null &&
+        promotionScrcpyStore.largeDeviceIds.has(el.deviceId));
     if (!checked) return;
     const key = el.deviceId ?? el.deviceIp ?? el.id;
     if (key === undefined || key === null) return;
@@ -655,7 +662,14 @@ async function onBatchScheduleSave(payload: {
     operationType: payload.operationType,
     deltaMinutes: payload.deltaMinutes,
     recordsCount: payload.records.length,
-    records: payload.records.map((r) => ({ id: r.id, start: r.start, end: r.end, parentId: r.parentId, repeatParentId: r.repeatParentId, taskCategory: r.taskCategory })),
+    records: payload.records.map((r) => ({
+      id: r.id,
+      start: r.start,
+      end: r.end,
+      parentId: r.parentId,
+      repeatParentId: r.repeatParentId,
+      taskCategory: r.taskCategory,
+    })),
   });
 
   const scheduleIds = payload.records
@@ -958,7 +972,10 @@ defineExpose({ open, close });
         }}</span>
         <el-alert class="schedule-sign-alert" show-icon type="warning">
           <template #title>
-            <i class="icon iconfont icon-down schedule-sign-icon"></i>
+            <AppIcon
+              name="icon-down"
+              class="iconfont icon schedule-sign-icon"
+            />
             <span>{{ $t('task.scheduleSign') }}</span>
           </template>
         </el-alert>
@@ -1064,7 +1081,10 @@ defineExpose({ open, close });
             </RightArrowCollapse>
 
             <div class="schedule-staging-drop-zone">
-              <div ref="stagingPanelDropRef" class="schedule-staging-panel-drop">
+              <div
+                ref="stagingPanelDropRef"
+                class="schedule-staging-panel-drop"
+              >
                 <ScheduleStagingPanel
                   :duration-unit="$t('task.minutes')"
                   :empty-text="$t('task.stagingEmpty')"

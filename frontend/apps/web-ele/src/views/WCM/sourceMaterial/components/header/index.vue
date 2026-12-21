@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
+import AppIcon from '#/components/AppIcon/index.vue';
 import { useDictStore, useSourceMaterialStore } from '#/store';
 
 type TypeColumn = {
@@ -109,13 +110,10 @@ onMounted(async () => {
     >
       <div class="content" @click="liClickEvent(item)">
         <div class="label">
-          <i v-if="item.icon" :class="`icon iconfont ${item.icon}`"></i>
+          <AppIcon v-if="item.icon" class="icon iconfont" :name="item.icon" />
           <span>{{ getItemLabel(item) }}</span>
         </div>
-        <div
-          v-if="(materialTypeTotal[item.prop] || 0) > 0"
-          class="value"
-        >
+        <div v-if="(materialTypeTotal[item.prop] || 0) > 0" class="value">
           {{ materialTypeTotal[item.prop] }}
         </div>
       </div>

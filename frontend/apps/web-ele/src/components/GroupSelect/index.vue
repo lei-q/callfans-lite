@@ -78,7 +78,7 @@
 
 <script setup lang="ts">
 import { $t } from '@vben/locales';
-import { Cellphone, User } from '@element-plus/icons-vue';
+import { Cellphone, User } from '#/components/AppIcon/element-plus';
 import { computed, markRaw, ref, toRaw } from 'vue';
 import type { Component } from 'vue';
 

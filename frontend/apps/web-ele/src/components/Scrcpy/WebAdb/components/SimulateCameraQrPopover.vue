@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Refresh } from '@element-plus/icons-vue';
+import { Refresh } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import SimulateCameraQrWithLogo from '#/components/Scrcpy/WebAdb/components/SimulateCameraQrWithLogo.vue';

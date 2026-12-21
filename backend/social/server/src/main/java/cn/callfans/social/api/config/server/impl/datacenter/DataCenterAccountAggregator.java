@@ -67,7 +67,7 @@ public class DataCenterAccountAggregator {
     // ============================================================
     // TDengine 配置(sma_metrics 用户指标超级表)
     // ============================================================
-    @Value("${callfans.tdengine.url:http://172.25.0.30:6041}")
+    @Value("${callfans.tdengine.url:http://127.0.0.1:6041}")
     private String tdengineUrl;
 
     @Value("${callfans.tdengine.database:sma_metrics}")

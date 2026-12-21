@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { useRouter } from 'vue-router';
 import type { MatrixViewContext } from '../composables/useMatrixView';
 import type {
@@ -10,10 +18,11 @@ import type {
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, Bell } from '@element-plus/icons-vue';
+import { ArrowDown, Bell } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import LiteScreen from '#/components/LiteScreen/index.vue';
+import AppIcon from '#/components/AppIcon/index.vue';
 import ScrcpyAll from '#/components/Scrcpy/WebAdb/index.vue';
 import { resolveViewerKind } from '#/components/Scrcpy/WebAdb/utils/viewer-kind';
 import type { NotifyAlertMessageView } from '#/composables/useNotifyAlert';
@@ -34,6 +43,8 @@ const {
   deviceDetail,
   deviceSelector,
   selectedDevices,
+  activeSelectedDevices,
+  projectDeviceSelectionActive,
   showDetailPanel,
   clearSelection,
   isBatchSlotDimmed,
@@ -240,10 +251,14 @@ function syncScrcpy() {
   });
 }
 
-watch([selectedDevice, isBatch], () => {
-  syncScrcpy();
-  void nextTick(() => updateScrcpyWidth());
-}, { immediate: true });
+watch(
+  [selectedDevice, isBatch],
+  () => {
+    syncScrcpy();
+    void nextTick(() => updateScrcpyWidth());
+  },
+  { immediate: true },
+);
 watch(
   () => deviceDetail.value?.device?.connIp,
   (connIp) => {
@@ -256,10 +271,7 @@ watch(
       row.deviceStatus = getDeviceRuntime(selectedDevice.value);
     }
     // 开机后 connIp 晚到：补一次重连，避免右侧一直卡在连接中
-    if (
-      wasEmpty &&
-      getDeviceRuntime(selectedDevice.value) !== 'OFFLINE'
-    ) {
+    if (wasEmpty && getDeviceRuntime(selectedDevice.value) !== 'OFFLINE') {
       void scrcpyRef.value?.refreshSuccess?.();
     }
   },
@@ -367,33 +379,6 @@ defineExpose({ setScrcpyOp });
   <div v-if="showDetailPanel" class="detail-panel">
     <!-- 多选：按图一原型 -->
     <template v-if="isBatch">
-      <div class="batch-actions">
-        <el-button class="btn-cancel" @click="clearSelection">
-          {{ $t('matrixView.detail.cancelSelection') }}
-        </el-button>
-        <el-dropdown
-          trigger="click"
-          popper-class="matrix-toolbar-dropdown"
-          @command="requestNextStep"
-        >
-          <el-button class="btn-next">
-            {{ $t('matrixView.toolbar.nextStep') }}
-            <el-icon class="btn-caret"><ArrowDown /></el-icon>
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item
-                v-for="item in toolbarActions.nextSteps"
-                :key="item.key"
-                :command="item.key"
-              >
-                {{ $t(item.labelKey) }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-      </div>
-
       <div class="batch-summary">
         <template v-if="deviceSelector">
           <div class="batch-title">
@@ -541,7 +526,10 @@ defineExpose({ setScrcpyOp });
                       </button>
                     </div>
                   </div>
-                  <div v-if="notifyMessageList.length" class="matrix-notify-list">
+                  <div
+                    v-if="notifyMessageList.length"
+                    class="matrix-notify-list"
+                  >
                     <button
                       v-for="msg in notifyMessageList"
                       :key="msg.eventId"
@@ -600,7 +588,7 @@ defineExpose({ setScrcpyOp });
                       tabindex="0"
                       @click.stop="handleRefreshCommand('refresh')"
                     >
-                      <i class="icon iconfont icon-reset"></i>
+                      <AppIcon name="icon-reset" class="iconfont icon" />
                     </span>
                     <template #dropdown>
                       <el-dropdown-menu>
@@ -689,6 +677,38 @@ defineExpose({ setScrcpyOp });
     </template>
 
     <div
+      v-if="isBatch || projectDeviceSelectionActive"
+      class="batch-actions"
+      :class="projectDeviceSelectionActive ? 'batch-actions--bottom' : 'batch-actions--top'"
+    >
+      <el-button class="btn-cancel" @click="clearSelection">
+        {{ $t('matrixView.detail.cancelSelection') }}
+      </el-button>
+      <el-dropdown
+        trigger="click"
+        popper-class="matrix-toolbar-dropdown"
+        :disabled="activeSelectedDevices.length === 0"
+        @command="requestNextStep"
+      >
+        <el-button class="btn-next" :disabled="activeSelectedDevices.length === 0">
+          {{ $t('matrixView.toolbar.nextStep') }}
+          <el-icon class="btn-caret"><ArrowDown /></el-icon>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-for="item in toolbarActions.nextSteps"
+              :key="item.key"
+              :command="item.key"
+            >
+              {{ $t(item.labelKey) }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </div>
+
+    <div
       v-if="
         scrcpyMount &&
         scrcpyVisible &&
@@ -721,7 +741,6 @@ defineExpose({ setScrcpyOp });
         teleport-to="#matrix-detail-scrcpy-host"
       />
     </div>
-
   </div>
 </template>
 
@@ -751,6 +770,17 @@ defineExpose({ setScrcpyOp });
       width: 100%;
     }
   }
+}
+
+.batch-actions--top {
+  order: -1;
+}
+
+.batch-actions--bottom {
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-bottom: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 
 .btn-cancel,
@@ -1455,5 +1485,4 @@ defineExpose({ setScrcpyOp });
   font-size: 13px;
   text-align: center;
 }
-
 </style>

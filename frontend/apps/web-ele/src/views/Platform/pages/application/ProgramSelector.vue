@@ -24,6 +24,7 @@ export interface ProgramDetail {
   formTemplate?: any[];
   id?: number | string;
   logoPath?: string;
+  priority?: number | string;
   programCategory?: string;
   programName?: string;
   schedulingEngine?: string;
@@ -52,6 +53,12 @@ const CATEGORIES = [
 const ENGINES = [
   { label: 'RPA', value: 'RPA' },
   { label: '无障碍', value: 'BARRIER_FREE' },
+];
+/** 执行优先级：与后端 ScriptPriorityEnum 保持一致（高=1 / 中=4 / 低=7，数值越小越优先） */
+const PRIORITIES = [
+  { label: '高', value: '1' },
+  { label: '中', value: '4' },
+  { label: '低', value: '7' },
 ];
 /** 系统默认添加、不允许删除的功能 */
 const SYSTEM_NAMES = new Set(['信息修改', '信息同步']);
@@ -86,6 +93,7 @@ interface ProgramForm {
   formTemplate: any[];
   id: number | string;
   logoPath: string;
+  priority: string;
   programCategory: string;
   programName: string;
   schedulingEngine: string;
@@ -98,6 +106,7 @@ const form = reactive<ProgramForm>({
   formTemplate: [],
   id: '',
   logoPath: '',
+  priority: '4',
   programCategory: '',
   programName: '',
   schedulingEngine: '',
@@ -105,6 +114,7 @@ const form = reactive<ProgramForm>({
 });
 const rules = {
   programName: [{ message: '请输入功能名称', required: true, trigger: 'blur' }],
+  priority: [{ message: '请选择执行优先级', required: true, trigger: 'change' }],
   schedulingEngine: [
     { message: '请选择调度引擎', required: true, trigger: 'change' },
   ],
@@ -119,6 +129,7 @@ function resetForm() {
     formTemplate: [],
     id: '',
     logoPath: '',
+    priority: '4',
     programCategory: '',
     programName: '',
     schedulingEngine: '',
@@ -148,6 +159,7 @@ async function openDrawer(p?: ProgramDetail) {
         : (p.formTemplate ?? []),
       id: d.id ?? p.id,
       logoPath: d.logoPath ?? p.logoPath ?? '',
+      priority: String(d.priority ?? p.priority ?? '4'),
       programCategory: d.programCategory ?? p.programCategory ?? '',
       programName: d.programName ?? p.programName ?? '',
       schedulingEngine: d.schedulingEngine ?? p.schedulingEngine ?? '',
@@ -181,6 +193,7 @@ async function confirm() {
       formTemplate: form.formTemplate || [],
       id: form.id || undefined,
       logoPath: form.logoPath,
+      priority: Number(form.priority || 4),
       programCategory: form.programCategory || undefined,
       programName: form.programName,
       schedulingEngine: form.schedulingEngine,
@@ -197,6 +210,7 @@ async function confirm() {
       formTemplate: form.formTemplate || [],
       id: String(id),
       logoPath: form.logoPath,
+      priority: Number(form.priority || 4),
       programCategory: form.programCategory,
       programName: form.programName,
       schedulingEngine: form.schedulingEngine,
@@ -292,6 +306,20 @@ function remove(p: ProgramDetail) {
               :key="c.value"
               :label="c.label"
               :value="c.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="执行优先级" prop="priority">
+          <el-select
+            v-model="form.priority"
+            placeholder="请选择执行优先级"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="p in PRIORITIES"
+              :key="p.value"
+              :label="p.label"
+              :value="p.value"
             />
           </el-select>
         </el-form-item>

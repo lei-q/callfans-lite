@@ -97,6 +97,10 @@ async function submitFn() {
     formTemplate: p.formTemplate ?? null,
     id: p.id,
     logoPath: p.logoPath,
+    priority:
+      p.priority === undefined || p.priority === null || p.priority === ''
+        ? 4
+        : Number(p.priority),
     programName: p.programName,
     scriptId: p.scriptId ?? null,
     systemConfig: p.systemConfig ?? 0,

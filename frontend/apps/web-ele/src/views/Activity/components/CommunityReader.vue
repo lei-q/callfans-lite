@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 
-import { Document } from '@element-plus/icons-vue';
+import { Document } from '#/components/AppIcon/element-plus';
 
 import { $t } from '@vben/locales';
 
@@ -86,13 +86,24 @@ const canMergeAnalysis = computed(
         </el-button>
       </div>
       <div class="title">
-        {{ markdownTitle || (contentType === 'message' ? $t('activity.community.originalAnalysisMessage') : '') }}
+        {{
+          markdownTitle ||
+          (contentType === 'message'
+            ? $t('activity.community.originalAnalysisMessage')
+            : '')
+        }}
       </div>
     </div>
 
     <div class="body">
-      <div v-if="messageLoading || markdownLoading" class="placeholder">{{ $t('common.loading') }}</div>
-      <div v-else-if="contentType === 'message'" class="message" v-html="messageContent || '-'" />
+      <div v-if="messageLoading || markdownLoading" class="placeholder">
+        {{ $t('common.loading') }}
+      </div>
+      <div
+        v-else-if="contentType === 'message'"
+        class="message"
+        v-html="messageContent || '-'"
+      />
       <MarkdownViewer v-else-if="markdownContent" :md-text="markdownContent" />
       <div v-else-if="fileContent" class="file-content">
         <h3>{{ fileContent.title || '-' }}</h3>

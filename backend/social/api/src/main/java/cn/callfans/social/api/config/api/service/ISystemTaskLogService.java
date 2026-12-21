@@ -2,6 +2,7 @@ package cn.callfans.social.api.config.api.service;
 
 import cn.callfans.social.api.config.api.dto.task.SystemTaskLogPageDTO;
 import cn.callfans.social.api.config.api.dto.task.TaskCancelDTO;
+import cn.callfans.social.api.config.api.dto.task.TaskIdsDTO;
 import cn.callfans.social.api.config.api.vo.task.SystemTaskLogPageVO;
 import cn.callfans.social.api.config.api.entities.SystemTaskLog;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -46,4 +47,12 @@ public interface ISystemTaskLogService extends IService<SystemTaskLog> {
      *                      false 表示常规取消(与原 {@link #cancelTask(TaskCancelDTO)} 行为一致)
      */
     void cancelTask(TaskCancelDTO taskCancelDTO, boolean pauseEvent);
+
+    /**
+     * 批量取消任务：逐条复用 {@link #cancelTask(TaskCancelDTO)}，单条失败不影响其它任务。
+     *
+     * @param taskIdsDTO 任务id集合
+     * @return 取消失败的任务数量
+     */
+    int batchCancelTask(TaskIdsDTO taskIdsDTO);
 }

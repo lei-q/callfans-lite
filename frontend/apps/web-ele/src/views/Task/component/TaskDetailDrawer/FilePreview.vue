@@ -55,6 +55,31 @@ const visible = computed({
 
 const markdown = new MarkdownIt({ breaks: true, html: false, linkify: true });
 
+// 将报告内的相对引用按文件地址解析，旧的内网证据链接走当前站点网关。
+markdown.core.ruler.push('local-evidence-links', ({ env, tokens }) => {
+  const reportUrl = env?.reportUrl;
+  if (!reportUrl) return;
+  for (const token of tokens) {
+    for (const child of token.children ?? []) {
+      const attribute = child.type === 'link_open' ? 'href' : child.type === 'image' ? 'src' : null;
+      const value = attribute && child.attrGet(attribute);
+      if (!attribute || !value || value.startsWith('#')) continue;
+
+      try {
+        const url = new URL(value, reportUrl);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+        if (url.hostname === '172.25.0.30' && !url.username && !url.password) {
+          child.attrSet(attribute, `${window.location.origin}${url.pathname}${url.search}${url.hash}`);
+        } else if (!/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value)) {
+          child.attrSet(attribute, url.href);
+        }
+      } catch {
+        // Markdown 仍按原值渲染无法解析的地址。
+      }
+    }
+  }
+});
+
 const loading = ref(false);
 const errorMessage = ref('');
 const kind = ref<PreviewKind>('');
@@ -72,7 +97,7 @@ const fileUrl = computed(
 );
 
 const fileName = computed(() => {
-  const explicit = props.document?.fileOriginalName || props.document?.fileName;
+  const explicit = props.document?.fileName?.trim() || props.document?.fileOriginalName?.trim();
   if (explicit) {
     return explicit;
   }
@@ -94,8 +119,8 @@ const tagText = computed(() => {
 /** 优先取原始文件名后缀，其次从 file 地址推断 */
 function resolveExtension() {
   const candidates = [
-    props.document?.fileOriginalName,
     props.document?.fileName,
+    props.document?.fileOriginalName,
     props.document?.file,
   ];
   for (const raw of candidates) {
@@ -125,16 +150,53 @@ function resetPreview() {
   blobRef.value = null;
 }
 
-async function fetchBlob(url: string) {
-  const response = await fetch(url);
+async function fetchPreview(url: string, signal?: AbortSignal) {
+  const response = await fetch(url, { signal });
+  if (response.status === 404) {
+    throw new Error($t('task.previewMissing'));
+  }
   if (!response.ok) {
     throw new Error($t('task.previewFailed'));
   }
-  return response.blob();
+  return response;
 }
 
-async function loadSheet(blob: Blob) {
+async function fetchBlob(url: string, signal?: AbortSignal) {
+  const blob = await (await fetchPreview(url, signal)).blob();
+  signal?.throwIfAborted();
+  return blob;
+}
+
+function isMarkdown(extension: string) {
+  return extension === 'markdown' || extension === 'md';
+}
+
+async function fetchMarkdown(url: string, signal?: AbortSignal) {
+  const response = await fetchPreview(url, signal);
+  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  if (contentType?.endsWith('/json') || contentType?.endsWith('+json')) {
+    const error = await response.json().catch(() => undefined);
+    // 旧版文件预览接口可能用 HTTP 200 包装业务异常。
+    if (
+      error?.code === 500510 &&
+      typeof error.msg === 'string' &&
+      error.msg.includes('文件不存在或已被清理')
+    ) {
+      throw new Error($t('task.previewMissing'));
+    }
+    throw new Error($t('task.previewFailed'));
+  }
+  if (contentType === 'text/html') {
+    throw new Error($t('task.previewFailed'));
+  }
+  const blob = await response.blob();
+  signal?.throwIfAborted();
+  return blob;
+}
+
+async function loadSheet(blob: Blob, signal: AbortSignal) {
   const buffer = await blob.arrayBuffer();
+  signal.throwIfAborted();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const sheetName = workbook.SheetNames[0];
   const sheet = sheetName ? workbook.Sheets[sheetName] : null;
@@ -157,8 +219,7 @@ async function loadSheet(blob: Blob) {
   kind.value = 'sheet';
 }
 
-async function loadPreview() {
-  resetPreview();
+async function loadPreview(signal: AbortSignal) {
   const url = fileUrl.value;
   if (!url) {
     errorMessage.value = $t('task.previewFailed');
@@ -172,10 +233,11 @@ async function loadPreview() {
     } else if (ext === 'pdf') {
       kind.value = 'pdf';
     } else if (ext === 'docx') {
-      const blob = await fetchBlob(url);
+      const blob = await fetchBlob(url, signal);
       blobRef.value = blob;
       kind.value = 'docx';
       await nextTick();
+      signal.throwIfAborted();
       if (docxContainer.value) {
         await renderAsync(blob, docxContainer.value, undefined, {
           breakPages: true,
@@ -184,31 +246,38 @@ async function loadPreview() {
         });
       }
     } else if (SHEET_EXTS.has(ext)) {
-      const blob = await fetchBlob(url);
+      const blob = await fetchBlob(url, signal);
       blobRef.value = blob;
-      await loadSheet(blob);
-    } else if (ext === 'markdown' || ext === 'md') {
-      const response = await fetch(url);
-      markdownHtml.value = markdown.render(await response.text());
+      await loadSheet(blob, signal);
+    } else if (isMarkdown(ext)) {
+      const blob = await fetchMarkdown(url, signal);
+      const content = await blob.text();
+      signal.throwIfAborted();
+      blobRef.value = blob;
+      markdownHtml.value = markdown.render(content, { reportUrl: new URL(url, window.location.href).href });
       kind.value = 'markdown';
     } else if (TEXT_EXTS.has(ext)) {
-      const response = await fetch(url);
-      textContent.value = await response.text();
+      const response = await fetchPreview(url, signal);
+      const content = await response.text();
+      signal.throwIfAborted();
+      textContent.value = content;
       kind.value = 'text';
     } else {
       kind.value = 'unsupported';
     }
-  } catch (error: any) {
-    errorMessage.value = error?.message || $t('task.previewFailed');
+  } catch (error) {
+    if (!signal.aborted) {
+      errorMessage.value = error instanceof Error ? error.message : $t('task.previewFailed');
+    }
   } finally {
-    loading.value = false;
+    if (!signal.aborted) loading.value = false;
   }
 }
 
-function saveBlob(blob: Blob) {
+function saveBlob(blob: Blob, name: string) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = fileName.value;
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();
@@ -216,22 +285,21 @@ function saveBlob(blob: Blob) {
 }
 
 async function downloadFile() {
-  if (!fileUrl.value) {
+  const url = fileUrl.value;
+  const name = fileName.value;
+  if (!url) {
     ElMessage.warning($t('common.downloadFailed'));
     return;
   }
-  if (blobRef.value) {
-    saveBlob(blobRef.value);
-    return;
-  }
   try {
-    saveBlob(await fetchBlob(fileUrl.value));
-  } catch {
-    window.open(fileUrl.value, '_blank');
+    const blob = blobRef.value ?? await (isMarkdown(resolveExtension()) ? fetchMarkdown(url) : fetchBlob(url));
+    saveBlob(blob, name);
+  } catch (error) {
+    ElMessage.warning(error instanceof Error ? error.message : $t('common.downloadFailed'));
   }
 }
 
-/** Esc 优先关闭预览层，不关闭外层抽屉 */
+/** Esc 关闭报告预览，保留任务详情页 */
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !props.modelValue) return;
   event.preventDefault();
@@ -243,13 +311,13 @@ onMounted(() => window.addEventListener('keydown', onKeydown, true));
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true));
 
 watch(
-  () => props.modelValue,
-  (value) => {
-    if (value) {
-      void loadPreview();
-    } else {
-      resetPreview();
-    }
+  [visible, fileUrl],
+  ([isOpen], _previous, onCleanup) => {
+    resetPreview();
+    if (!isOpen) return;
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    void loadPreview(controller.signal);
   },
 );
 </script>

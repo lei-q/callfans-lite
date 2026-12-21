@@ -55,6 +55,7 @@ import cn.callfans.social.api.config.server.listener.excel.utils.ExcelUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.io.resource.ResourceUtil;
+import cn.hutool.core.lang.Validator;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
@@ -526,12 +527,13 @@ public class AccountController {
             throw new BusinessException(message);
         }
 
-        // 邮箱地址/邮箱密码非必填,只做长度校验
+        // 邮箱地址/邮箱密码非必填。
         if (StrUtil.isNotBlank(target.getEmailAddr()) && target.getEmailAddr().length() > emailAddrMaxLength) {
             String message = String.format("第%d 行：邮箱字段输入长度超出最大限制%d个字符（当前：%d）",
                     lineNum, emailAddrMaxLength, target.getEmailAddr().length());
             throw new BusinessException(message);
         }
+        validateEmail(target.getEmailAddr(), "第" + lineNum + "行：");
 
         if (StrUtil.isNotBlank(target.getEmailPasswd()) && target.getEmailPasswd().length() > emailPasswdMaxLength) {
             String message = String.format("第%d 行：邮箱密码字段输入长度超出最大限制%d个字符（当前：%d）",
@@ -587,7 +589,16 @@ public class AccountController {
     @PostMapping("/update")
     @PreAuthorize("@ss.hasPermi('account:edit')")
     public AjaxResult update(@RequestBody AccountUpdateDTO dto) {
+        validateEmail(dto.getEmailAddr(), "");
+        validateEmail(dto.getSafeEmailAddr(), "");
         return AjaxResult.success(accountRepository.addOrUpdateAccount(dto));
+    }
+
+    private void validateEmail(String email, String context) {
+        if (StrUtil.isNotBlank(email) && !Validator.isEmail(email)) {
+            String message = messageSource.getMessage("user.email.not.valid", null, LocaleContextHolder.getLocale());
+            throw new BusinessException(context + message);
+        }
     }
 
     /**

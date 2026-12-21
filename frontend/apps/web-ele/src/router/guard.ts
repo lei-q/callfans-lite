@@ -43,8 +43,8 @@ type BackendMenu = {
 };
 
 /**
- * 与旧项目一致：后端 icon 字段对应 assets/iconfont 的 symbol（如 device → icon-device）
- * VbenIcon 以 SVG symbol 方式渲染，以支持 iconfont 中的多色图标
+ * 与旧项目一致：后端 icon 字段对应图标库的 font_class（如 device → icon-device）
+ * 图标由阿里图标库 CDN 字体渲染，见 components/AppIcon
  */
 function toIconfontMenuIcon(rawIcon: string) {
   const name = rawIcon.startsWith('icon-') ? rawIcon : `icon-${rawIcon}`;
@@ -157,13 +157,20 @@ function mapMenuToRoute(menu: BackendMenu): null | RouteRecordRaw {
   return mapMenuToRouteWithParent(menu);
 }
 
+/** 社媒账号平台子菜单只用于账号页顶部平台筛选，不进入左侧导航（与 socialweb 一致） */
+function isAccountPlatformMenu(menu: BackendMenu) {
+  const path = normalizePath(menu.path || '');
+  return path !== '/Account' && path.startsWith('/Account/');
+}
+
 function mapMenuToAccessMenu(
   menu: BackendMenu,
   parents: string[] = [],
 ): any | null {
   const path = normalizePath(menu.path || '');
   if (!path) return null;
-  // Lite：社媒平台子菜单（/Account/<平台>）就是进入账号页的入口，不能像上游那样从导航里隐藏（Lite 没有「账号管理」入口）
+  // 平台子菜单继续保留在菜单树里供账号页筛选使用，但左侧只展示社媒中心
+  if (isAccountPlatformMenu(menu)) return null;
   // visible=1 的菜单仅保留路由，不进入侧边导航
   if (menu.status === '1' || menu.visible === '1') return null;
 

@@ -1,12 +1,13 @@
 <script lang="ts" setup>
 import type { TaskLogRow, TaskRow } from '../../task-table-config';
 
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
 import { Close } from '@element-plus/icons-vue';
 import dayjs from 'dayjs';
+import { ElDrawer } from 'element-plus';
 
 import { getTaskLogPageApi } from '#/api';
 import { summarizeAiTask } from '#/api/core/ai-bot';
@@ -26,7 +27,8 @@ import {
 import FilePreview from './FilePreview.vue';
 
 const props = defineProps<{
-  modelValue: boolean;
+  /** 抽屉模式传 true/false；任务详情页内嵌时不传 */
+  modelValue?: boolean;
   task: null | TaskRow;
 }>();
 
@@ -48,10 +50,25 @@ const LOG_FETCH_MAX = 2000;
 /** 存在未结束设备时的刷新间隔 */
 const REFRESH_INTERVAL = 5000;
 
+/** 传入 modelValue 时按抽屉渲染；未传时作为任务详情页正文直接平铺 */
+const drawerMode = computed(() => props.modelValue !== undefined);
 const visible = computed({
-  get: () => props.modelValue,
+  get: () => props.modelValue ?? true,
   set: (value) => emit('update:modelValue', value),
 });
+const wrapperComponent = computed(() => (drawerMode.value ? ElDrawer : 'div'));
+const wrapperProps = computed(() =>
+  drawerMode.value
+    ? {
+        modelValue: visible.value,
+        'onUpdate:modelValue': (value: boolean) => (visible.value = value),
+        closeOnPressEscape: !previewVisible.value,
+        withHeader: false,
+        class: 'task-detail-drawer',
+        size: '1080px',
+      }
+    : { class: 'tdd-page' },
+);
 
 const activeTab = ref<'info' | 'logs' | 'recordings'>('logs');
 const loading = ref(false);
@@ -174,7 +191,25 @@ const activeLog = computed(() => {
   );
 });
 
-const activeTaskPics = computed(() => activeLog.value?.taskPics || []);
+const activeTaskPics = computed(() =>
+  (activeLog.value?.taskPics ?? []).flatMap((item, index) => {
+    const url = formatProcessUrl(item.file);
+    if (!url) return [];
+    // 上传接口将 OSS 对象名写入 fileOriginalName，原始展示名写入 fileName。
+    const name = item.fileName?.trim() ?? '';
+    const prefix = /^IMG[_-](\d+)[_-]?/i.exec(name);
+    const caption = name
+      .slice(prefix?.[0].length ?? 0)
+      .replace(/\.[a-z\d]+$/i, '')
+      .replace(/image定位/gi, '图片定位')
+      .replaceAll('_', ' ')
+      .trim();
+    const position = Number(prefix?.[1]) || index + 1;
+    const label = $t('task.screenshotPosition', { position });
+    return [{ url, position, label: caption ? `${label} · ${caption}` : label }];
+  }).sort((left, right) => left.position - right.position),
+);
+const activeTaskPicUrls = computed(() => activeTaskPics.value.map(({ url }) => url));
 const activeTaskDocuments = computed(
   () => activeLog.value?.taskDocuments || [],
 );
@@ -197,10 +232,6 @@ const deviceFilterOptions = computed(() => [
   { label: $t('task.failCount'), value: 'FAIL' as const },
   { label: $t('task.statusWait'), value: 'WAIT' as const },
 ]);
-
-function taskPicUrlList(pics: PicItem[]) {
-  return pics.map((item) => formatProcessUrl(item.file));
-}
 
 function aiPhotoUrlList(pics: PicItem[]) {
   return pics.map((item) => formatProcessUrl(item.file));
@@ -525,7 +556,7 @@ async function refreshLogs() {
       stopAutoRefresh();
       // 任务刚结束：稍等一会儿再拉一次，接住 finish 之后才保存的录像
       setTimeout(() => {
-        if (props.modelValue && recordings.value.length === 0) {
+        if ((drawerMode.value ? props.modelValue : true) && recordings.value.length === 0) {
           void loadRecordings();
         }
       }, 2000);
@@ -549,7 +580,7 @@ async function loadData() {
     logs.value = await fetchAllLogs(props.task.id);
     ensureSelection();
     // 请求期间抽屉可能已关闭：此时不能再启动轮询
-    if (props.modelValue) {
+    if (!drawerMode.value || props.modelValue) {
       startAutoRefresh();
     }
   } finally {
@@ -677,17 +708,20 @@ watch(
   },
 );
 
+onMounted(() => {
+  if (!drawerMode.value) {
+    void loadData();
+    void loadRecordings();
+  }
+});
+
+defineExpose({ refreshLogs });
+
 onBeforeUnmount(stopAutoRefresh);
 </script>
 
 <template>
-  <el-drawer
-    v-model="visible"
-    :close-on-press-escape="!previewVisible"
-    :with-header="false"
-    class="task-detail-drawer"
-    size="1080px"
-  >
+  <component :is="wrapperComponent" v-bind="wrapperProps">
     <div v-if="task" class="tdd">
       <div class="tdd-head">
         <div class="tdd-head__line">
@@ -704,7 +738,12 @@ onBeforeUnmount(stopAutoRefresh);
           >
             {{ $t('task.aiSummary.button') }}
           </el-button>
-          <el-button class="tdd-close" text @click="visible = false">
+          <el-button
+            v-if="drawerMode"
+            class="tdd-close"
+            text
+            @click="visible = false"
+          >
             <el-icon><Close /></el-icon>
           </el-button>
         </div>
@@ -877,16 +916,24 @@ onBeforeUnmount(stopAutoRefresh);
                       <span class="tdd-pill">{{ activeTaskPics.length }}</span>
                     </div>
                     <div v-if="activeTaskPics.length > 0" class="tdd-thumbs">
-                      <el-image
+                      <div
                         v-for="(item, index) in activeTaskPics"
                         :key="index"
-                        class="tdd-thumb"
-                        fit="cover"
-                        preview-teleported
-                        :initial-index="index"
-                        :preview-src-list="taskPicUrlList(activeTaskPics)"
-                        :src="formatProcessUrl(item.file)"
-                      />
+                        class="tdd-thumb-group"
+                      >
+                        <el-image
+                          class="tdd-thumb"
+                          fit="cover"
+                          preview-teleported
+                          :initial-index="index"
+                          :preview-src-list="activeTaskPicUrls"
+                          :src="item.url"
+                          :alt="item.label"
+                        />
+                        <span class="tdd-thumb-caption" :title="item.label">
+                          {{ item.label }}
+                        </span>
+                      </div>
                     </div>
                     <span v-else class="tdd-muted">-</span>
                   </div>
@@ -1263,7 +1310,7 @@ onBeforeUnmount(stopAutoRefresh);
         </div>
       </el-dialog>
     </div>
-  </el-drawer>
+  </component>
 </template>
 
 <style scoped>
@@ -1274,6 +1321,13 @@ onBeforeUnmount(stopAutoRefresh);
 :global(.task-detail-drawer .el-drawer__body) {
   padding: 0;
   overflow: hidden;
+}
+
+.tdd-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .tdd {
@@ -1631,6 +1685,20 @@ onBeforeUnmount(stopAutoRefresh);
   cursor: zoom-in;
   border: 1px solid var(--el-border-color);
   border-radius: 4px;
+}
+
+.tdd-thumb-group {
+  display: grid;
+  width: 80px;
+  gap: 4px;
+}
+
+.tdd-thumb-caption {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tdd-thumb:hover {

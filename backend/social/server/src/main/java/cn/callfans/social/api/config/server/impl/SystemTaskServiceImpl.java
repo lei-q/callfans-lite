@@ -2,6 +2,7 @@ package cn.callfans.social.api.config.server.impl;
 
 
 import cn.callfans.commons.config.DB;
+import cn.callfans.social.api.config.server.service.task.TaskFailure;
 import cn.callfans.commons.core.domain.entity.SysUser;
 import cn.callfans.commons.core.domain.entity.SysUsers;
 import cn.callfans.commons.core.domain.model.LoginUser;
@@ -24,6 +25,7 @@ import cn.callfans.social.api.config.api.dto.task.*;
 import cn.callfans.social.api.config.api.entities.*;
 import cn.callfans.social.api.config.api.enums.EncodingEnum;
 import cn.callfans.social.api.config.api.enums.MobileTaskCategory;
+import cn.callfans.social.api.config.api.enums.ScriptPriorityEnum;
 import cn.callfans.social.api.config.api.enums.TaskStatusEnum;
 import cn.callfans.social.api.config.api.repository.AccountRepository;
 import cn.callfans.social.api.config.api.repository.DispatchProjectRepository;
@@ -208,7 +210,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                         SystemTaskLog::getStartTime,
                         SystemTaskLog::getEndTime,
                         SystemTaskLog::getFailReason)
-                .in(SystemTaskLog::getSystemTaskId, taskIds));
+                .in(SystemTaskLog::getSystemTaskId, taskIds)
+                .orderByDesc(SystemTaskLog::getId));
         Map<String, TaskRuntimeAgg> result = new HashMap<>();
         for (SystemTaskLog log : logs) {
             if (StrUtil.isBlank(log.getSystemTaskId())) {
@@ -233,8 +236,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 agg.failedDeviceKeys.add(deviceKey);
                 String reason = log.getFailReason();
                 if (StrUtil.isNotBlank(reason)
-                        && (agg.failReasonTime == null
-                        || (log.getStartTime() != null && log.getStartTime().isAfter(agg.failReasonTime)))) {
+                        && (agg.failReason == null || (log.getStartTime() != null
+                        && (agg.failReasonTime == null || log.getStartTime().isAfter(agg.failReasonTime))))) {
                     agg.failReason = reason;
                     agg.failReasonTime = log.getStartTime();
                 }
@@ -249,8 +252,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 || TaskStatusEnum.IN_QUEUE.equals(status);
     }
 
-    @Override
-    public Page<JSONObject> findPage(TaskPageDTO taskPageDTO) {
+    private QueryWrapper<SystemTask> buildTaskQuery(TaskPageDTO taskPageDTO) {
         // v1.5.2 增加账号信息及查询账号分组信息字段
         List<Long> accountIds = new ArrayList<>();
         List<String> taskIds = new ArrayList<>();
@@ -269,7 +271,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 );
                 if (!accounts.isEmpty()) {
                     accountIds.addAll(accounts.stream().map(Account::getId).toList());
-                } else return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+                } else return null;
             }
 
             // 单条查询:device_id 与 分组/设备IP/账号 条件落在同一条日志行上判定。
@@ -289,7 +291,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                     .eq(StrUtil.isNotBlank(taskPageDTO.getAccGroupId()), SystemTaskLog::getSuiteId, taskPageDTO.getAccGroupId())
                     .like(StrUtil.isNotBlank(taskPageDTO.getDeviceIp()), SystemTaskLog::getDeviceIp, taskPageDTO.getDeviceIp())
                     .in(!accountIds.isEmpty(), SystemTaskLog::getAccId, accountIds));
-            if (logs.isEmpty()) return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+            if (logs.isEmpty()) return null;
             // 去重:同一任务同一账号的多条日志折叠掉,避免下方 SystemTask.id IN (...) 撑大
             taskIds.addAll(logs.stream()
                     .map(SystemTaskLog::getSystemTaskId)
@@ -318,7 +320,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                     .distinct()
                     .toList());
             if (failReasonTaskIds.isEmpty()) {
-                return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+                return null;
             }
         }
 
@@ -336,11 +338,11 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                         // 提取匹配用户的ID
                         creatorIds.addAll(sysUserList.stream().map(SysUser::getUserId).map(String::valueOf).toList());
                     } else {
-                        return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+                        return null;
                     }
                 } catch (Exception e) {
                     log.warn("根据用户名模糊查询用户信息失败: {}", taskPageDTO.getUserName(), e);
-                    return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+                    return null;
                 }
             }
         }
@@ -357,7 +359,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                         .toList()
                 : Collections.emptyList();
         if (userTaskIdsProvided && validUserTaskIds.isEmpty()) {
-            return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+            return null;
         }
 
         // 构建查询条件
@@ -387,9 +389,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 .in(!validUserTaskIds.isEmpty(), SystemTask::getId, validUserTaskIds)
                 // 根据创建人过滤
                 .in(!creatorIds.isEmpty(), SystemTask::getCreatorId, creatorIds)
-                .apply(CollUtil.isNotEmpty(params), params.get(DataScopeAspect.DATA_SCOPE))
-                // 按创建时间降序
-                .orderByDesc(SystemTask::getCreateTime);
+                .apply(CollUtil.isNotEmpty(params), params.get(DataScopeAspect.DATA_SCOPE));
 
 
         // 所属项目（0 = 日常任务 / project_id 为空；非零 = 按 project_id 查；null = 忽略）
@@ -403,10 +403,67 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         }
 
         if (executionTimeRange != null && executionTimeRange.size() >= 2) {
+            // executionTimeRange 是展示用字符串（"开始-结束"），不能直接与时间做 BETWEEN；
+            // 与导出接口保持一致，按任务创建时间过滤。
             queryWrapper.lambda()
-                    .between(SystemTask::getExecutionTimeRange, executionTimeRange.get(0), executionTimeRange.get(1));
+                    .between(SystemTask::getCreateTime, executionTimeRange.get(0), executionTimeRange.get(1));
         }
 
+        return queryWrapper;
+    }
+
+    /** 与列表使用同一数据权限和全部业务筛选条件。每个失败/超时任务按最近一条有原因的设备日志计一次。 */
+    @Override
+    public Map<String, Long> failureSummary(TaskPageDTO criteria) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        QueryWrapper<SystemTask> query = buildTaskQuery(criteria);
+        if (query != null) {
+            visitFailures(query, (id, category) -> {
+                if (StrUtil.isBlank(criteria.getFailureCategory()) || category.equals(criteria.getFailureCategory())) {
+                    counts.merge(category, 1L, Long::sum);
+                }
+            });
+        }
+        return counts;
+    }
+
+    private String failureCategory(SystemTask task, TaskRuntimeAgg agg) {
+        return TaskFailure.classify(agg == null ? null : agg.failReason, task.getTaskStatus()).name();
+    }
+
+    private void visitFailures(QueryWrapper<SystemTask> query, java.util.function.BiConsumer<String, String> consumer) {
+        // 游标分页，避免一次加载全部历史日志、任务参数和附件。
+        QueryWrapper<SystemTask> failures = query.clone();
+        failures.lambda().select(SystemTask::getId, SystemTask::getTaskStatus)
+                .in(SystemTask::getTaskStatus, TaskStatusEnum.FAIL, TaskStatusEnum.TIMEOUT)
+                .orderByDesc(SystemTask::getId);
+        String before = null;
+        while (true) {
+            QueryWrapper<SystemTask> batch = failures.clone();
+            batch.lambda().lt(before != null, SystemTask::getId, before).last("LIMIT 500");
+            List<SystemTask> tasks = list(batch);
+            Map<String, TaskRuntimeAgg> logs = loadTaskRuntimeAgg(tasks);
+            for (SystemTask task : tasks) {
+                consumer.accept(task.getId(), failureCategory(task, logs.get(task.getId())));
+            }
+            if (tasks.size() < 500) return;
+            before = tasks.get(tasks.size() - 1).getId();
+        }
+    }
+
+    @Override
+    public Page<JSONObject> findPage(TaskPageDTO taskPageDTO) {
+        QueryWrapper<SystemTask> queryWrapper = buildTaskQuery(taskPageDTO);
+        if (queryWrapper == null) return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+        if (StrUtil.isNotBlank(taskPageDTO.getFailureCategory())) {
+            List<String> matches = new ArrayList<>();
+            visitFailures(queryWrapper, (id, category) -> {
+                if (category.equals(taskPageDTO.getFailureCategory())) matches.add(id);
+            });
+            if (matches.isEmpty()) return new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize(), 0);
+            queryWrapper.lambda().in(SystemTask::getId, matches);
+        }
+        queryWrapper.lambda().orderByDesc(SystemTask::getCreateTime).orderByDesc(SystemTask::getId);
         Page<SystemTask> taskPage = new Page<>(taskPageDTO.getCurrent(), taskPageDTO.getSize());
 
         Page<SystemTask> page = this.page(taskPage, queryWrapper);
@@ -439,6 +496,9 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
 
             // 任务运行聚合：执行设备数 / 耗时 / 失败原因
             TaskRuntimeAgg runtimeAgg = runtimeAggByTask.get(item.getId());
+            if (item.getTaskStatus() == TaskStatusEnum.FAIL || item.getTaskStatus() == TaskStatusEnum.TIMEOUT) {
+                jsonObject.put("failureCategory", failureCategory(item, runtimeAgg));
+            }
             if (runtimeAgg != null) {
                 jsonObject.put("deviceCount", runtimeAgg.deviceKeys.size());
                 jsonObject.put("failedDeviceCount", runtimeAgg.failedDeviceKeys.size());
@@ -632,6 +692,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 return "所在板卡连接异常，正在重试";
             case BOARD_SWAP_PENDING:
                 return "正在换机，等待开机完成";
+            case PRIORITY_WINDOW:
+                return "同批任务按优先级排序中，稍后自动开始";
             default:
                 return "任务排队中";
         }
@@ -937,6 +999,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         systemTask.setTaskTypeId(dynamicForm.getId());
         systemTask.setAppName(applicationManagement.getApplicationName());
         systemTask.setProgramCategory(dynamicForm.getProgramCategory());
+        // 执行优先级：跟随脚本配置，未配置时默认中级
+        systemTask.setPriority(ScriptPriorityEnum.normalizeOrDefault(dynamicForm.getPriority()));
         systemTask.setTaskTag(buildTagPath(taskDTO));
         // ★ Fix-A：显式把 taskStatus 设为 BE_EXECUTED，避免依赖 DB 默认值。
         //   入库后状态由下游消费者更新（executeIn/dispatch→IN_EXECUTION, enqueue→IN_QUEUE）。
@@ -1935,6 +1999,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 .set(SystemTaskLog::getTaskPics, null)
                 .set(SystemTaskLog::getTaskDocuments, null)
                 .set(SystemTaskLog::getAiLog, null)
+                .set(SystemTaskLog::getFailReason, null)
                 .set(SystemTaskLog::getAiPhotos, null)
                 .set(SystemTaskLog::getDeviceNum, mobileDevice.getDeviceIdx())
                 .set(SystemTaskLog::getDeviceIp, mobileDevice.getDeviceIp()));
@@ -1949,6 +2014,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         systemTaskLog.setTaskPics(null);
         systemTaskLog.setTaskDocuments(null);
         systemTaskLog.setAiLog(null);
+        systemTaskLog.setFailReason(null);
         systemTaskLog.setAiPhotos(null);
         systemTaskLog.setDeviceNum(mobileDevice.getDeviceIdx());
         systemTaskLog.setDeviceIp(mobileDevice.getDeviceIp());

@@ -2,13 +2,19 @@ package cn.callfans.social.api.config.server.job;
 
 import cn.callfans.social.api.config.api.dto.task.SystemTaskMessageDTO;
 import cn.callfans.social.api.config.api.entities.SystemTaskLog;
+import cn.callfans.social.api.config.api.enums.ScriptPriorityEnum;
 import cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum;
 import cn.hutool.core.util.StrUtil;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.connection.DataType;
+import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ScanOptions;
+import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -20,13 +26,15 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 板卡 FIFO 队列服务。
+ * 板卡优先级队列服务。
  * <p>
- * 以板卡 {@code nodeIp} 为维度维护排队任务，槽位释放时按 FIFO 顺序唤醒。
+ * 以板卡 {@code nodeIp} 为维度维护排队任务，槽位释放时优先唤醒高优先级任务，
+ * 同一优先级内按入队先后顺序（FIFO）执行。
  * <p>
  * Redis 结构：
  * <ul>
- *   <li>{@code boardQueue:{nodeIp}}：List，FIFO 队列，元素为 {@link SystemTaskMessageDTO}</li>
+ *   <li>{@code boardQueue:{nodeIp}}：ZSet，元素为 {@link SystemTaskMessageDTO}，
+ *       score = 优先级(1~7) * 1e13 + 入队毫秒；score 越小越先出队</li>
  *   <li>{@code boardInflight:{nodeIp}}：Hash，{@code deviceIp -> markedAtMillis|logId}，当前占槽设备
  *       （带占槽时间，超过阈值未释放的视为僵尸记录，不计入占槽数）</li>
  *   <li>{@code taskQueueMeta:{logId}}：Hash，排队元信息（reason / since / nodeIp / latestStart）</li>
@@ -39,6 +47,12 @@ import java.util.concurrent.TimeUnit;
 public class BoardQueueService {
 
     public static final String BOARD_QUEUE_KEY_PREFIX = "boardQueue:";
+
+    /**
+     * 优先级分数区间。score = 优先级 * 1e13 + 入队毫秒，
+     * 保证高优先级一定排在前、同优先级按时间先后；1e13 远大于毫秒时间戳（约 1.7e12）。
+     */
+    private static final long PRIORITY_SCORE_BAND = 10_000_000_000_000L;
     public static final String BOARD_INFLIGHT_KEY_PREFIX = "boardInflight:";
     public static final String TASK_QUEUE_META_KEY_PREFIX = "taskQueueMeta:";
 
@@ -86,11 +100,12 @@ public class BoardQueueService {
         // 去重：先移除已存在的同 logId 元素
         remove(nodeIp, logId);
         String queueKey = BOARD_QUEUE_KEY_PREFIX + nodeIp;
-        redisTemplate.opsForList().rightPush(queueKey, msg);
         long now = System.currentTimeMillis();
+        int priority = resolvePriority(msg);
+        redisTemplate.opsForZSet().add(queueKey, msg, scoreOf(priority, now));
         writeMeta(logId, nodeIp, reason, now, lastError);
-        log.info("[board-queue enqueue] logId={}, nodeIp={}, reason={}, queueSize={}, 兜底超时={}min, 最晚启动={}, 盒子报错={}",
-                logId, nodeIp, reason.getCode(), queueSize(nodeIp), deadlineMinutes,
+        log.info("[board-queue enqueue] logId={}, nodeIp={}, priority={}, reason={}, queueSize={}, 兜底超时={}min, 最晚启动={}, 盒子报错={}",
+                logId, nodeIp, priority, reason.getCode(), queueSize(nodeIp), deadlineMinutes,
                 formatEpoch(now + deadlineMinutes * 60_000L), StrUtil.blankToDefault(lastError, "-"));
     }
 
@@ -112,12 +127,13 @@ public class BoardQueueService {
     // ==================== 出队 ====================
 
     /**
-     * 从队首取出一个排队任务（LPOP）。
+     * 取出当前分数最小（即最高优先级、同优先级最早入队）的任务。
      */
     public SystemTaskMessageDTO poll(String nodeIp) {
         if (StrUtil.isBlank(nodeIp)) return null;
-        Object raw = redisTemplate.opsForList().leftPop(BOARD_QUEUE_KEY_PREFIX + nodeIp);
-        if (raw == null) return null;
+        TypedTuple<Object> tuple = redisTemplate.opsForZSet().popMin(BOARD_QUEUE_KEY_PREFIX + nodeIp);
+        if (tuple == null) return null;
+        Object raw = tuple.getValue();
         if (raw instanceof SystemTaskMessageDTO) {
             return (SystemTaskMessageDTO) raw;
         }
@@ -126,7 +142,7 @@ public class BoardQueueService {
     }
 
     /**
-     * 出队失败时把元素放回队首，保持 FIFO 顺序。
+     * 出队失败时把元素放回本优先级队首：不越过更高优先级任务，但优先于同优先级其它任务。
      */
     public void requeueHead(String nodeIp, SystemTaskMessageDTO msg) {
         if (StrUtil.isBlank(nodeIp) || msg == null) return;
@@ -135,11 +151,12 @@ public class BoardQueueService {
                 && Boolean.TRUE.equals(redisTemplate.hasKey(TASK_QUEUE_META_KEY_PREFIX + logId));
         if (logId != null) {
             // 只摘元素、保留 taskQueueMeta：任务仍在排队，排队原因/盒子报错要一直在
-            removeFromList(nodeIp, logId);
+            removeFromQueue(nodeIp, logId);
         }
-        redisTemplate.opsForList().leftPush(BOARD_QUEUE_KEY_PREFIX + nodeIp, msg);
-        log.info("[board-queue requeue] logId={}, nodeIp={}, 已放回队首, queueSize={}, 占槽={}, 占槽明细={}, meta存在={}",
-                logId, nodeIp, queueSize(nodeIp), inflightCount(nodeIp), describeInflight(nodeIp), hasMeta);
+        int priority = resolvePriority(msg);
+        redisTemplate.opsForZSet().add(BOARD_QUEUE_KEY_PREFIX + nodeIp, msg, headScoreOf(priority));
+        log.info("[board-queue requeue] logId={}, nodeIp={}, priority={}, 已放回本优先级队首, queueSize={}, 占槽={}, 占槽明细={}, meta存在={}",
+                logId, nodeIp, priority, queueSize(nodeIp), inflightCount(nodeIp), describeInflight(nodeIp), hasMeta);
     }
 
     /**
@@ -152,10 +169,71 @@ public class BoardQueueService {
     public void requeueTail(String nodeIp, SystemTaskMessageDTO msg) {
         if (StrUtil.isBlank(nodeIp) || msg == null) return;
         Long logId = extractLogId(msg);
-        removeFromList(nodeIp, logId);
-        redisTemplate.opsForList().rightPush(BOARD_QUEUE_KEY_PREFIX + nodeIp, msg);
-        log.info("[board-queue requeue-tail] logId={}, nodeIp={}, 已移到队尾, queueSize={}, 占槽明细={}",
-                logId, nodeIp, queueSize(nodeIp), describeInflight(nodeIp));
+        removeFromQueue(nodeIp, logId);
+        int priority = resolvePriority(msg);
+        redisTemplate.opsForZSet().add(
+                BOARD_QUEUE_KEY_PREFIX + nodeIp, msg, scoreOf(priority, System.currentTimeMillis()));
+        log.info("[board-queue requeue-tail] logId={}, nodeIp={}, priority={}, 已移到本优先级队尾, queueSize={}, 占槽明细={}",
+                logId, nodeIp, priority, queueSize(nodeIp), describeInflight(nodeIp));
+    }
+
+    // ==================== 派发窗口 ====================
+
+    /**
+     * 派发窗口：ZSet，member = nodeIp，score = 窗口到期毫秒。
+     * <p>
+     * 任务入队后不立刻派发，而是开一个短窗口收集同一批到达的任务，到期后统一按优先级出队，
+     * 解决"最先到达的任务直接抢占空闲设备、绕过优先级"的问题。
+     * key 不含冒号，不会被 {@link #migrateLegacyBoardQueueLists()} 的 {@code boardQueue:*} 扫描命中。
+     */
+    public static final String DISPATCH_HOLD_KEY = "boardDispatchHold";
+
+    /**
+     * 开启/延长板卡的派发窗口：每次有新任务入队都刷新到期时间，窗口从最后一个任务到达开始算。
+     *
+     * @param windowMillis 窗口时长（毫秒），非正数表示不开窗口
+     */
+    public void holdDispatch(String nodeIp, long windowMillis) {
+        if (StrUtil.isBlank(nodeIp) || windowMillis <= 0) {
+            return;
+        }
+        redisTemplate.opsForZSet().add(DISPATCH_HOLD_KEY, nodeIp, System.currentTimeMillis() + windowMillis);
+    }
+
+    /**
+     * 该板卡是否仍在派发窗口内。窗口内不允许派发：
+     * 否则"槽位先释放、高优先级任务后到"时，低优先级任务会被当场放行。
+     */
+    public boolean isDispatchHeld(String nodeIp) {
+        if (StrUtil.isBlank(nodeIp)) {
+            return false;
+        }
+        Double expireAt = redisTemplate.opsForZSet().score(DISPATCH_HOLD_KEY, nodeIp);
+        return expireAt != null && expireAt > System.currentTimeMillis();
+    }
+
+    /**
+     * 取出已到期的派发窗口并清除。
+     * <p>
+     * 先删除再返回：同一板卡的同一个窗口只会被一个调用方拿到，避免多实例重复派发。
+     */
+    public List<String> takeDueDispatchHolds() {
+        Set<Object> due = redisTemplate.opsForZSet()
+                .rangeByScore(DISPATCH_HOLD_KEY, 0, System.currentTimeMillis());
+        if (due == null || due.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<String> nodeIps = new ArrayList<>();
+        for (Object member : due) {
+            if (!(member instanceof String)) {
+                continue;
+            }
+            Long removed = redisTemplate.opsForZSet().remove(DISPATCH_HOLD_KEY, member);
+            if (removed != null && removed > 0) {
+                nodeIps.add((String) member);
+            }
+        }
+        return nodeIps;
     }
 
     // ==================== 移除 ====================
@@ -165,20 +243,21 @@ public class BoardQueueService {
      */
     public void remove(String nodeIp, Long logId) {
         if (StrUtil.isBlank(nodeIp) || logId == null) return;
-        removeFromList(nodeIp, logId);
+        removeFromQueue(nodeIp, logId);
         redisTemplate.delete(TASK_QUEUE_META_KEY_PREFIX + logId);
     }
 
     /** 只从队列里摘掉元素，保留 {@code taskQueueMeta}（任务仍排队时元信息不能丢） */
-    private void removeFromList(String nodeIp, Long logId) {
+    private void removeFromQueue(String nodeIp, Long logId) {
         if (StrUtil.isBlank(nodeIp) || logId == null) return;
-        List<Object> all = redisTemplate.opsForList().range(BOARD_QUEUE_KEY_PREFIX + nodeIp, 0, -1);
+        String queueKey = BOARD_QUEUE_KEY_PREFIX + nodeIp;
+        Set<Object> all = redisTemplate.opsForZSet().range(queueKey, 0, -1);
         if (all == null) return;
         for (Object raw : all) {
             if (raw instanceof SystemTaskMessageDTO) {
                 SystemTaskMessageDTO m = (SystemTaskMessageDTO) raw;
                 if (logId.equals(extractLogId(m))) {
-                    redisTemplate.opsForList().remove(BOARD_QUEUE_KEY_PREFIX + nodeIp, 1, raw);
+                    redisTemplate.opsForZSet().remove(queueKey, raw);
                     break;
                 }
             }
@@ -386,8 +465,20 @@ public class BoardQueueService {
 
     public long queueSize(String nodeIp) {
         if (StrUtil.isBlank(nodeIp)) return 0;
-        Long size = redisTemplate.opsForList().size(BOARD_QUEUE_KEY_PREFIX + nodeIp);
+        Long size = redisTemplate.opsForZSet().size(BOARD_QUEUE_KEY_PREFIX + nodeIp);
         return size == null ? 0 : size;
+    }
+
+    /**
+     * 查看下一个将要执行的任务（最高优先级、同优先级最早入队），不消费。
+     */
+    public SystemTaskMessageDTO peek(String nodeIp) {
+        if (StrUtil.isBlank(nodeIp)) return null;
+        Set<TypedTuple<Object>> tuples = redisTemplate.opsForZSet()
+                .rangeWithScores(BOARD_QUEUE_KEY_PREFIX + nodeIp, 0, 0);
+        if (tuples == null || tuples.isEmpty()) return null;
+        Object raw = tuples.iterator().next().getValue();
+        return raw instanceof SystemTaskMessageDTO ? (SystemTaskMessageDTO) raw : null;
     }
 
     /**
@@ -395,13 +486,15 @@ public class BoardQueueService {
      */
     public int positionOf(String nodeIp, Long logId) {
         if (StrUtil.isBlank(nodeIp) || logId == null) return 0;
-        List<Object> all = redisTemplate.opsForList().range(BOARD_QUEUE_KEY_PREFIX + nodeIp, 0, -1);
+        Set<Object> all = redisTemplate.opsForZSet().range(BOARD_QUEUE_KEY_PREFIX + nodeIp, 0, -1);
         if (all == null) return 0;
-        for (int i = 0; i < all.size(); i++) {
-            if (all.get(i) instanceof SystemTaskMessageDTO) {
-                SystemTaskMessageDTO m = (SystemTaskMessageDTO) all.get(i);
+        int index = 0;
+        for (Object raw : all) {
+            index++;
+            if (raw instanceof SystemTaskMessageDTO) {
+                SystemTaskMessageDTO m = (SystemTaskMessageDTO) raw;
                 if (logId.equals(extractLogId(m))) {
-                    return i + 1;
+                    return index;
                 }
             }
         }
@@ -445,6 +538,87 @@ public class BoardQueueService {
             return Long.parseLong(v.toString());
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    // ==================== 优先级 ====================
+
+    /**
+     * 解析消息的执行优先级（1 最高 ~ 7 最低），未设置时按默认中级（4）。
+     * <p>
+     * 优先取任务快照 {@code systemTask.priority}；旧消息没有该字段时回退到脚本配置。
+     */
+    public static int resolvePriority(SystemTaskMessageDTO msg) {
+        Integer priority = null;
+        if (msg != null) {
+            if (msg.getSystemTask() != null) {
+                priority = msg.getSystemTask().getPriority();
+            }
+            if (priority == null && msg.getDynamicForm() != null) {
+                priority = msg.getDynamicForm().getPriority();
+            }
+        }
+        return ScriptPriorityEnum.normalizeOrDefault(priority);
+    }
+
+    /** 优先级 + 入队时间 -> ZSet score，数值越小越先出队 */
+    private static double scoreOf(int priority, long timestamp) {
+        return (double) priority * PRIORITY_SCORE_BAND + timestamp;
+    }
+
+    /** 同优先级队首：落在本优先级区间起点之前，但不会越过更高优先级 */
+    private static double headScoreOf(int priority) {
+        return (double) priority * PRIORITY_SCORE_BAND - 1;
+    }
+
+    // ==================== 旧队列迁移 ====================
+
+    /**
+     * 启动时把历史版本遗留的 List 队列迁移为优先级 ZSet。
+     * <p>
+     * 旧数据没有优先级快照，统一按默认中级（4）迁移，并保留原 FIFO 顺序；
+     * 迁移完成后同一 key 类型为 ZSet，后续启动自动跳过。
+     */
+    @PostConstruct
+    public void migrateLegacyBoardQueueLists() {
+        ScanOptions options = ScanOptions.scanOptions()
+                .match(BOARD_QUEUE_KEY_PREFIX + "*").count(200).build();
+        int migratedKeys = 0;
+        int migratedTasks = 0;
+        try (Cursor<String> cursor = redisTemplate.scan(options)) {
+            while (cursor.hasNext()) {
+                String key = cursor.next();
+                DataType type = redisTemplate.type(key);
+                if (type != DataType.LIST) {
+                    continue;
+                }
+                List<Object> legacy = redisTemplate.opsForList().range(key, 0, -1);
+                if (legacy == null || legacy.isEmpty()) {
+                    redisTemplate.delete(key);
+                    continue;
+                }
+                // 先删 List，才能在同一 key 上写入 ZSet
+                redisTemplate.delete(key);
+                long base = System.currentTimeMillis();
+                long offset = 0;
+                for (Object raw : legacy) {
+                    if (!(raw instanceof SystemTaskMessageDTO)) {
+                        continue;
+                    }
+                    SystemTaskMessageDTO msg = (SystemTaskMessageDTO) raw;
+                    int priority = resolvePriority(msg);
+                    redisTemplate.opsForZSet().add(key, msg, scoreOf(priority, base + offset));
+                    offset++;
+                    migratedTasks++;
+                }
+                migratedKeys++;
+                log.info("[board-queue migrate] 旧 List 队列已迁移为优先级 ZSet, key={}, tasks={}", key, offset);
+            }
+        } catch (Exception e) {
+            log.error("[board-queue migrate] 旧队列迁移异常", e);
+        }
+        if (migratedKeys > 0) {
+            log.info("[board-queue migrate] 旧队列迁移完成, keys={}, tasks={}", migratedKeys, migratedTasks);
         }
     }
 

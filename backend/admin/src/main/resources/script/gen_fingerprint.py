@@ -82,27 +82,27 @@ class FingerprintGenerator:
 
         return mcc + mnc + msin
 
-    def generate_iccid(self, issuer_id: str = "8986", mii: str = "01") -> str:
+    def generate_iccid(self, issuer_id: str = "8986") -> str:
         """生成ICCID
         ICCID (Integrated Circuit Card Identifier) 是集成电路卡识别码(SIM卡编号)
-        格式: [MII][Issuer Identification Number][Individual Account Identification][Check Digit]
-        - MII (Major Industry Identifier): 主要行业识别码
-        - III (Issuer Identification Number): 发行者识别号
+        格式: [MII + 国家码 + 发行者识别号][Individual Account Identification][Check Digit]
+        - MII (Major Industry Identifier): 89，电信行业固定值，已包含在 issuer_id 中
+        - 国家码 + 发行者识别号: 即 issuer_id，如 8986 代表中国、89886 代表台湾
         - Individual Account Identification: 个人账户识别码
         - Check Digit: 校验位
 
         Args:
-            issuer_id: 发行者识别号，如8986代表中国
-            mii: 主要行业识别码，通常为01
+            issuer_id: 发行者识别号，已含 MII 与国家码，如8986代表中国
 
         Returns:
-            str: ICCID号码
+            str: 19位ICCID号码
         """
-        # 生成个人账户识别码 (这里我们生成9位)
-        account_id = f"{random.randint(0, 999999999):09d}"
+        # 账户位长度：ICCID 总长固定 19 位，扣除 issuer_id 与 1 位校验位
+        account_length = 19 - len(issuer_id) - 1
+        account_id = f"{random.randint(0, 10 ** account_length - 1):0{account_length}d}"
 
         # 组合除校验位外的所有数字
-        iccid_without_check = mii + issuer_id + account_id
+        iccid_without_check = issuer_id + account_id
 
         # 计算校验位
         check_digit = self.calculate_luhn_check_digit(iccid_without_check)
@@ -187,6 +187,10 @@ def main():
     """主函数"""
     # 默认参数
     country_code = "86"  # 中国国家代码
+    phone_prefix = "138"  # 手机号段
+    mcc = "460"  # 中国 MCC
+    mnc = "00"  # 中国移动 MNC
+    issuer_id = "8986"  # ICCID 发行商 ID（中国）
 
     # 根据国家代码配置 TAC 和手机号长度
     country_config = {

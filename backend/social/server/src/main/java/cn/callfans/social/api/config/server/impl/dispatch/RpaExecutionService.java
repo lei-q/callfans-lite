@@ -11,6 +11,7 @@ import cn.callfans.social.api.config.api.enums.EventTypeEnum;
 import cn.callfans.social.api.config.api.enums.EntryModeEnum;
 import cn.callfans.social.api.config.api.enums.MobileTaskCategory;
 import cn.callfans.social.api.config.api.enums.ProjectAccountStatusEnum;
+import cn.callfans.social.api.config.api.enums.ScriptPriorityEnum;
 import cn.callfans.social.api.config.api.enums.TaskStatusEnum;
 import cn.callfans.social.api.config.api.event.DispatchEventChangedEvent;
 import cn.callfans.social.api.config.api.repository.*;
@@ -439,7 +440,7 @@ public class RpaExecutionService {
         RunJobBody runJobBody = buildRunJobBody(event, project, processId, phone, contentText, contentVars);
 
         cancelStaleOrphanJobTask(event, project, deviceId);
-        DispatchJobTask dispatchJobTask = saveContentJobTask(event, deviceId, deviceIp, dynamicForm);
+        DispatchJobTask dispatchJobTask = saveContentJobTask(event, project, deviceId, deviceIp, dynamicForm);
 
         if (!sendWithPermit(taskDTO, systemTask, runJobBody, deviceId, dynamicForm, systemTaskLog,
                 dispatchJobTask, event, project)) {
@@ -486,6 +487,9 @@ public class RpaExecutionService {
         systemTask.setProgramId(event.getProgramId());
         systemTask.setTaskType(dynamicForm != null ? dynamicForm.getProgramName() : project.getAppName());
         systemTask.setTaskTypeId(dynamicForm != null ? dynamicForm.getId() : null);
+        // 执行优先级：脚本优先级优先，项目优先级兜底，默认中级
+        systemTask.setPriority(ScriptPriorityEnum.resolve(
+                dynamicForm != null ? dynamicForm.getPriority() : null, project.getPriority()));
         systemTask.setTaskStatus(TaskStatusEnum.BE_EXECUTED);
         systemTask.setProjectId(project.getId());
         systemTask.setProjectName(project.getProjectName());
@@ -522,8 +526,8 @@ public class RpaExecutionService {
     }
 
     /** fire 时建任务，状态 IN_EXECUTION（与普通事件 executeRpaForEvent 路径同位次），对前端展示真实进度。 */
-    private DispatchJobTask saveContentJobTask(DispatchEvent event, String deviceId, String deviceIp,
-                                               DynamicForm dynamicForm) {
+    private DispatchJobTask saveContentJobTask(DispatchEvent event, DispatchProject project, String deviceId,
+                                               String deviceIp, DynamicForm dynamicForm) {
         DispatchJobTask dispatchJobTask = new DispatchJobTask();
         dispatchJobTask.setTaskName(event.getEventName());
         dispatchJobTask.setProjectId(event.getProjectId());
@@ -536,6 +540,7 @@ public class RpaExecutionService {
         // ★ 任务类型 id（霸屏 / 内容策略节奏派单）：与 programCategory（MobileTaskCategory 枚举）正交
         if (dynamicForm != null && dynamicForm.getId() != null) {
             dispatchJobTask.setProgramId(String.valueOf(dynamicForm.getId()));
+            dispatchJobTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
             if (dynamicForm.getProgramCategory() != null) {
                 dispatchJobTask.setProgramCategory(dynamicForm.getProgramCategory());
             }
@@ -799,6 +804,9 @@ public class RpaExecutionService {
         systemTask.setProgramId(taskDTO.getProgramId());
         systemTask.setTaskType(dynamicForm != null ? dynamicForm.getProgramName() : project.getAppName());
         systemTask.setTaskTypeId(dynamicForm != null ? dynamicForm.getId() : null);
+        // 执行优先级：脚本优先级优先，项目优先级兜底，默认中级
+        systemTask.setPriority(ScriptPriorityEnum.resolve(
+                dynamicForm != null ? dynamicForm.getPriority() : null, project.getPriority()));
         systemTask.setTaskStatus(TaskStatusEnum.BE_EXECUTED);
         systemTask.setProjectId(project.getId());
         systemTask.setProjectName(project.getProjectName());
@@ -859,6 +867,9 @@ public class RpaExecutionService {
             if (dynamicForm != null && dynamicForm.getId() != null) {
                 dispatchJobTask.setProgramId(String.valueOf(dynamicForm.getId()));
             }
+            // 执行优先级快照：脚本优先级优先，项目优先级兜底，默认中级
+            dispatchJobTask.setPriority(ScriptPriorityEnum.resolve(
+                    dynamicForm != null ? dynamicForm.getPriority() : null, project.getPriority()));
             // ★ P0 修复：立即 save 到 DB,而非依赖 finishScriptsBatch 批量 INSERT。
             //   原因：sendTaskMessage 同步走 @EventListener → TaskExecutorService.execute →
             //   executeRpa（可能抛异常）/updateDispatchJobTaskRpaJobId（updateById 需要有效 id）。
@@ -1709,6 +1720,8 @@ public class RpaExecutionService {
         systemTask.setProgramId(String.valueOf(dynamicForm.getId()));
         systemTask.setTaskType(dynamicForm.getProgramName());
         systemTask.setTaskTypeId(dynamicForm.getId());
+        // 执行优先级：脚本优先级优先，项目优先级兜底，默认中级
+        systemTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
         systemTask.setTaskStatus(TaskStatusEnum.BE_EXECUTED);
         systemTask.setProjectId(project.getId());
         systemTask.setProjectName(project.getProjectName());
@@ -1737,6 +1750,7 @@ public class RpaExecutionService {
         //   dynamicForm 入参可用；缺失时留 NULL（与历史任务一致）。
         if (dynamicForm != null && dynamicForm.getId() != null) {
             dispatchJobTask.setProgramId(String.valueOf(dynamicForm.getId()));
+            dispatchJobTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
             if (dynamicForm.getProgramCategory() != null) {
                 dispatchJobTask.setProgramCategory(dynamicForm.getProgramCategory());
             }
@@ -1816,6 +1830,8 @@ public class RpaExecutionService {
         systemTask.setProgramId(String.valueOf(dynamicForm.getId()));
         systemTask.setTaskType(dynamicForm.getProgramName());
         systemTask.setTaskTypeId(dynamicForm.getId());
+        // 执行优先级：脚本优先级优先，项目优先级兜底，默认中级
+        systemTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
         systemTask.setTaskStatus(TaskStatusEnum.BE_EXECUTED);
         systemTask.setProjectId(project.getId());
         systemTask.setProjectName(project.getProjectName());
@@ -1833,6 +1849,7 @@ public class RpaExecutionService {
         // ★ 任务类型 id（RC 入场 / 直播间入场补人）：dynamicForm 入参可用
         if (dynamicForm != null && dynamicForm.getId() != null) {
             dispatchJobTask.setProgramId(String.valueOf(dynamicForm.getId()));
+            dispatchJobTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
             if (dynamicForm.getProgramCategory() != null) {
                 dispatchJobTask.setProgramCategory(dynamicForm.getProgramCategory());
             }
@@ -1945,6 +1962,8 @@ public class RpaExecutionService {
         systemTask.setProgramId(String.valueOf(dynamicForm.getId()));
         systemTask.setTaskType(dynamicForm.getProgramName());
         systemTask.setTaskTypeId(dynamicForm.getId());
+        // 执行优先级：脚本优先级优先，项目优先级兜底，默认中级
+        systemTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
         systemTask.setTaskStatus(TaskStatusEnum.BE_EXECUTED);
         systemTask.setProjectId(project.getId());
         systemTask.setProjectName(project.getProjectName());
@@ -1965,6 +1984,7 @@ public class RpaExecutionService {
         // ★ 任务类型 id（水位入场 SW：项目级水位补人）：dynamicForm 入参可用
         if (dynamicForm != null && dynamicForm.getId() != null) {
             dispatchJobTask.setProgramId(String.valueOf(dynamicForm.getId()));
+            dispatchJobTask.setPriority(ScriptPriorityEnum.resolve(dynamicForm.getPriority(), project.getPriority()));
             if (dynamicForm.getProgramCategory() != null) {
                 dispatchJobTask.setProgramCategory(dynamicForm.getProgramCategory());
             }

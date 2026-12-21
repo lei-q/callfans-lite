@@ -11,7 +11,7 @@ import {
   UploadFilled,
   VideoPlay,
   View,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import draggable from 'vuedraggable';
@@ -20,6 +20,7 @@ import { $t } from '@vben/locales';
 
 import { socialClient } from '#/api/request';
 import AIGCFile from '#/components/AIGC/file/index.vue';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { formatProcessUrl } from '#/utils/asset-url';
 import { openViewFilePage } from '#/utils/view-file';
 
@@ -143,7 +144,9 @@ function normalizeFileList(val: any) {
       val = val.includes(',') ? val.split(',') : [val];
     }
   }
-  return (Array.isArray(val) ? val : [val]).map(normalizeFileItem).filter(Boolean);
+  return (Array.isArray(val) ? val : [val])
+    .map(normalizeFileItem)
+    .filter(Boolean);
 }
 
 function getFileExt(path = '') {
@@ -227,10 +230,7 @@ function beforeUpload(file: File) {
 
   const fileType = file.name.split('.').pop()?.toLocaleLowerCase() || '';
   if (
-    !props.fileFormat
-      .toLocaleLowerCase()
-      .split(',')
-      .includes(`.${fileType}`)
+    !props.fileFormat.toLocaleLowerCase().split(',').includes(`.${fileType}`)
   ) {
     ElMessage.warning(
       $t('common.fileFormatError', { format: props.fileFormat }) as string,
@@ -343,7 +343,8 @@ function removeBatchFn() {
 
 function previewFile(file: any) {
   const url =
-    (isVideoFile(file) ? getVideoSrc(file) : getImageSrc(file)) || getFileUrl(file);
+    (isVideoFile(file) ? getVideoSrc(file) : getImageSrc(file)) ||
+    getFileUrl(file);
   const ext = getFileExt(url);
 
   if (props.fileType === 'uploadFile') {
@@ -376,7 +377,9 @@ function submitAfter(files: Array<Record<string, any>>) {
   try {
     const max = getMaxLength();
     const existingUrls = new Set(
-      fileList.value.flatMap((item) => [item.url, item.fileUrl]).filter(Boolean),
+      fileList.value
+        .flatMap((item) => [item.url, item.fileUrl])
+        .filter(Boolean),
     );
     const candidates = files
       .filter((file) => !existingUrls.has(file.fileUrl))
@@ -479,7 +482,7 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
         <div v-if="aigc || fileList.length" class="upload-extra-actions">
           <el-tooltip v-if="aigc" :content="$t('common.aigc')" placement="top">
             <span class="aigc-trigger" @click.stop="openAIGC">
-              <i class="icon iconfont icon-aigc" />
+              <AppIcon name="icon-aigc" class="iconfont icon" />
             </span>
           </el-tooltip>
 
@@ -497,7 +500,9 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
 
       <draggable
         v-model="fileList"
-        :class="isUploadFile ? 'draggable-container-single' : 'draggable-container'"
+        :class="
+          isUploadFile ? 'draggable-container-single' : 'draggable-container'
+        "
         :filter="isUploadFile ? shouldFilterUploadDrag : undefined"
         :prevent-on-filter="false"
         :disabled="disabled"
@@ -505,7 +510,10 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
         @end="onDragEnd"
       >
         <template #item="{ element: file, index }">
-          <div :key="fileItemKey(file, index)" :class="isUploadFile ? 'upload-file-item' : 'file-item'">
+          <div
+            :key="fileItemKey(file, index)"
+            :class="isUploadFile ? 'upload-file-item' : 'file-item'"
+          >
             <template v-if="isUploadFile">
               <div class="upload-file-index-num">{{ index + 1 }}</div>
               <div class="file-thumbnail">
@@ -572,7 +580,11 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
                 <el-icon class="media-icon" @click="previewFile(file)">
                   <View />
                 </el-icon>
-                <el-icon v-if="!disabled" class="media-icon" @click="removeFn(file)">
+                <el-icon
+                  v-if="!disabled"
+                  class="media-icon"
+                  @click="removeFn(file)"
+                >
                   <Delete />
                 </el-icon>
               </div>
@@ -852,12 +864,14 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
   cursor: move;
   box-sizing: border-box;
   overflow: hidden;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-border-color) 35%, transparent);
+  box-shadow: 0 0 0 1px
+    color-mix(in srgb, var(--el-border-color) 35%, transparent);
   transition: box-shadow 0.2s;
 }
 
 .upload-form-container :deep(.file-item:hover) {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 55%, transparent);
+  box-shadow: 0 0 0 1px
+    color-mix(in srgb, var(--el-color-primary) 55%, transparent);
 }
 
 .upload-form-container :deep(.file-item:active) {
@@ -935,7 +949,8 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
   line-height: 32px;
   background: color-mix(in srgb, var(--el-fill-color-light) 70%, transparent);
   cursor: move;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-border-color) 40%, transparent);
+  box-shadow: 0 0 0 1px
+    color-mix(in srgb, var(--el-border-color) 40%, transparent);
   transition:
     box-shadow 0.2s,
     background-color 0.2s;
@@ -943,7 +958,8 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
 
 .upload-form-container :deep(.upload-file-item:hover) {
   background: color-mix(in srgb, var(--el-fill-color) 85%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-color-primary) 50%, transparent);
+  box-shadow: 0 0 0 1px
+    color-mix(in srgb, var(--el-color-primary) 50%, transparent);
 }
 
 .upload-form-container :deep(.upload-file-index-num) {
@@ -972,7 +988,8 @@ function shouldFilterUploadDrag(_evt: Event, target: HTMLElement) {
   border-radius: 4px;
   overflow: hidden;
   background-color: color-mix(in srgb, var(--el-fill-color) 80%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--el-border-color) 30%, transparent);
+  box-shadow: 0 0 0 1px
+    color-mix(in srgb, var(--el-border-color) 30%, transparent);
 }
 
 .upload-form-container :deep(.thumb-media) {

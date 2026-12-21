@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // @ts-nocheck
-import { Close } from '@element-plus/icons-vue';
+import { Close } from '#/components/AppIcon/element-plus';
 import { ElIcon } from 'element-plus';
 
 const props = defineProps<{

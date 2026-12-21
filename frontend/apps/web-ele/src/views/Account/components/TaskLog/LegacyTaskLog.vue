@@ -6,7 +6,7 @@ import { useRoute } from 'vue-router';
 
 import dayjs from 'dayjs';
 import { $t } from '@vben/locales';
-import { View } from '@element-plus/icons-vue';
+import { View } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { formatProcessUrl } from '#/utils/asset-url';
 import { openViewFilePage } from '#/utils/view-file';
@@ -481,12 +481,9 @@ function rebuildColumns() {
 function applyFormOptions() {
   const accountInfoMode = isAccountInfoTaskType(activeTaskType.value);
   gridApi.setState({
-    formOptions: getLegacyFormOptions(
-      taskStatusOptions.value,
-      {
-        accountInfoMode,
-      },
-    ),
+    formOptions: getLegacyFormOptions(taskStatusOptions.value, {
+      accountInfoMode,
+    }),
   });
 }
 
@@ -930,7 +927,9 @@ defineExpose({ recalculateLayout });
             v-if="
               !isAccountInfoTaskType(activeTaskType) &&
               row.rpaJobId &&
-              ['BE_EXECUTED', 'FAIL','CANCEL'].includes(row.taskStatusEnum || '')
+              ['BE_EXECUTED', 'FAIL', 'CANCEL'].includes(
+                row.taskStatusEnum || '',
+              )
             "
             class="task-action-btn task-action-btn--primary"
             link

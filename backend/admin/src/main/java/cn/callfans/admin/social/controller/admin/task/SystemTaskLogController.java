@@ -3,6 +3,7 @@ package cn.callfans.admin.social.controller.admin.task;
 import cn.callfans.commons.core.domain.AjaxResult;
 import cn.callfans.social.api.config.api.dto.task.SystemTaskLogPageDTO;
 import cn.callfans.social.api.config.api.dto.task.TaskCancelDTO;
+import cn.callfans.social.api.config.api.dto.task.TaskIdsDTO;
 import cn.callfans.social.api.config.api.vo.task.SystemTaskLogPageVO;
 import cn.callfans.social.api.config.api.service.ISystemTaskLogService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -45,5 +46,16 @@ public class SystemTaskLogController {
     public AjaxResult<?> cancelTask(@RequestBody TaskCancelDTO taskCancelDTO) {
         systemTaskLogService.cancelTask(taskCancelDTO);
         return AjaxResult.success();
+    }
+
+    /**
+     * 批量取消任务
+     *
+     * @param taskIdsDTO 任务id集合
+     * @return 取消失败的任务数量
+     */
+    @PostMapping("/batchCancel")
+    public AjaxResult<Integer> batchCancelTask(@RequestBody TaskIdsDTO taskIdsDTO) {
+        return AjaxResult.success(systemTaskLogService.batchCancelTask(taskIdsDTO));
     }
 }

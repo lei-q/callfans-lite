@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus';
 import type { FormInstance, FormRules } from 'element-plus';
 
 import { updateComponent } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { useDictStore } from '#/store/dict';
 
 interface ParamOption {
@@ -232,7 +233,11 @@ function stringifyComponentJson(json: unknown): string {
   if (typeof json === 'string') {
     return json;
   }
-  if (json && typeof json === 'object' && Object.keys(json as object).length > 0) {
+  if (
+    json &&
+    typeof json === 'object' &&
+    Object.keys(json as object).length > 0
+  ) {
     try {
       return JSON.stringify(json, null, 2);
     } catch {
@@ -381,9 +386,9 @@ async function saveComponent() {
     const result: any = await updateComponent(newConfig);
     // 保存后不要立刻依赖“列表接口”刷新（可能存在短暂延迟），直接把可用的实体数据抛给左侧
     // 这里尽量补齐 id/componentId，保证左侧能用详情接口回填
-    const savedData = (result?.data && typeof result.data === 'object'
-      ? result.data
-      : {}) as Record<string, any>;
+    const savedData = (
+      result?.data && typeof result.data === 'object' ? result.data : {}
+    ) as Record<string, any>;
     const fallbackId =
       savedData.id ??
       (props.editConfig as any)?.id ??
@@ -455,11 +460,7 @@ function handleParamTypeChange(param: WorkflowParam, newType: string) {
     );
   }
 
-  if (
-    newType === 'radio' ||
-    newType === 'checkbox' ||
-    newType === 'dropdown'
-  ) {
+  if (newType === 'radio' || newType === 'checkbox' || newType === 'dropdown') {
     const savedOptions = param.optionsHistory[newType] || [];
     param.options = JSON.parse(JSON.stringify(savedOptions));
   } else {
@@ -605,12 +606,7 @@ watch(
             />
           </el-form-item>
 
-          <el-form-item
-            v-else
-            label="Workflow_ID"
-            prop="workflowId"
-            required
-          >
+          <el-form-item v-else label="Workflow_ID" prop="workflowId" required>
             <el-input
               v-model="componentForm.workflowId"
               type="textarea"
@@ -632,11 +628,11 @@ watch(
                 class="param-item"
               >
                 <div class="param-header-row">
-                  <span
+                  <AppIcon
                     class="iconfont action-icon"
                     @click="removeRequestParam(index)"
-                    >&#xe623;</span
-                  >
+                    name="icon-delete"
+                  />
                 </div>
 
                 <div class="param-form">
@@ -712,12 +708,11 @@ watch(
                           size="small"
                           class="option-input"
                         />
-                        <span
+                        <AppIcon
                           class="iconfont action-icon option-delete-btn"
                           @click="removeOption(param, optionIndex)"
-                        >
-                          &#xe623;
-                        </span>
+                          name="icon-delete"
+                        />
                       </div>
                       <el-button
                         plain
@@ -811,11 +806,11 @@ watch(
                 class="response-result-item"
               >
                 <div class="response-header-row">
-                  <span
+                  <AppIcon
                     class="iconfont action-icon"
                     @click="removeResponseResult(index)"
-                    >&#xe623;</span
-                  >
+                    name="icon-delete"
+                  />
                 </div>
 
                 <div class="response-result-section">
@@ -1032,7 +1027,10 @@ watch(
 }
 
 .config-form
-  :deep(.el-form-item.is-required:not(.is-no-asterisk) > .el-form-item__label::before) {
+  :deep(
+    .el-form-item.is-required:not(.is-no-asterisk)
+      > .el-form-item__label::before
+  ) {
   color: #ff4d4f !important;
   margin-right: 4px;
 }
@@ -1124,7 +1122,8 @@ watch(
   align-items: flex-start;
 }
 
-.param-form :deep(.el-form-item:has(.options-container) .el-form-item__content) {
+.param-form
+  :deep(.el-form-item:has(.options-container) .el-form-item__content) {
   align-items: flex-start;
   flex-direction: column;
   width: 100%;

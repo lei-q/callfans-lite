@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import type { ComplianceItem } from '#/compliance/items';
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 
 import { $t } from '@vben/locales';
 
@@ -9,6 +16,7 @@ import { socialClient } from '#/api/request';
 import AIGCText from '#/components/AIGC/text/index.vue';
 import ComplianceChecker from '#/compliance/components/ComplianceChecker.vue';
 import { displayLevel } from '#/compliance/items';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { resolveRequestPath, splitHttpUrl } from '#/utils/dynamic-form-http';
 
 import UploadExtend from './UploadExtend.vue';
@@ -121,7 +129,10 @@ const segments = computed<MirrorSegment[]>(() => {
   for (const item of highlightItems.value) {
     if (item.start < cursor) continue;
     if (item.start > cursor) {
-      result.push({ key: `t${cursor}`, text: source.slice(cursor, item.start) });
+      result.push({
+        key: `t${cursor}`,
+        text: source.slice(cursor, item.start),
+      });
     }
     result.push({
       key: `h${item.start}-${item.end}`,
@@ -139,7 +150,8 @@ const segments = computed<MirrorSegment[]>(() => {
 function resolveTextarea(): HTMLTextAreaElement | null {
   const instance = inputRef.value as any;
   if (!instance) return null;
-  if (instance.textarea instanceof HTMLTextAreaElement) return instance.textarea;
+  if (instance.textarea instanceof HTMLTextAreaElement)
+    return instance.textarea;
   const root = instance.$el as HTMLElement | undefined;
   return root?.querySelector('textarea') ?? null;
 }
@@ -272,7 +284,10 @@ function onLocate(range: { end: number; start: number }) {
   const lineHeight =
     Number.parseFloat(window.getComputedStyle(textarea).lineHeight) || 20;
   const lines = textarea.value.slice(0, range.start).split('\n').length - 1;
-  textarea.scrollTop = Math.max(0, lines * lineHeight - textarea.clientHeight / 2);
+  textarea.scrollTop = Math.max(
+    0,
+    lines * lineHeight - textarea.clientHeight / 2,
+  );
   syncScroll();
 }
 
@@ -383,10 +398,7 @@ function onBlur() {
 </script>
 
 <template>
-  <div
-    class="textarea-wrap"
-    :class="{ extend: showToolbar }"
-  >
+  <div class="textarea-wrap" :class="{ extend: showToolbar }">
     <div v-if="showToolbar" class="flex-box">
       <div class="left flex">
         <template v-if="textareaUpload">
@@ -403,7 +415,7 @@ function onBlur() {
         </template>
       </div>
       <div v-if="aigc" class="right flex">
-        <i class="icon iconfont icon-aigc" @click="openAIGC"></i>
+        <AppIcon name="icon-aigc" class="iconfont icon" @click="openAIGC" />
       </div>
     </div>
 
@@ -419,7 +431,8 @@ function onBlur() {
           v-for="segment in segments"
           :key="segment.key"
           :class="segment.level ? ['hl', `hl-${segment.level}`] : undefined"
-        >{{ segment.text }}</span>
+          >{{ segment.text }}</span
+        >
       </div>
       <el-input
         ref="inputRef"
@@ -454,10 +467,7 @@ function onBlur() {
       <span class="value">{{ textNum }}</span>
     </div>
 
-    <AIGCText
-      ref="aigcTextRef"
-      @submit-after="submitAfter"
-    />
+    <AIGCText ref="aigcTextRef" @submit-after="submitAfter" />
   </div>
 </template>
 

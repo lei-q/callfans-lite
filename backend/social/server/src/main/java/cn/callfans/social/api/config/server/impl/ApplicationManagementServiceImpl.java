@@ -16,6 +16,7 @@ import cn.callfans.social.api.config.api.dto.forest.body.MenuBody;
 import cn.callfans.social.api.config.api.entities.*;
 import cn.callfans.social.api.config.api.enums.AppAreaEnum;
 import cn.callfans.social.api.config.api.enums.ProjectBusinessEnum;
+import cn.callfans.social.api.config.api.enums.ScriptPriorityEnum;
 import cn.callfans.social.api.config.api.repository.AccountRepository;
 import cn.callfans.social.api.config.api.service.IApplicationManagementService;
 import cn.callfans.social.api.config.api.service.IDynamicFormService;
@@ -677,6 +678,8 @@ public class ApplicationManagementServiceImpl extends ServiceImpl<ApplicationMan
             applicationProgram.setExtendedColumn(dynamicForm.getExtendedColumn());
             // 设置业务类型（历史数据按「直播间运营」兜底）
             applicationProgram.setBizTypes(ProjectBusinessEnum.orDefault(dynamicForm.getBizTypes()));
+            // 设置执行优先级（历史数据按默认中级兜底）
+            applicationProgram.setPriority(ScriptPriorityEnum.normalizeOrDefault(dynamicForm.getPriority()));
             programTypeList.add(applicationProgram);
         }
         // 设置应用类型

@@ -68,4 +68,9 @@ public class DynamicFormDTO extends BaseDO {
      * 业务场景（多选，取值来自后端枚举 PROJECT_BUSINESS 的编码）。新增时不传默认「直播间运营」，更新时不传保持原值
      */
     private List<String> bizTypes;
+
+    /**
+     * 脚本执行优先级（1 最高 ~ 7 最低，默认 4）；新增不传默认中级，更新不传保持原值
+     */
+    private Integer priority;
 }

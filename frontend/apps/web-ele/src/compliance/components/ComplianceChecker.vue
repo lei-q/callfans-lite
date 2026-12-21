@@ -14,7 +14,11 @@ import {
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, ArrowUp, QuestionFilled } from '@element-plus/icons-vue';
+import {
+  ArrowDown,
+  ArrowUp,
+  QuestionFilled,
+} from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import { displayLevel } from '../items';

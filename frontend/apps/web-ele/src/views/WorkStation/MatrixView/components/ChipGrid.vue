@@ -30,9 +30,32 @@ const {
   loadMoreMatrixPage,
   deviceKey,
   cardsPerRow,
+  projectFocusRequest,
 } = ctx;
 
 const gridRef = ref<HTMLElement | null>(null);
+
+watch(projectFocusRequest, async (request) => {
+  if (!request) return;
+  // 右侧详情展开会改变列数，等矩阵重新换行后再定位设备。
+  await new Promise<void>((resolve) => requestAnimationFrame(() => {
+    requestAnimationFrame(() => resolve());
+  }));
+
+  const grid = gridRef.value;
+  if (request !== projectFocusRequest.value || !grid) return;
+
+  const card = grid.querySelector<HTMLElement>(
+    `[data-device-key="${CSS.escape(`id-${request.deviceId}`)}"]`,
+  );
+  if (!card) return;
+
+  const cardRect = card.getBoundingClientRect();
+  const gridRect = grid.getBoundingClientRect();
+  if (cardRect.top < gridRect.top || cardRect.bottom > gridRect.bottom) {
+    grid.scrollTop += cardRect.top - gridRect.top - 8;
+  }
+}, { flush: 'post' });
 
 /** 视口坐标下的框选矩形 */
 const marquee = ref<{

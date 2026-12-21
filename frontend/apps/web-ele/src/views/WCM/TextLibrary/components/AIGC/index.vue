@@ -3,7 +3,7 @@ import type { Graph as X6Graph } from '@antv/x6';
 
 import { computed, nextTick, ref } from 'vue';
 
-import { ZoomIn, ZoomOut } from '@element-plus/icons-vue';
+import { ZoomIn, ZoomOut } from '#/components/AppIcon/element-plus';
 import { $t } from '@vben/locales';
 
 import { ElMessage } from 'element-plus';
@@ -223,7 +223,10 @@ function applyZoom() {
 }
 
 async function flushActiveEditor() {
-  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+  if (
+    typeof document !== 'undefined' &&
+    document.activeElement instanceof HTMLElement
+  ) {
     document.activeElement.blur();
   }
   await nextTick();
@@ -290,17 +293,17 @@ defineExpose({ open });
         />
       </el-select>
 
-      <div
-        v-if="templateData?.assembles?.length"
-        class="template-config-area"
-      >
+      <div v-if="templateData?.assembles?.length" class="template-config-area">
         <div class="flow-container aigc-flow-container">
           <div class="zoom-controls">
             <el-button-group size="small">
               <el-button :title="$t('textLibrary.zoomOut')" @click="zoomOut">
                 <el-icon><ZoomOut /></el-icon>
               </el-button>
-              <el-button :title="$t('textLibrary.zoomReset')" @click="resetZoom">
+              <el-button
+                :title="$t('textLibrary.zoomReset')"
+                @click="resetZoom"
+              >
                 {{ zoomLevel }}%
               </el-button>
               <el-button :title="$t('textLibrary.zoomIn')" @click="zoomIn">

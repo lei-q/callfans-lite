@@ -22,6 +22,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -70,6 +71,30 @@ class NoticeAssetVisibilityTest {
         verify(publisher, times(2)).broadcastOne(pushed.capture());
         assertEquals(Map.of("frameType", "noticeCenter"), JSON.parseObject(pushed.getAllValues().get(0).getPayloadJson()));
         assertEquals("7", JSON.parseObject(pushed.getAllValues().get(1).getPayloadJson()).getString("noticeId"));
+    }
+
+    @Test
+    void resolvedNotificationsAreReadInBothPageAndTabCounts() {
+        String userId = "42";
+        List<NoticeCenterDO> noticeRows = new ArrayList<>();
+        List<NoticeRecipientDO> recipientRows = new ArrayList<>();
+        for (long id = 1; id <= 8; id++) {
+            noticeRows.add(new NoticeCenterDO().setId(id).setNoticeType("N3")
+                    .setStatus(id <= 6 ? "ACTIVE" : "RESOLVED").setLevel("AMBER"));
+            recipientRows.add(new NoticeRecipientDO().setNoticeId(id).setUserId(userId)
+                    .setBadgeFlag(1).setReadFlag(id == 6 || id == 8 ? 1 : 0));
+        }
+        when(notices.selectList(ArgumentMatchers.<Wrapper<NoticeCenterDO>>any())).thenReturn(noticeRows);
+        when(recipients.selectList(ArgumentMatchers.<Wrapper<NoticeRecipientDO>>any())).thenReturn(recipientRows);
+        when(resolver.currentAssets(eq(userId), any())).thenReturn(Map.of());
+
+        var records = service.page(userId, null).getRecords();
+        assertEquals(8, records.size());
+        assertEquals(2L, records.stream().filter(item -> "AUTO".equals(item.getSection())
+                && Integer.valueOf(1).equals(item.getReadFlag())).count());
+        assertEquals(5L, records.stream().filter(item -> Integer.valueOf(0).equals(item.getReadFlag())).count());
+        assertEquals(Map.of("all", 8L, "unread", 5L, "read", 3L, "badge", 6L), service.tabCounts(userId));
+        assertEquals(0, recipientRows.get(6).getReadFlag());
     }
 
     @Test

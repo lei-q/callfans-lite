@@ -54,6 +54,7 @@ public class TaskPageDTO extends Page<SystemTask> {
      * 失败原因关键字
      */
     private String failReason;
+    private String failureCategory;
 
     /**
      * 开始时间

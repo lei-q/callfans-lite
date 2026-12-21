@@ -4,9 +4,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { $t } from '@vben/locales';
 
 import { ElMessage } from 'element-plus';
-import { CircleCloseFilled } from '@element-plus/icons-vue';
+import { CircleCloseFilled } from '#/components/AppIcon/element-plus';
 
 import { postMaterialListApi, postMaterialSearchTagListApi } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { formatProcessUrl } from '#/utils/asset-url';
 
 const props = withDefaults(
@@ -138,7 +139,9 @@ const displaySelectedFolders = computed(() => {
 const displaySelectedScores = computed(() =>
   selectedScores.value.length > 0
     ? `${selectedScores.value
-        .map((score) => (score === 0 ? t('aigcFileBody.scorePending', '尚未评分') : score))
+        .map((score) =>
+          score === 0 ? t('aigcFileBody.scorePending', '尚未评分') : score,
+        )
         .slice(0, 2)
         .join('、')}${selectedScores.value.length > 2 ? '...' : ''}`
     : t('aigcFileBody.scoreFilterLabel', '评分'),
@@ -318,7 +321,9 @@ function onFolderCheck(_data: any, checked: any) {
 function onFolderNodeClick(data: Record<string, any>) {
   const eventKey = data.id;
   if (selectedFolders.value.includes(eventKey)) {
-    selectedFolders.value = selectedFolders.value.filter((item) => item !== eventKey);
+    selectedFolders.value = selectedFolders.value.filter(
+      (item) => item !== eventKey,
+    );
   } else {
     selectedFolders.value.push(eventKey);
   }
@@ -339,7 +344,9 @@ function toggleScore(score: number) {
   scheduleLoadMaterialList();
 }
 
-function closeCheck(key: 'selectedFolders' | 'selectedScores' | 'selectedTags') {
+function closeCheck(
+  key: 'selectedFolders' | 'selectedScores' | 'selectedTags',
+) {
   if (key === 'selectedFolders') {
     selectedFolders.value = [];
     folderSearchKeyword.value = '';
@@ -591,12 +598,15 @@ onUnmounted(() => {
                 :content="selectedTags.join('、')"
               >
                 <div class="down-link">
-                  <i class="icon iconfont icon-biaoqian"></i>
+                  <AppIcon name="icon-biaoqian" class="iconfont icon" />
                   <span>{{ displaySelectedTags }}</span>
                   <span v-if="selectedTags.length > 2" class="badge">
                     +{{ selectedTags.length - 2 }}
                   </span>
-                  <i class="icon iconfont icon-zhankai down-icon"></i>
+                  <AppIcon
+                    name="icon-zhankai"
+                    class="iconfont icon down-icon"
+                  />
                   <el-icon
                     v-show="selectedTags.length > 0"
                     class="close-circle"
@@ -644,12 +654,18 @@ onUnmounted(() => {
                 :content="selectedFolderNames.join('、')"
               >
                 <div class="down-link">
-                  <i class="icon iconfont icon-weifenleiwenjianjia"></i>
+                  <AppIcon
+                    name="icon-weifenleiwenjianjia"
+                    class="iconfont icon"
+                  />
                   <span>{{ displaySelectedFolders }}</span>
                   <span v-if="selectedFolders.length > 2" class="badge">
                     +{{ selectedFolders.length - 2 }}
                   </span>
-                  <i class="icon iconfont icon-zhankai down-icon"></i>
+                  <AppIcon
+                    name="icon-zhankai"
+                    class="iconfont icon down-icon"
+                  />
                   <el-icon
                     v-show="selectedFolders.length > 0"
                     class="close-circle"
@@ -699,9 +715,12 @@ onUnmounted(() => {
                 :content="selectedScoresTooltip"
               >
                 <div class="down-link">
-                  <i class="icon iconfont icon-xingxing"></i>
+                  <AppIcon name="icon-xingxing" class="iconfont icon" />
                   <span>{{ displaySelectedScores }}</span>
-                  <i class="icon iconfont icon-zhankai down-icon"></i>
+                  <AppIcon
+                    name="icon-zhankai"
+                    class="iconfont icon down-icon"
+                  />
                   <el-icon
                     v-show="selectedScores.length > 0"
                     class="close-circle"
@@ -756,10 +775,11 @@ onUnmounted(() => {
           @keyup.enter="filterMaterial"
         >
           <template #suffix>
-            <i
-              class="icon iconfont icon-sousuo search-icon"
+            <AppIcon
+              name="icon-sousuo"
+              class="iconfont icon search-icon"
               @click="filterMaterial"
-            ></i>
+            />
           </template>
         </el-input>
       </div>
@@ -784,44 +804,50 @@ onUnmounted(() => {
             :data-file-url="item.fileUrl"
             @click.stop="clickMaterial(item, $event, index)"
           >
-          <div class="preview">
-            <div v-if="isVideoType(item.fileType)" class="material-video">
-              <div
-                v-if="canPlayVideo(item.fileUrl, item)"
-                class="video-thumbnail"
-              >
-                <video :src="formatProcessUrl(item.fileUrl)" muted loop></video>
-              </div>
-              <div v-else class="video-loading">
-                <div class="video-loading-top">
-                  <i class="icon iconfont icon-shipinbofang"></i>
-                  <span class="tip">{{
-                    t('aigcFileBody.videoUnsupported', '视频格式暂不支持')
-                  }}</span>
-                </div>
-                <span
-                  class="down-tip"
-                  @click.stop="downloadVideo(item.fileUrl)"
+            <div class="preview">
+              <div v-if="isVideoType(item.fileType)" class="material-video">
+                <div
+                  v-if="canPlayVideo(item.fileUrl, item)"
+                  class="video-thumbnail"
                 >
-                  {{ t('aigcFileBody.videoDownload', '下载视频') }}
-                </span>
+                  <video
+                    :src="formatProcessUrl(item.fileUrl)"
+                    muted
+                    loop
+                  ></video>
+                </div>
+                <div v-else class="video-loading">
+                  <div class="video-loading-top">
+                    <AppIcon name="icon-shipinbofang" class="iconfont icon" />
+                    <span class="tip">{{
+                      t('aigcFileBody.videoUnsupported', '视频格式暂不支持')
+                    }}</span>
+                  </div>
+                  <span
+                    class="down-tip"
+                    @click.stop="downloadVideo(item.fileUrl)"
+                  >
+                    {{ t('aigcFileBody.videoDownload', '下载视频') }}
+                  </span>
+                </div>
               </div>
+              <img v-else :src="formatProcessUrl(item.fileUrl)" />
+              <i v-if="selectedUrls.includes(item.fileUrl)" class="num">{{
+                formatNum(item)
+              }}</i>
             </div>
-            <img v-else :src="formatProcessUrl(item.fileUrl)" />
-            <i v-if="selectedUrls.includes(item.fileUrl)" class="num">{{
-              formatNum(item)
-            }}</i>
-          </div>
-          <div class="file-row">
-            <i
-              class="icon iconfont"
-              :class="
-                isVideoType(item.fileType) ? 'icon-shipinbofang' : 'icon-tupian'
-              "
-            ></i>
-            <span class="name">{{ item.fileName }}</span>
-          </div>
-          <el-rate :model-value="item.fileScore || 0" disabled />
+            <div class="file-row">
+              <AppIcon
+                class="icon iconfont"
+                :name="
+                  isVideoType(item.fileType)
+                    ? 'icon-shipinbofang'
+                    : 'icon-tupian'
+                "
+              />
+              <span class="name">{{ item.fileName }}</span>
+            </div>
+            <el-rate :model-value="item.fileScore || 0" disabled />
           </div>
         </div>
 
@@ -1005,7 +1031,11 @@ onUnmounted(() => {
   position: absolute;
   box-sizing: border-box;
   border: 2px solid var(--el-color-primary);
-  background-color: color-mix(in srgb, var(--el-color-primary) 10%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--el-color-primary) 10%,
+    transparent
+  );
   pointer-events: none;
   z-index: 10;
 }

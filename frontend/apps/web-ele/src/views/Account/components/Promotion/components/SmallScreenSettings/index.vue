@@ -3,7 +3,7 @@ import { computed, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, QuestionFilled } from '@element-plus/icons-vue';
+import { ArrowDown, QuestionFilled } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import { hasCloudDevice } from '#/components/Scrcpy/WebAdb/utils';

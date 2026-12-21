@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Loading, VideoCamera } from '@element-plus/icons-vue';
+import { Loading, VideoCamera } from '#/components/AppIcon/element-plus';
 
 import { formatProcessUrl, toProxyUrl } from '#/utils/asset-url';
 import { mediaManager } from '#/utils/mediaResourceManager';
 
+import { getMaterialVideoCoverUrl } from '../utils';
+
 const props = defineProps<{
+  fileType?: string;
   videoUrl: string;
 }>();
 
 const rootRef = ref<HTMLElement>();
-const shouldLoad = ref(false);
 const loading = ref(false);
 const failed = ref(false);
 const videoSrc = ref('');
+const coverSrc = computed(() => getMaterialVideoCoverUrl(props.videoUrl, props.fileType));
 
 let observer: IntersectionObserver | null = null;
 let loadTimer: null | ReturnType<typeof setTimeout> = null;
@@ -28,13 +31,15 @@ function clearLoadTimer() {
   }
 }
 
-function handleVideoReady(video: HTMLVideoElement) {
+function handleVideoReady(event: Event) {
   clearLoadTimer();
   loading.value = false;
-  tryCapture(video);
+  if (event.target instanceof HTMLVideoElement) tryCapture(event.target);
 }
 
-function handleVideoMetadata(video: HTMLVideoElement) {
+function handleVideoMetadata(event: Event) {
+  const video = event.target;
+  if (!(video instanceof HTMLVideoElement)) return;
   // 只加载元数据，再定位到第一帧，避免整段视频并发下载把缩略图拖超时。
   try {
     if (Number.isFinite(video.duration) && video.duration > 0) {
@@ -51,7 +56,14 @@ function handleVideoError() {
   failed.value = true;
 }
 
-function tryCapture(video) {
+function handleCoverReady() {
+  clearLoadTimer();
+  loading.value = false;
+  const url = formatProcessUrl(props.videoUrl) || props.videoUrl;
+  mediaManager.storeFirstFrame(url, coverSrc.value);
+}
+
+function tryCapture(video: HTMLVideoElement) {
   if (video.videoWidth === 0 || video.videoHeight === 0) return;
 
   const canvas = document.createElement('canvas');
@@ -71,11 +83,10 @@ onMounted(() => {
   }
 
   observer = new IntersectionObserver(
-    async (entries) => {
+    (entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer?.disconnect();
       observer = null;
-      shouldLoad.value = true;
       loading.value = true;
       const url = formatProcessUrl(props.videoUrl) || props.videoUrl;
       videoSrc.value = toProxyUrl(url);
@@ -101,16 +112,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="rootRef" class="video-thumbnail">
+    <img
+      v-if="videoSrc && coverSrc && !failed"
+      :src="coverSrc"
+      alt=""
+      @load="handleCoverReady"
+      @error="handleVideoError"
+    />
     <video
-      v-if="videoSrc && !failed"
+      v-else-if="videoSrc && !failed"
       :src="videoSrc"
       muted
       playsinline
       preload="metadata"
-      @loadedmetadata="handleVideoMetadata($event.target)"
-      @loadeddata="handleVideoReady($event.target)"
-      @seeked="handleVideoReady($event.target)"
-      @canplay="handleVideoReady($event.target)"
+      @loadedmetadata="handleVideoMetadata"
+      @loadeddata="handleVideoReady"
+      @seeked="handleVideoReady"
+      @canplay="handleVideoReady"
       @error="handleVideoError"
     />
     <div v-if="loading" class="video_loading">
@@ -118,9 +136,13 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="failed" class="video_loading">
       <el-icon><VideoCamera /></el-icon>
-      <span class="tip">{{ $t('sourceMaterial.videoThumbnail.loadFail') }}</span>
+      <span class="tip">{{
+        $t('sourceMaterial.videoThumbnail.loadFail')
+      }}</span>
     </div>
-    <el-icon v-else-if="!videoSrc" class="video_placeholder"><VideoCamera /></el-icon>
+    <el-icon v-else-if="!videoSrc" class="video_placeholder"
+      ><VideoCamera
+    /></el-icon>
   </div>
 </template>
 
@@ -156,6 +178,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: center;
   align-items: center;
+  img,
   video {
     max-width: 100%;
     max-height: 100%;

@@ -3,7 +3,12 @@ import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowRight, Delete, Folder, Plus } from '@element-plus/icons-vue';
+import {
+  ArrowRight,
+  Delete,
+  Folder,
+  Plus,
+} from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import draggable from 'vuedraggable';
 
@@ -59,7 +64,9 @@ function isActive(node: Record<string, any>) {
 }
 
 function isDragOver(nodeId: number | string) {
-  return currentDragType.value === 'material' && dragOverNodeId.value === nodeId;
+  return (
+    currentDragType.value === 'material' && dragOverNodeId.value === nodeId
+  );
 }
 
 async function handleDragEnd(evt: any) {
@@ -294,94 +301,102 @@ watch(
         :data-parent-id="parentId"
       >
         <template v-if="expanded">
-        <div
-          class="node_content"
-          :class="{
-            active: isActive(node),
-            drag_over: isDragOver(node.id),
-            line: parentId && parentId != '0',
-          }"
-          @drop.prevent="onDrop($event, node)"
-          @dragover.prevent="onDragOver($event, node.id)"
-          @dragenter.prevent="onDragEnter($event, node.id)"
-          @dragleave="onDragLeave"
-        >
-          <el-icon
-            v-if="node.children?.length"
-            class="toggle_icon"
-            :class="{ rotate_down: node.expanded }"
-            @click.stop="node.expanded = !node.expanded"
-          >
-            <ArrowRight />
-          </el-icon>
-
           <div
-            class="node_info"
-            @click.stop="handleNodeClick(node)"
-            @dblclick.stop="enableEdit(node)"
+            class="node_content"
+            :class="{
+              active: isActive(node),
+              drag_over: isDragOver(node.id),
+              line: parentId && parentId != '0',
+            }"
+            @drop.prevent="onDrop($event, node)"
+            @dragover.prevent="onDragOver($event, node.id)"
+            @dragenter.prevent="onDragEnter($event, node.id)"
+            @dragleave="onDragLeave"
           >
-            <el-icon v-if="!node.isEditing" class="folder_icon"><Folder /></el-icon>
-            <el-tooltip
-              v-if="!node.isEditing"
-              placement="right"
-              :show-after="200"
-              :hide-after="0"
+            <el-icon
+              v-if="node.children?.length"
+              class="toggle_icon"
+              :class="{ rotate_down: node.expanded }"
+              @click.stop="node.expanded = !node.expanded"
             >
-              <template #content>
-                {{ node.folderName }}
-                <template v-if="node.fileCount">({{ node.fileCount }})</template>
-              </template>
-              <span class="folder_name">
-                {{ node.folderName }}
-                <template v-if="node.fileCount">({{ node.fileCount }})</template>
-              </span>
-            </el-tooltip>
+              <ArrowRight />
+            </el-icon>
+
+            <div
+              class="node_info"
+              @click.stop="handleNodeClick(node)"
+              @dblclick.stop="enableEdit(node)"
+            >
+              <el-icon v-if="!node.isEditing" class="folder_icon"
+                ><Folder
+              /></el-icon>
+              <el-tooltip
+                v-if="!node.isEditing"
+                placement="right"
+                :show-after="200"
+                :hide-after="0"
+              >
+                <template #content>
+                  {{ node.folderName }}
+                  <template v-if="node.fileCount"
+                    >({{ node.fileCount }})</template
+                  >
+                </template>
+                <span class="folder_name">
+                  {{ node.folderName }}
+                  <template v-if="node.fileCount"
+                    >({{ node.fileCount }})</template
+                  >
+                </span>
+              </el-tooltip>
+              <el-input
+                v-if="node.isEditing"
+                v-model="node.editName"
+                size="small"
+                class="edit_input"
+                :data-edit-input="node.id"
+                @blur="saveEdit(node)"
+                @keyup.enter="keyupEnter(node)"
+              />
+            </div>
+
+            <div class="node_actions">
+              <el-icon class="action_icon" @click.stop="addChild(node)"
+                ><Plus
+              /></el-icon>
+              <el-icon
+                v-if="!node.children?.length"
+                class="action_icon danger"
+                @click.stop="deleteNode(node)"
+              >
+                <Delete />
+              </el-icon>
+            </div>
+          </div>
+
+          <div v-if="node.showAddInput" class="add_input">
             <el-input
-              v-if="node.isEditing"
-              v-model="node.editName"
+              v-model="node.newChildName"
               size="small"
-              class="edit_input"
-              :data-edit-input="node.id"
-              @blur="saveEdit(node)"
-              @keyup.enter="keyupEnter(node)"
+              :data-add-input="node.id"
+              @blur="saveChild(node)"
+              @keydown.enter.prevent="saveChild(node)"
             />
           </div>
 
-          <div class="node_actions">
-            <el-icon class="action_icon" @click.stop="addChild(node)"><Plus /></el-icon>
-            <el-icon
-              v-if="!node.children?.length"
-              class="action_icon danger"
-              @click.stop="deleteNode(node)"
-            >
-              <Delete />
-            </el-icon>
+          <div
+            class="node_children"
+            :class="{
+              line: node.children?.length && node.expanded,
+            }"
+          >
+            <NestedDraggable
+              :list="node.children"
+              :parent-id="node.id"
+              :is-search="isSearch"
+              :expanded="node.expanded"
+            />
           </div>
-        </div>
-
-        <div v-if="node.showAddInput" class="add_input">
-          <el-input
-            v-model="node.newChildName"
-            size="small"
-            :data-add-input="node.id"
-            @blur="saveChild(node)"
-            @keydown.enter.prevent="saveChild(node)"
-          />
-        </div>
-
-        <div
-          class="node_children"
-          :class="{
-            line: node.children?.length && node.expanded,
-          }"
-        >
-          <NestedDraggable
-            :list="node.children"
-            :parent-id="node.id"
-            :is-search="isSearch"
-            :expanded="node.expanded"
-          />
-        </div>
         </template>
       </div>
     </template>

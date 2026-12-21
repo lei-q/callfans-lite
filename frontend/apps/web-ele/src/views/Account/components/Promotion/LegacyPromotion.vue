@@ -32,6 +32,7 @@ import {
   postSystemScheduleCacheHoldApi,
   updateSystemScheduleApi,
 } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import LocationForm from '#/components/LocationForm/index.vue';
 import ResolutionRatio from '#/components/ResolutionRatio/index.vue';
 import RightArrowCollapse from '#/components/RightArrowCollapse/index.vue';
@@ -692,7 +693,11 @@ const NODE_SLOT_MS = 10 * 60 * 1000;
 async function loadBoardSlotStates() {
   const accountIds = taskScopeAccountIds.value;
   // 没有账号或还没拿到日历时间窗口时不查，避免发一个没有起止时间的请求
-  if (!accountIds.length || rangeStartMs.value == null || rangeEndMs.value == null) {
+  if (
+    !accountIds.length ||
+    rangeStartMs.value == null ||
+    rangeEndMs.value == null
+  ) {
     boardSlotStates.value = { locked: [], occupied: [] };
     return;
   }
@@ -731,7 +736,10 @@ async function loadBoardSlotStates() {
   };
 }
 
-function goTaskManage(payload?: { accountId?: number | string; deviceIp?: string }) {
+function goTaskManage(payload?: {
+  accountId?: number | string;
+  deviceIp?: string;
+}) {
   const devices: Array<{ deviceId: number | string; deviceIp?: string }> = [];
   for (const row of accountRows.value) {
     const checked = selectedAccountIds.value.some(
@@ -745,7 +753,8 @@ function goTaskManage(payload?: { accountId?: number | string; deviceIp?: string
   if (!devices.length && payload) {
     const hit = accountRows.value.find(
       (row) =>
-        (payload.accountId != null && (row.id ?? row.accountId) == payload.accountId) ||
+        (payload.accountId != null &&
+          (row.id ?? row.accountId) == payload.accountId) ||
         (payload.deviceIp && row.deviceIp === payload.deviceIp),
     );
     if (hit?.deviceId) {
@@ -1080,8 +1089,7 @@ async function setScropt(params: Record<string, unknown>) {
     const targets = promotionScrcpyStore.checkDeviceList
       .filter(
         (el: any) =>
-          el?.check ||
-          promotionScrcpyStore.largeDeviceIds.has(el.deviceId),
+          el?.check || promotionScrcpyStore.largeDeviceIds.has(el.deviceId),
       )
       .map((el: any) => ({
         deviceId: el.deviceId,
@@ -1112,7 +1120,8 @@ async function setScropt(params: Record<string, unknown>) {
   for (const el of promotionScrcpyStore.checkDeviceList) {
     const checked =
       el?.check ||
-      (el.deviceId != null && promotionScrcpyStore.largeDeviceIds.has(el.deviceId));
+      (el.deviceId != null &&
+        promotionScrcpyStore.largeDeviceIds.has(el.deviceId));
     if (!checked) continue;
 
     const viewer = resolveViewerKind(el as any);
@@ -1162,7 +1171,7 @@ async function setScropt(params: Record<string, unknown>) {
       ) {
         const name =
           promotionScrcpyStore.checkDeviceList.find(
-                (d) => resolveCloudDeviceId(d) === item.deviceId,
+            (d) => resolveCloudDeviceId(d) === item.deviceId,
           )?.deviceName || String(item.deviceId);
         failedNames.push(name);
       }
@@ -1491,7 +1500,10 @@ defineExpose({ open, close });
           type="warning"
         >
           <template #title>
-            <i class="icon iconfont icon-down schedule-sign-icon"></i>
+            <AppIcon
+              name="icon-down"
+              class="iconfont icon schedule-sign-icon"
+            />
             <span>{{ $t('task.scheduleSign') }}</span>
           </template>
         </el-alert>

@@ -9,6 +9,7 @@ import {
   patchProjectionDeviceUpdate,
   refreshProjectionDevices,
 } from '#/api/projection-matrix';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { useProjectionMatrixStore } from '#/store';
 import { isDeviceUpdateRowOk } from '#/utils/device-update-response';
 
@@ -121,11 +122,12 @@ async function oneClick(operation: string) {
   <ul class="hover-header">
     <li v-for="item in menuItems" :key="item.key">
       <el-tooltip placement="top" :show-after="120" :content="$t(item.title)">
-        <i
+        <AppIcon
           class="icon iconfont"
-          :class="[item.icon, { 'is-disabled': isActionDisabled(item.key) }]"
+          :class="{ 'is-disabled': isActionDisabled(item.key) }"
+          :name="item.icon"
           @click.stop="oneClick(item.key)"
-        ></i>
+        />
       </el-tooltip>
     </li>
   </ul>

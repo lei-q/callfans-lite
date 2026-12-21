@@ -6,7 +6,7 @@ import { useNoticeDeepLinkFilter } from '#/composables/useNoticeDeepLinkFilter';
 
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
-import { ArrowDown } from '@element-plus/icons-vue';
+import { ArrowDown } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
@@ -149,7 +149,8 @@ function syncDictOptions() {
 }
 
 function formatText(prop: 'planScope' | 'planState', value?: string) {
-  const source = prop === 'planScope' ? planScopeOptions.value : planStateOptions.value;
+  const source =
+    prop === 'planScope' ? planScopeOptions.value : planStateOptions.value;
   return (
     source.find((item) => item.name === value)?.content ||
     (prop === 'planState' ? planStateText(value) : value) ||
@@ -202,7 +203,10 @@ async function edit(row: Partial<PlanRow> = {}, type = '') {
   const response: any = await getSystemPlanDetailApi({ planId: row.id });
   const detail = response?.data ?? response ?? {};
   const schedules =
-    detail.planSchedules ?? detail.taskSchedules ?? detail.planScheduleList ?? [];
+    detail.planSchedules ??
+    detail.taskSchedules ??
+    detail.planScheduleList ??
+    [];
   const params = {
     ...detail,
     planId: detail.id ?? detail.planId,
@@ -213,12 +217,19 @@ async function edit(row: Partial<PlanRow> = {}, type = '') {
 }
 
 async function statusEvent(row: PlanRow, planState: 'OBSOLETE' | 'PUBLISH') {
-  const titleKey = planState === 'PUBLISH' ? 'planned.confirmPublish' : 'planned.confirmObsolete';
-  await ElMessageBox.confirm(`${$t(titleKey)}：${row.planName}`, $t('common.prompt'), {
-    cancelButtonText: $t('common.no'),
-    confirmButtonText: $t('common.yes'),
-    type: 'warning',
-  });
+  const titleKey =
+    planState === 'PUBLISH'
+      ? 'planned.confirmPublish'
+      : 'planned.confirmObsolete';
+  await ElMessageBox.confirm(
+    `${$t(titleKey)}：${row.planName}`,
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
   try {
     const response: any = await updateSystemPlanApi({
       planId: row.id,
@@ -226,7 +237,9 @@ async function statusEvent(row: PlanRow, planState: 'OBSOLETE' | 'PUBLISH') {
     });
     ElMessage.success($t('common.operationSuccess'));
     await refreshList();
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 function handleMoreCommand(row: PlanRow, command: string) {
@@ -238,16 +251,22 @@ function handleMoreCommand(row: PlanRow, command: string) {
 }
 
 async function copyEvent(row: PlanRow) {
-  await ElMessageBox.confirm(`${$t('planned.confirmCopy')}：${row.planName}`, $t('common.prompt'), {
-    cancelButtonText: $t('common.no'),
-    confirmButtonText: $t('common.yes'),
-    type: 'warning',
-  });
+  await ElMessageBox.confirm(
+    `${$t('planned.confirmCopy')}：${row.planName}`,
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
   try {
     const response: any = await copySystemPlanApi(row.id);
     ElMessage.success($t('common.operationSuccess'));
     await refreshList();
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 async function deleteByIds(planIds: Array<number | string>) {
@@ -255,15 +274,21 @@ async function deleteByIds(planIds: Array<number | string>) {
     const response: any = await deleteSystemPlanApi({ planIds });
     ElMessage.success($t('common.operationSuccess'));
     await refreshList();
-  } catch { /* error toasted by interceptor */ }
+  } catch {
+    /* error toasted by interceptor */
+  }
 }
 
 async function deleteOne(row: PlanRow) {
-  await ElMessageBox.confirm(`${$t('planned.confirmDelete')}：${row.planName}`, $t('common.prompt'), {
-    cancelButtonText: $t('common.no'),
-    confirmButtonText: $t('common.yes'),
-    type: 'warning',
-  });
+  await ElMessageBox.confirm(
+    `${$t('planned.confirmDelete')}：${row.planName}`,
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
   await deleteByIds([row.id]);
 }
 
@@ -273,11 +298,15 @@ async function deleteBatch() {
     ElMessage.warning($t('planned.pleaseSelectPlan'));
     return;
   }
-  await ElMessageBox.confirm($t('planned.confirmDeleteBatch'), $t('common.prompt'), {
-    cancelButtonText: $t('common.no'),
-    confirmButtonText: $t('common.yes'),
-    type: 'warning',
-  });
+  await ElMessageBox.confirm(
+    $t('planned.confirmDeleteBatch'),
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
   await deleteByIds(rows.map((item) => item.id));
 }
 
@@ -336,11 +365,7 @@ onMounted(async () => {
           >
             {{ relationNames(row) }}
           </span>
-          <el-button
-            link
-            type="primary"
-            @click.stop="viewBindInfo(row)"
-          >
+          <el-button link type="primary" @click.stop="viewBindInfo(row)">
             {{ $t('common.more') }}
           </el-button>
         </div>
@@ -497,4 +522,3 @@ onMounted(async () => {
   margin-left: 0;
 }
 </style>
-

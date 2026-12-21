@@ -67,4 +67,9 @@ public class DynamicFormVO extends BaseProfile {
      * 业务场景（多选，后端枚举 PROJECT_BUSINESS 编码；历史数据为「直播间运营」）
      */
     private List<String> bizTypes;
+
+    /**
+     * 脚本执行优先级（1 最高 ~ 7 最低，默认 4）
+     */
+    private Integer priority;
 }

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, getCurrentInstance, ref } from 'vue';
 
-import { QuestionFilled } from '@element-plus/icons-vue';
+import { QuestionFilled } from '#/components/AppIcon/element-plus';
 
 import DynamicTextarea from '#/components/Textarea/index.vue';
 import UploadForm from '#/components/upload/uploadForm.vue';
@@ -153,9 +153,7 @@ const complianceInputRef = ref<any>();
 
 /** 点击风险片段时选中单行输入框内对应区间 */
 function onComplianceLocate(range: { end: number; start: number }) {
-  const input = complianceInputRef.value?.input as
-    | HTMLInputElement
-    | undefined;
+  const input = complianceInputRef.value?.input as HTMLInputElement | undefined;
   if (!input) return;
   input.focus();
   input.setSelectionRange(range.start, range.end);
@@ -292,7 +290,16 @@ function onComplianceLocate(range: { end: number; start: number }) {
             :value="op[item.valueKey || 'value']"
           >
             <div class="select-option-row">
-              <span v-if="op.logoPath ?? op.logo" class="select-option-logo">
+              <el-avatar
+                v-if="item.defaultOptionLogo"
+                :src="formatProcessUrl(op.logoPath ?? op.logo)"
+                :size="18"
+                shape="square"
+                class="select-option-logo"
+              >
+                <img :src="item.defaultOptionLogo" alt="" />
+              </el-avatar>
+              <span v-else-if="op.logoPath ?? op.logo" class="select-option-logo">
                 <img :src="formatProcessUrl(op.logoPath ?? op.logo)" alt="" />
               </span>
               <span>{{ op[item.labelKey || 'label'] }}</span>

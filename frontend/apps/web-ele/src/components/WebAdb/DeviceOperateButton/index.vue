@@ -5,7 +5,7 @@ import {
   Menu,
   RefreshRight,
   House,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 
 import { $t } from '@vben/locales';
 

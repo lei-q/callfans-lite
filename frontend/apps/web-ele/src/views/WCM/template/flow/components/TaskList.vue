@@ -5,7 +5,11 @@ import { inject, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 import { $t } from '@vben/locales';
-import { ArrowLeft, ArrowRight, Delete } from '@element-plus/icons-vue';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Delete,
+} from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import {

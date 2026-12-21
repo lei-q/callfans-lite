@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useId } from 'vue';
 
-import { ArrowDown } from '@element-plus/icons-vue';
+import { ArrowDown } from '#/components/AppIcon/element-plus';
 
 const props = withDefaults(
   defineProps<{

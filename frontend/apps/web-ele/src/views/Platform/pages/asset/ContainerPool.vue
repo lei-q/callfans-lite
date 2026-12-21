@@ -20,6 +20,7 @@ import {
   lockAssetDeviceApi,
   resetAssetContainerApi,
 } from '#/api/core/platform-asset';
+import { deviceIpDisplay } from '#/utils/device-ip-display';
 
 import DedicatedLineDialog from './container-pool/DedicatedLineDialog.vue';
 import DeviceGroupDialog from './container-pool/DeviceGroupDialog.vue';
@@ -636,7 +637,11 @@ onMounted(() => {
         />
         <el-table-column label="录入时间" min-width="160" prop="inputTime" />
         <el-table-column label="所属芯片" min-width="110" prop="chip" />
-        <el-table-column label="设备IP" min-width="130" prop="deviceIp" />
+        <el-table-column label="设备IP" min-width="130" prop="deviceIp">
+            <template #default="{ row }">
+              {{ deviceIpDisplay(row.deviceIp, row.chip) }}
+            </template>
+          </el-table-column>
         <el-table-column label="ROM版本" min-width="100" prop="romVersion" />
         <el-table-column label="手机品牌" min-width="100" prop="phoneBrand" />
         <el-table-column label="手机型号" min-width="110" prop="phoneModel" />

@@ -17,7 +17,7 @@ import {
   CircleCloseFilled,
   QuestionFilled,
   RefreshRight,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 import { storeToRefs } from 'pinia';
 
@@ -26,6 +26,7 @@ import {
   putMaterialBatchCallbackApi,
   putMaterialScoreApi,
 } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import MediaPreview from '#/components/MediaPreview/MediaPreview.vue';
 import { useSourceMaterialStore } from '#/store';
 import { formatProcessUrl, toProxyUrl } from '#/utils/asset-url';
@@ -35,8 +36,7 @@ import { trailingThrottle } from '#/utils/throttle';
 import DetailWrap from '../Detail/index.vue';
 import SplitPane from '../SplitPane/index.vue';
 import VideoThumbnail from '../VideoThumbnail/index.vue';
-
-const VIDEO_TYPES = ['mp4', 'mov', 'avi', 'wmv', 'flv', 'webm', 'mkv'];
+import { getMaterialVideoCoverUrl, isMaterialVideo } from '../utils';
 
 const handleDragItem = inject<(ids: Array<number | string>) => void>(
   'handleDragItem',
@@ -85,6 +85,12 @@ const materialSliderMin = 150;
 const contentBoxRef = ref<HTMLElement>();
 const folderTreeRef = ref();
 const mediaPreviewRef = ref<InstanceType<typeof MediaPreview>>();
+const previewMaterials = computed(() =>
+  materialList.value.map((item) => ({
+    ...item,
+    videoCoverUrl: getMaterialVideoCoverUrl(item.fileUrl, item.fileType),
+  })),
+);
 /** 图片对象缺失时记录 id，避免只显示浏览器默认的破图图标 */
 const failedImageIds = ref<Set<string>>(new Set());
 
@@ -157,8 +163,7 @@ const filteredFolderTree = computed(() => {
       }
       return null;
     };
-    filteredTree =
-      findNodeById(folderTree.value, folderActive.value.id) || [];
+    filteredTree = findNodeById(folderTree.value, folderActive.value.id) || [];
   }
   if (folderSearchKeyword.value.trim()) {
     const keyword = folderSearchKeyword.value.toLowerCase().trim();
@@ -168,7 +173,10 @@ const filteredFolderTree = computed(() => {
       nodes
         .map((node) => {
           if (node.folderName?.toLowerCase().includes(keyword)) {
-            return { ...node, children: node.children ? [...node.children] : [] };
+            return {
+              ...node,
+              children: node.children ? [...node.children] : [],
+            };
           }
           if (node.children?.length) {
             const filteredChildren = filterTreeByKeyword(node.children);
@@ -248,8 +256,8 @@ function setupLazyLoad(el: HTMLElement) {
       const img = entry.target.querySelector('img');
       if (img?.dataset.src) {
         const url = img.dataset.src;
-        img.src = url;                     // 代理路径 → Vite → 素材
-        mediaManager.preload(url);         // 同一 URL → HTTP 缓存去重
+        img.src = url; // 代理路径 → Vite → 素材
+        mediaManager.preload(url); // 同一 URL → HTTP 缓存去重
         img.removeAttribute('data-src');
       }
       obs.unobserve(entry.target);
@@ -637,7 +645,9 @@ const setFileScoreAllFn = trailingThrottle(async (score: number) => {
 
 function toggleTag(labelName: string) {
   lastSelectedIndex.value = -1;
-  const tagObj = materialTagList.value.find((tag) => tag.labelName === labelName);
+  const tagObj = materialTagList.value.find(
+    (tag) => tag.labelName === labelName,
+  );
   if (!tagObj) return;
   const currentTagIds = [...storeSelectedTagIds.value];
   const index = currentTagIds.indexOf(tagObj.id);
@@ -688,7 +698,9 @@ function handleReachEnd(index: number) {
   }
 }
 
-function closeCheck(key: 'selectedFolders' | 'selectedScores' | 'selectedTags') {
+function closeCheck(
+  key: 'selectedFolders' | 'selectedScores' | 'selectedTags',
+) {
   if (key === 'selectedFolders') {
     store.setSelectedFolders([]);
     folderSearchKeyword.value = '';
@@ -708,7 +720,9 @@ function closeCheck(key: 'selectedFolders' | 'selectedScores' | 'selectedTags') 
 async function materialReload(row: Record<string, any>) {
   await putMaterialBatchCallbackApi({ ids: [row.id] });
   ElMessage.success($t('sourceMaterial.body.successMessage'));
-  store.setMaterialList(materialList.value.filter((item) => item.id !== row.id));
+  store.setMaterialList(
+    materialList.value.filter((item) => item.id !== row.id),
+  );
   store.setCheckMaterials([]);
   store.setCheckMaterialIds([]);
   await store.getMaterialTypeTotal();
@@ -719,13 +733,17 @@ function resizeSplit(val: number) {
   store.setSplitPaneDefaultPercent(val);
 }
 
-watch(isTypeOrFolderTree, (val) => {
-  if (val !== '-') {
-    initSearchQuery();
-    clearSelection();
-    nextTick(() => filterMaterial());
-  }
-}, { immediate: true });
+watch(
+  isTypeOrFolderTree,
+  (val) => {
+    if (val !== '-') {
+      initSearchQuery();
+      clearSelection();
+      nextTick(() => filterMaterial());
+    }
+  },
+  { immediate: true },
+);
 
 watch(materialList, () => observeLazyItems(), { flush: 'post' });
 
@@ -781,21 +799,21 @@ onBeforeUnmount(() => {
                       :content="selectedTags.join('、')"
                     >
                       <div class="down_link">
-                        <i class="icon iconfont icon-biaoqian"></i>
+                        <AppIcon name="icon-biaoqian" class="iconfont icon" />
                         <span>{{ displaySelectedTags }}</span>
                         <span v-if="selectedTags.length > 2" class="badge">
                           +{{ selectedTags.length - 2 }}
                         </span>
                         <el-icon class="down_icon"><ArrowDown /></el-icon>
-                      <el-icon
-                        v-show="selectedTags.length"
-                        class="close_circle"
-                        @click.stop="closeCheck('selectedTags')"
-                      >
-                        <CircleCloseFilled />
-                      </el-icon>
-                    </div>
-                  </el-tooltip>
+                        <el-icon
+                          v-show="selectedTags.length"
+                          class="close_circle"
+                          @click.stop="closeCheck('selectedTags')"
+                        >
+                          <CircleCloseFilled />
+                        </el-icon>
+                      </div>
+                    </el-tooltip>
                   </span>
                 </template>
                 <div class="dropdown_menu" @click.stop>
@@ -803,10 +821,12 @@ onBeforeUnmount(() => {
                     <el-input
                       v-model="tagSearchKeyword"
                       size="small"
-                    :placeholder="$t('sourceMaterial.body.searchTagPlaceholder')"
-                    clearable
-                    @click.stop
-                  />
+                      :placeholder="
+                        $t('sourceMaterial.body.searchTagPlaceholder')
+                      "
+                      clearable
+                      @click.stop
+                    />
                   </div>
                   <div v-show="materialTagList.length" class="current_menu">
                     <div
@@ -841,7 +861,10 @@ onBeforeUnmount(() => {
                       :content="selectedFolderNames.join('、')"
                     >
                       <div class="down_link">
-                        <i class="icon iconfont icon-weifenleiwenjianjia"></i>
+                        <AppIcon
+                          name="icon-weifenleiwenjianjia"
+                          class="iconfont icon"
+                        />
                         <span>{{ displaySelectedFolders }}</span>
                         <span v-if="selectedFolders.length > 2" class="badge">
                           +{{ selectedFolders.length - 2 }}
@@ -902,7 +925,7 @@ onBeforeUnmount(() => {
                         :content="displaySelectedScores"
                       >
                         <div class="down_link">
-                          <i class="icon iconfont icon-xingxing"></i>
+                          <AppIcon name="icon-xingxing" class="iconfont icon" />
                           <span>{{ displaySelectedScores }}</span>
                           <el-icon class="down_icon"><ArrowDown /></el-icon>
                           <el-icon
@@ -916,7 +939,7 @@ onBeforeUnmount(() => {
                     </template>
                     <template v-else>
                       <div class="down_link">
-                        <i class="icon iconfont icon-xingxing"></i>
+                        <AppIcon name="icon-xingxing" class="iconfont icon" />
                         <span>{{ displaySelectedScores }}</span>
                         <el-icon class="down_icon"><ArrowDown /></el-icon>
                       </div>
@@ -959,7 +982,9 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="slider_wrap">
-            <div class="label">{{ $t('sourceMaterial.body.materialWidth') }}</div>
+            <div class="label">
+              {{ $t('sourceMaterial.body.materialWidth') }}
+            </div>
             <el-slider
               v-model="materialSliderWidth"
               :max="materialSliderMax"
@@ -998,7 +1023,8 @@ onBeforeUnmount(() => {
             >
               <div class="file_url_box" data-lazy>
                 <VideoThumbnail
-                  v-if="VIDEO_TYPES.includes(item.fileType)"
+                  v-if="isMaterialVideo(item.fileType)"
+                  :file-type="item.fileType"
                   :video-url="item.fileUrl"
                 />
                 <img
@@ -1064,9 +1090,11 @@ onBeforeUnmount(() => {
 
             <div v-if="!materialList.length" class="result_box">
               <div class="img_box">
-                <i class="icon iconfont icon-wenjianjia"></i>
+                <AppIcon name="icon-wenjianjia" class="iconfont icon" />
               </div>
-              <div class="text1">{{ $t('sourceMaterial.body.awesomeTitle') }}</div>
+              <div class="text1">
+                {{ $t('sourceMaterial.body.awesomeTitle') }}
+              </div>
               <div class="text2">{{ formatText }}</div>
             </div>
           </div>
@@ -1080,7 +1108,7 @@ onBeforeUnmount(() => {
 
     <MediaPreview
       ref="mediaPreviewRef"
-      :media-list="materialList"
+      :media-list="previewMaterials"
       @reach-end="handleReachEnd"
     />
   </div>
@@ -1472,7 +1500,7 @@ onBeforeUnmount(() => {
   :deep(.el-rate) {
     height: auto;
     margin-top: 12px;
-    --el-rate-icon-size:18px;
+    --el-rate-icon-size: 18px;
     --el-rate-icon-margin: 8px;
   }
 
@@ -1484,7 +1512,11 @@ onBeforeUnmount(() => {
   position: absolute;
   box-sizing: border-box;
   border: 2px solid var(--el-color-primary);
-  background-color: color-mix(in srgb, var(--el-color-primary) 10%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--el-color-primary) 10%,
+    transparent
+  );
   pointer-events: none;
   z-index: 100;
 }
@@ -1544,11 +1576,7 @@ html.dark {
       var(--el-color-primary) 22%,
       var(--el-bg-color)
     );
-    border-color: color-mix(
-      in srgb,
-      var(--el-color-primary) 40%,
-      transparent
-    );
+    border-color: color-mix(in srgb, var(--el-color-primary) 40%, transparent);
 
     .down_link {
       color: var(--el-color-primary-light-3);

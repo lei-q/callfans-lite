@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 
-import { Search } from '@element-plus/icons-vue';
+import { Search } from '#/components/AppIcon/element-plus';
 
 import { $t } from '@vben/locales';
 import { preferences } from '@vben/preferences';
@@ -274,7 +274,8 @@ function statusMeta(deviceStatus?: string) {
               <el-tabs v-model="activeAppTab" class="app-source-tabs">
                 <el-tab-pane name="official">
                   <template #label>
-                    {{ $t('upload.tabScriptAdapted') }} · {{ scriptAdaptedTotal }}
+                    {{ $t('upload.tabScriptAdapted') }} ·
+                    {{ scriptAdaptedTotal }}
                   </template>
                 </el-tab-pane>
                 <el-tab-pane name="team">

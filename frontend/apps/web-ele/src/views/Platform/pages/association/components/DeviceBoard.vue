@@ -12,6 +12,8 @@ import {
   unbindAssetProxyApi,
 } from '#/api/core/platform-asset';
 
+import { deviceIpDisplay } from '#/utils/device-ip-display';
+
 import { colorClass, enumOptions, logoUrl, useCardPager } from './common';
 
 const props = defineProps<{
@@ -761,7 +763,7 @@ onMounted(() => {
             :title="d.riskTip"
           ></span>
           <span v-if="d.isTop" class="pin">置顶</span>
-          <div class="ip">{{ d.deviceIp }}</div>
+          <div class="ip">{{ deviceIpDisplay(d.deviceIp, d.chip) }}</div>
           <div class="row">
             <span class="k">分组:</span
             ><span class="v">{{ (d.suiteNames || []).join(',') }}</span>
@@ -849,7 +851,11 @@ onMounted(() => {
             >
           </template>
         </el-table-column>
-        <el-table-column label="设备IP" min-width="120" prop="deviceIp" />
+        <el-table-column label="设备IP" min-width="120" prop="deviceIp">
+          <template #default="{ row }">
+            {{ deviceIpDisplay(row.deviceIp, row.chip) }}
+          </template>
+        </el-table-column>
         <el-table-column label="分组信息" min-width="100">
           <template #default="{ row }">
             {{ (row.suiteNames || []).join(',') }}

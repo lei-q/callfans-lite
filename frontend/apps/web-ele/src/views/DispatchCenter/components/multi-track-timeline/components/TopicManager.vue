@@ -10,7 +10,7 @@ import {
 } from 'vue';
 import { $t } from '@vben/locales';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Delete, Edit, Message } from '@element-plus/icons-vue';
+import { Delete, Edit, Message } from '#/components/AppIcon/element-plus';
 import draggable from 'vuedraggable';
 
 import type { TopicItem, TagItem } from '../types/event-form';

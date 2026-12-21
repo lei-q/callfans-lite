@@ -28,4 +28,11 @@ public class InstallAppReq extends BaseEntity {
      *安装资源路径ID(直接安装时赋值)
      */
     private String filePathId;
+
+    /**
+     * 安装成功后是否自动授予运行时权限(一次性操作)。
+     * <p>默认开启：不传或 true = 授权，仅显式 false 时跳过。
+     * <p>前端无需传此字段，保留仅为运维降级用。
+     */
+    private Boolean autoGrantPermission;
 }

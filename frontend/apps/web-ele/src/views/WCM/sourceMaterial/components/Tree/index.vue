@@ -3,7 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Plus, QuestionFilled } from '@element-plus/icons-vue';
+import { Plus, QuestionFilled } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import { postMaterialFolderTreeAddApi } from '#/api';

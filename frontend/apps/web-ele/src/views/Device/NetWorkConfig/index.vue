@@ -15,7 +15,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 
-import { ArrowDown } from '@element-plus/icons-vue';
+import { ArrowDown } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';

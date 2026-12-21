@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Delete, Plus } from '@element-plus/icons-vue';
+import { Delete, Plus } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {
@@ -17,7 +17,12 @@ import {
 import { useDictStore, useSourceMaterialStore } from '#/store';
 import { trailingThrottle } from '#/utils/throttle';
 
-type ColumnItem = { content?: string; label?: string; name?: string; prop?: string };
+type ColumnItem = {
+  content?: string;
+  label?: string;
+  name?: string;
+  prop?: string;
+};
 
 const dictStore = useDictStore();
 const store = useSourceMaterialStore();

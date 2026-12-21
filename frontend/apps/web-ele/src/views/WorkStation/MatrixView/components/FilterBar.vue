@@ -5,7 +5,7 @@ import { inject } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp } from '#/components/AppIcon/element-plus';
 
 import { useDictStore } from '#/store';
 

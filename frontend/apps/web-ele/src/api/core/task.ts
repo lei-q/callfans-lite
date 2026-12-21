@@ -61,6 +61,10 @@ export interface TaskCancelParams {
   id: number;
 }
 
+export interface TaskBatchCancelParams {
+  taskIds: number[];
+}
+
 export interface TaskExecuteParams {
   child?: Record<string, any>;
   id: number;
@@ -226,6 +230,11 @@ export async function executeTaskApi(data: TaskExecuteParams) {
 
 export async function cancelTaskApi(data: TaskCancelParams) {
   return socialClient.post('/task/log/cancel', data);
+}
+
+/** 批量取消任务，返回取消失败的任务数量 */
+export async function batchCancelTaskApi(data: TaskBatchCancelParams) {
+  return socialClient.post('/task/log/batchCancel', data);
 }
 
 export async function deleteTaskApi(data: TaskDeleteParams) {

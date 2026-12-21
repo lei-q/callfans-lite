@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpRange;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -45,6 +46,8 @@ public class UploadFile {
     private OssUtil ossUtil;
     @Resource
     private OssConfig ossConfig;
+    @Resource
+    private VideoCoverService videoCoverService;
 
     @Value("${guyuan.view_url:https://10.0.3.223:8045/social/oss/view/}")
     private String view_url;
@@ -105,61 +108,68 @@ public class UploadFile {
 
     @GetMapping({"/view/{imgName}"})
     public void view(@PathVariable String imgName, HttpServletRequest request, HttpServletResponse response) throws Exception {
-        OpenedObject opened;
+        StoredObject object;
         try {
-            opened = openObject(imgName);
+            object = findObject(imgName);
         } catch (Exception e) {
-            // 文件不存在（例如导入的应用图标没有随数据带过来）：图片类请求返回占位图，而不是 JSON 错误导致页面里出现一排破图
+            writePreviewError(imgName, response, e);
+            return;
+        }
+        if (object == null) {
             if (imgName.matches("(?i).+\\.(png|jpe?g|gif|webp|svg)$")) {
+                // 文件不存在（例如导入的应用图标没有随数据带过来）：图片类请求返回占位图，而不是 JSON 错误导致页面里出现一排破图
                 byte[] svg = PLACEHOLDER_SVG.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 response.setContentType("image/svg+xml");
                 response.setHeader("Cache-Control", "no-store");
                 response.getOutputStream().write(svg);
                 return;
             }
-            response.setStatus(404);
+            writePreviewError(imgName, response, null);
             return;
         }
-        long total = opened.size;
+        if ("cover".equals(request.getParameter("preview"))) {
+            writeVideoCover(imgName, object, response);
+            return;
+        }
+        long total = object.size();
         long start = 0;
-        long end = total > 0 ? total - 1 : 0;
+        long end = total - 1;
         boolean partial = false;
 
         String range = request.getHeader("Range");
-        if (total > 0 && range != null && range.startsWith("bytes=")) {
-            String spec = range.substring("bytes=".length()).split(",")[0].trim();
-            String[] parts = spec.split("-", 2);
+        if (range != null && range.startsWith("bytes=")) {
             try {
-                if (parts[0].isEmpty() && parts.length > 1) {
-                    long suffix = Long.parseLong(parts[1]);
-                    start = Math.max(0, total - suffix);
-                } else {
-                    start = Long.parseLong(parts[0]);
-                    if (parts.length > 1 && !parts[1].isEmpty()) {
-                        end = Long.parseLong(parts[1]);
+                List<HttpRange> ranges = HttpRange.parseRanges(range);
+                if (ranges.size() == 1) {
+                    start = ranges.get(0).getRangeStart(total);
+                    end = ranges.get(0).getRangeEnd(total);
+                    if (start < 0 || start > end || start >= total) {
+                        throw new IllegalArgumentException("Range exceeds object size");
                     }
+                    partial = true;
                 }
-                if (start < 0) start = 0;
-                if (end >= total) end = total - 1;
-                if (start > end) start = 0;
-                partial = true;
-            } catch (NumberFormatException ignored) {
-                // 非法 Range 按完整文件返回
+            } catch (IllegalArgumentException e) {
+                response.setStatus(HttpServletResponse.SC_REQUESTED_RANGE_NOT_SATISFIABLE);
+                response.setHeader("Content-Range", "bytes */" + total);
+                return;
             }
         }
 
-        InputStream stream = partial
-                ? ossUtil.getObject(opened.bucket, imgName, start, end - start + 1)
-                : opened.stream;
+        InputStream stream;
+        try {
+            stream = partial ? ossUtil.getObject(object.bucket(), imgName, start, end - start + 1)
+                    : ossUtil.getObject(object.bucket(), imgName);
+        } catch (Exception e) {
+            writePreviewError(imgName, response, e);
+            return;
+        }
         try (InputStream fileInputStream = stream) {
             response.setContentType(resolveContentType(imgName));
             response.setCharacterEncoding("UTF-8");
             // 预览：内联展示，不触发浏览器下载
             response.setHeader("Content-Disposition", "inline");
             response.setHeader("Accept-Ranges", "bytes");
-            if (total > 0) {
-                response.setHeader("Content-Length", String.valueOf(partial ? end - start + 1 : total));
-            }
+            response.setContentLengthLong(partial ? end - start + 1 : total);
             if (partial) {
                 response.setStatus(HttpServletResponse.SC_PARTIAL_CONTENT);
                 response.setHeader("Content-Range", "bytes " + start + "-" + end + "/" + total);
@@ -168,57 +178,79 @@ public class UploadFile {
         }
     }
 
+    private void writeVideoCover(String name, StoredObject object, HttpServletResponse response) throws IOException {
+        String format = switch (FilenameUtils.getExtension(name).toLowerCase(Locale.ROOT)) {
+            case "avi" -> "avi";
+            case "wmv" -> "asf";
+            default -> null;
+        };
+        if (format == null) {
+            response.setStatus(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
+            return;
+        }
+        byte[] cover;
+        try {
+            cover = videoCoverService.getCover(object.bucket(), name, object.etag(), format);
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            writePreviewError(name, response, e);
+            return;
+        }
+        response.setContentType(MediaType.IMAGE_JPEG_VALUE);
+        response.setContentLength(cover.length);
+        response.getOutputStream().write(cover);
+    }
+
+    private void writePreviewError(String objectName, HttpServletResponse response, Exception error) {
+        response.setHeader("Cache-Control", "no-store");
+        if (error == null) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+        } else {
+            log.warn("素材预览读取 OSS 失败，object={}", objectName, error);
+            response.setStatus(HttpServletResponse.SC_BAD_GATEWAY);
+        }
+    }
+
     /**
      * 按「业务桶 → 截图桶 → 任务文档桶」的顺序查找对象。
      * 截图/视频存在 task-screenshot-bucket，任务过程文档存在 task-documents-bucket，
      * 预览与下载需要同时兼容，否则文档会因桶不一致报 NoSuchKey。
      */
-    private OpenedObject openObject(String objectName) {
+    private StoredObject findObject(String objectName) throws Exception {
         // RPA_DOC_* 是任务过程文档，优先查文档桶，避免每次预览都先打两次空请求
         String[] buckets = objectName.startsWith("RPA_DOC_")
                 ? new String[]{documentBucketName, ossConfig.getBucketName(), screenshotBucketName}
                 : new String[]{ossConfig.getBucketName(), screenshotBucketName, documentBucketName};
-        for (String bucket : buckets) {
-            if (StrUtil.isNotBlank(bucket) && ossUtil.isObjectExist(bucket, objectName)) {
-                return new OpenedObject(ossUtil.getObject(bucket, objectName), bucket, objectSize(bucket, objectName));
-            }
+        for (String bucket : new LinkedHashSet<>(Arrays.asList(buckets))) {
+            if (StrUtil.isBlank(bucket)) continue;
+            OssUtil.ObjectStat stat = ossUtil.statObject(bucket, objectName);
+            if (stat != null) return new StoredObject(bucket, stat.size(), stat.etag());
         }
-        throw new BusinessException("文件不存在或已被清理: " + objectName);
+        return null;
     }
 
-    /** 对象大小用于 Content-Length / Range，取不到时返回 -1，退化为完整流输出。 */
-    private long objectSize(String bucket, String objectName) {
-        try {
-            for (var item : ossUtil.getAllObjectsByPrefix(bucket, objectName, true)) {
-                if (objectName.equals(item.objectName())) {
-                    return item.size();
-                }
-            }
-        } catch (Exception ignored) {
-            // 某些 OSS 实现不允许列目录，退回完整流输出
-        }
-        return -1L;
+    private InputStream openObject(String objectName) throws Exception {
+        StoredObject object = findObject(objectName);
+        if (object == null) throw new BusinessException("文件不存在或已被清理: " + objectName);
+        return ossUtil.getObject(object.bucket(), objectName);
     }
 
-    private static final class OpenedObject {
-        private final InputStream stream;
-        private final String bucket;
-        private final long size;
-
-        private OpenedObject(InputStream stream, String bucket, long size) {
-            this.stream = stream;
-            this.bucket = bucket;
-            this.size = size;
-        }
-    }
+    private record StoredObject(String bucket, long size, String etag) {}
 
     private String resolveContentType(String fileName) {
+        fileName = fileName.toLowerCase(Locale.ROOT);
         if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) {
             return MediaType.IMAGE_JPEG_VALUE;
         } else if (fileName.endsWith(".png")) {
             return MediaType.IMAGE_PNG_VALUE;
         } else if (fileName.endsWith(".gif")) {
             return MediaType.IMAGE_GIF_VALUE;
+        } else if (fileName.endsWith(".webp")) {
+            return "image/webp";
+        } else if (fileName.endsWith(".avif")) {
+            return "image/avif";
+        } else if (fileName.endsWith(".bmp")) {
+            return "image/bmp";
         } else if (fileName.endsWith(".mp4")) {
             return "video/mp4";
         } else if (fileName.endsWith(".webm")) {
@@ -250,7 +282,7 @@ public class UploadFile {
      */
     @GetMapping("/download/{fileName}")
     public void download(@PathVariable String fileName, HttpServletResponse response) throws Exception {
-        try (InputStream fileInputStream = openObject(fileName).stream) {
+        try (InputStream fileInputStream = openObject(fileName)) {
             response.setHeader("Content-Disposition",
                     ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build().toString());
             response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
@@ -268,7 +300,7 @@ public class UploadFile {
     public void downloadMinio(DownLoadReq downLoadReq, HttpServletResponse response) throws Exception {
 
         String decode = URLDecoder.decode(downLoadReq.getFileName(), StandardCharsets.UTF_8);
-        try (InputStream fileInputStream = openObject(decode).stream) {
+        try (InputStream fileInputStream = openObject(decode)) {
             response.setHeader("Content-Disposition",
                     ContentDisposition.attachment().filename(decode, StandardCharsets.UTF_8).build().toString());
             response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);

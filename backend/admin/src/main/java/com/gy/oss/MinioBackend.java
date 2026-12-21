@@ -104,6 +104,17 @@ final class MinioBackend {
         } catch (Exception e) { return ""; }
     }
 
+    OssUtil.ObjectStat stat(String bucket, String object) {
+        try {
+            StatObjectResponse s = mc.statObject(StatObjectArgs.builder().bucket(rb(bucket)).object(object).build());
+            return new OssUtil.ObjectStat(s.size(), s.etag());
+        } catch (io.minio.errors.ErrorResponseException e) {
+            return null;
+        } catch (Exception e) {
+            throw fail("读取对象信息", bucket, object, e);
+        }
+    }
+
     String presign(String bucket, String object, int seconds) {
         try {
             return mc.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().method(Method.GET).bucket(rb(bucket)).object(object).expiry(seconds).build());

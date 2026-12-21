@@ -20,7 +20,7 @@ import {
   CaretTop,
   QuestionFilled,
   Sort,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {

@@ -13,9 +13,10 @@ import { useVbenModal } from '@vben/common-ui';
 import { addDispatchApi, editDispatchApi } from '#/api';
 
 import { ElButton, ElDatePicker, ElMessage } from 'element-plus';
-import { Plus } from '@element-plus/icons-vue';
+import { Plus } from '#/components/AppIcon/element-plus';
 
 import { useVbenForm } from '#/adapter/form';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { formatDateTime } from '#/utils/date';
 
 import { isPastDay, validateProjectTimes } from './timeValidation';
@@ -148,9 +149,9 @@ const [Modal, modalApi] = useVbenModal({
         {
           fieldName: 'business',
           componentProps: {
-            options: (dictStore.getDictOptions('PROJECT_BUSINESS') || []).filter(
-              (item: any) => item.name !== 'DAILY_TASK',
-            ),
+            options: (
+              dictStore.getDictOptions('PROJECT_BUSINESS') || []
+            ).filter((item: any) => item.name !== 'DAILY_TASK'),
             disabled: isEdit,
             onChange: (value: string) => {
               businessType.value = value;
@@ -307,7 +308,7 @@ const shortcuts = shortcutList.map((item) => ({
     <el-card class="form-card">
       <template #header>
         <div class="flex items-center gap-2">
-          <i class="icon iconfont icon-zhexiantu"></i>
+          <AppIcon name="icon-zhexiantu" class="iconfont icon" />
           <span>{{ $t('dispatchCenter.taskForm.baseConfig') }}</span>
         </div>
       </template>
@@ -352,7 +353,7 @@ const shortcuts = shortcutList.map((item) => ({
     <el-card v-if="showBusinessConfig" class="form-card mt-4">
       <template #header>
         <div class="flex items-center gap-2">
-          <i class="icon iconfont icon-zhexiantu"></i>
+          <AppIcon name="icon-zhexiantu" class="iconfont icon" />
           <span>{{ $t('dispatchCenter.taskForm.businessConfig') }}</span>
         </div>
       </template>
@@ -362,7 +363,7 @@ const shortcuts = shortcutList.map((item) => ({
     <el-card class="form-card mt-4">
       <template #header>
         <div class="flex items-center gap-2">
-          <i class="icon iconfont icon-zhexiantu"></i>
+          <AppIcon name="icon-zhexiantu" class="iconfont icon" />
           <span>{{ $t('dispatchCenter.taskForm.scheduleConfig') }}</span>
         </div>
       </template>

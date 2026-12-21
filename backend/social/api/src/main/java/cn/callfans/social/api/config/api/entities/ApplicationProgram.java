@@ -66,4 +66,9 @@ public class ApplicationProgram extends BaseProfile {
      */
     private List<String> bizTypes;
 
+    /**
+     * 脚本执行优先级（1 最高 ~ 7 最低，默认 4）
+     */
+    private Integer priority;
+
 }

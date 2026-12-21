@@ -5,7 +5,7 @@ import { computed, inject } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Refresh } from '@element-plus/icons-vue';
+import { Refresh } from '#/components/AppIcon/element-plus';
 
 const ctx = inject<MatrixViewContext>('matrixView')!;
 const {
@@ -18,6 +18,7 @@ const {
 } = ctx;
 
 interface MetricItem {
+  key: string;
   value: number;
   label: string;
   /** 口径说明，鼠标悬浮展示 */
@@ -26,31 +27,37 @@ interface MetricItem {
 
 const deviceMetrics = computed<MetricItem[]>(() => [
   {
+    key: 'devices.total',
     value: globalStats.value.devices.total,
     label: $t('matrixView.stats.total'),
     tip: $t('matrixView.stats.tips.deviceTotal'),
   },
   {
+    key: 'devices.available',
     value: globalStats.value.devices.available,
     label: $t('matrixView.stats.available'),
     tip: $t('matrixView.stats.tips.deviceAvailable'),
   },
   {
+    key: 'devices.unavailable',
     value: globalStats.value.devices.unavailable,
     label: $t('matrixView.stats.unavailable'),
     tip: $t('matrixView.stats.tips.deviceUnavailable'),
   },
   {
+    key: 'devices.anomaly',
     value: globalStats.value.devices.anomaly,
     label: $t('matrixView.stats.abnormal'),
     tip: $t('matrixView.stats.tips.deviceAnomaly'),
   },
   {
+    key: 'devices.running',
     value: globalStats.value.devices.running,
     label: $t('matrixView.stats.running'),
     tip: $t('matrixView.stats.tips.deviceRunning'),
   },
   {
+    key: 'devices.maxConcurrency',
     value: globalStats.value.devices.maxConcurrency,
     label: $t('matrixView.stats.maxConcurrency'),
     tip: $t('matrixView.stats.tips.maxConcurrency'),
@@ -59,21 +66,25 @@ const deviceMetrics = computed<MetricItem[]>(() => [
 
 const accountMetrics = computed<MetricItem[]>(() => [
   {
+    key: 'accounts.total',
     value: globalStats.value.accounts.total,
     label: $t('matrixView.stats.total'),
     tip: $t('matrixView.stats.tips.accountTotal'),
   },
   {
+    key: 'accounts.bound',
     value: globalStats.value.accounts.bound,
     label: $t('matrixView.stats.bound'),
     tip: $t('matrixView.stats.tips.accountBound'),
   },
   {
+    key: 'accounts.unbound',
     value: globalStats.value.accounts.unbound,
     label: $t('matrixView.stats.unbound'),
     tip: $t('matrixView.stats.tips.accountUnbound'),
   },
   {
+    key: 'accounts.anomaly',
     value: globalStats.value.accounts.anomaly,
     label: $t('matrixView.stats.abnormal'),
     tip: $t('matrixView.stats.tips.accountAnomaly'),
@@ -82,21 +93,25 @@ const accountMetrics = computed<MetricItem[]>(() => [
 
 const networkMetrics = computed<MetricItem[]>(() => [
   {
+    key: 'networks.total',
     value: globalStats.value.networks.total,
     label: $t('matrixView.stats.total'),
     tip: $t('matrixView.stats.tips.networkTotal'),
   },
   {
+    key: 'networks.normal',
     value: globalStats.value.networks.normal,
     label: $t('matrixView.stats.normal'),
     tip: $t('matrixView.stats.tips.networkNormal'),
   },
   {
+    key: 'networks.expiringSoon',
     value: globalStats.value.networks.expiringSoon,
     label: $t('matrixView.stats.expiring'),
     tip: $t('matrixView.stats.tips.networkExpiring'),
   },
   {
+    key: 'networks.offline',
     value: globalStats.value.networks.offline,
     label: $t('matrixView.stats.offline'),
     tip: $t('matrixView.stats.tips.networkOffline'),
@@ -110,8 +125,8 @@ const networkMetrics = computed<MetricItem[]>(() => [
     <div class="stats-card device-stats-card">
       <div class="card-title">{{ $t('matrixView.stats.deviceTitle') }}</div>
       <div class="metrics">
-        <div v-for="item in deviceMetrics" :key="item.label" class="metric">
-          <span class="num" :class="{ 'is-placeholder': !statsLoaded }">
+        <div v-for="item in deviceMetrics" :key="item.key" class="metric" :title="item.tip">
+          <span class="num" :class="{ 'is-placeholder': !statsLoaded }" :data-stat-key="item.key">
             {{ statsLoaded ? item.value : '-' }}
           </span>
           <span class="label">{{ item.label }}</span>
@@ -134,8 +149,8 @@ const networkMetrics = computed<MetricItem[]>(() => [
     <div class="stats-card">
       <div class="card-title">{{ $t('matrixView.stats.accountTitle') }}</div>
       <div class="metrics">
-        <div v-for="item in accountMetrics" :key="item.label" class="metric">
-          <span class="num" :class="{ 'is-placeholder': !statsLoaded }">
+        <div v-for="item in accountMetrics" :key="item.key" class="metric" :title="item.tip">
+          <span class="num" :class="{ 'is-placeholder': !statsLoaded }" :data-stat-key="item.key">
             {{ statsLoaded ? item.value : '-' }}
           </span>
           <span class="label">{{ item.label }}</span>
@@ -147,8 +162,8 @@ const networkMetrics = computed<MetricItem[]>(() => [
     <div class="stats-card">
       <div class="card-title">{{ $t('matrixView.stats.networkTitle') }}</div>
       <div class="metrics">
-        <div v-for="item in networkMetrics" :key="item.label" class="metric">
-          <span class="num" :class="{ 'is-placeholder': !statsLoaded }">
+        <div v-for="item in networkMetrics" :key="item.key" class="metric" :title="item.tip">
+          <span class="num" :class="{ 'is-placeholder': !statsLoaded }" :data-stat-key="item.key">
             {{ statsLoaded ? item.value : '-' }}
           </span>
           <span class="label">{{ item.label }}</span>

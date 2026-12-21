@@ -2085,24 +2085,28 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
 
     /**
      * 派生设备可用性(矩阵总览设备卡 · 整卡底色:不可用)。
-     * <p>判定规则(任一命中即 UNAVAILABLE,顺序按原因列表的展示优先级):
+     * <p>判定规则与 {@link #classifyAvailability} / 顶部「不可用」统计同口径
+     * (任一命中即 UNAVAILABLE,顺序按原因列表的展示优先级):
      * <ul>
      *   <li>{@code is_lock = true}              → MANUALLY_MARKED</li>
-     *   <li>{@code deployed != true}           → NOT_REFRESHED</li>
+     *   <li>{@code deployed != true}            → NOT_REFRESHED</li>
      *   <li>设备不在已开启代理 phoneId 集合中   → NO_PROXY</li>
+     *   <li>ADB 不通({@code adbAliveMap} 或 {@code conn_ip} 近似) → ADB_UNRESPONSIVE</li>
      * </ul>
-     * <p>不检 ADB 通断(项目无 ADB 状态字段),不检 deployed 之外的部署异常。
+     * <p>注意:筛选「异常」档(近期任务失败)不影响整卡底色,异常由 taskSummary / 顶部 anomaly 表达。
      *
      * @param d                    设备主数据
      * @param deviceIdStr          设备 ID 字符串(与 phoneId 对齐,取自 dv.getId())
      * @param enabledNetworkPhones 已开启代理的 phoneId 集合(由调用方一次查完,见
      *                             {@link #loadEnabledNetworkPhoneIds})
+     * @param adbAliveMap          phoneId → 真探测 ADB 是否连通(可空,空则走 conn_ip 近似)
      */
     private DeviceAvailabilityVO resolveAvailability(MobileDevice d, String deviceIdStr,
                                                      Set<String> enabledNetworkPhones,
-                                                     boolean hasPermission) {
+                                                     boolean hasPermission,
+                                                     Map<String, Boolean> adbAliveMap) {
         DeviceAvailabilityVO vo = new DeviceAvailabilityVO();
-        List<UnavailableReasonEnum> reasons = new ArrayList<>(3);
+        List<UnavailableReasonEnum> reasons = new ArrayList<>(4);
         if (Boolean.TRUE.equals(d.getIsLock())) {
             reasons.add(UnavailableReasonEnum.MANUALLY_MARKED);
         }
@@ -2112,17 +2116,19 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
         if (deviceIdStr != null && enabledNetworkPhones != null && !enabledNetworkPhones.contains(deviceIdStr)) {
             reasons.add(UnavailableReasonEnum.NO_PROXY);
         }
-        // 三档状态:
-        //   - hasPermission=false      → PERMISSION_DENIED(当前用户没被分配该设备)
-        //   - isLock=true              → UNAVAILABLE(运营已标禁用,整卡不可用)
-        //   - 无任何原因               → AVAILABLE
+        if (!isAdbAlive(d, deviceIdStr, adbAliveMap)) {
+            reasons.add(UnavailableReasonEnum.ADB_UNRESPONSIVE);
+        }
+        // 三档状态(与 stats / 筛选互斥口径对齐):
+        //   - hasPermission=false → PERMISSION_DENIED(当前用户没被分配该设备)
+        //   - 任一结构性原因     → UNAVAILABLE(与顶部「不可用」同口径)
+        //   - 无任何原因         → AVAILABLE
         AvailabilityStatusEnum status;
         if (!hasPermission) {
             status = AvailabilityStatusEnum.PERMISSION_DENIED;
-        } else if (reasons.contains(UnavailableReasonEnum.MANUALLY_MARKED)) {
+        } else if (!reasons.isEmpty()) {
             status = AvailabilityStatusEnum.UNAVAILABLE;
         } else {
-            // NOT_REFRESHED / NO_PROXY 不再判不可用,前端用其他字段感知
             status = AvailabilityStatusEnum.AVAILABLE;
         }
         vo.setStatus(status);
@@ -2505,9 +2511,10 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                     // 运行时
                     DeviceRuntimeStatusVO runtimeVO = resolveRuntime(dev);
                     dv.setRuntime(runtimeVO);
-                    // 可用性(需传入已开启代理的 phoneId 集合供反查 + 当前用户的权限)
+                    // 可用性:与 classifyAvailability / stats.unavailable 同口径
+                    // (锁定 / 未新机 / 无代理 / ADB 无响应 → UNAVAILABLE)
                     DeviceAvailabilityVO availabilityVO = resolveAvailability(dev, did, enabledNetworkPhones,
-                            Boolean.TRUE.equals(dv.getHasPermission()));
+                            Boolean.TRUE.equals(dv.getHasPermission()), adbAliveMap);
                     dv.setAvailability(availabilityVO);
                     // 右上角"关机状态"提示文案(单值,短路命中其一:未新机 / 无代理 / 无响应)
                     dv.setCornerHintText(buildCornerHintText(dev, did, runtimeVO, availabilityVO,

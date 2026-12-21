@@ -13,7 +13,7 @@ import {
 } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { ArrowDown } from '@element-plus/icons-vue';
+import { ArrowDown } from '#/components/AppIcon/element-plus';
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -26,6 +26,7 @@ import {
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import { readNoticeQueryIds, useNoticeDeepLinkFilter } from '#/composables/useNoticeDeepLinkFilter';
 import {
+  batchCancelTaskApi,
   cancelTaskApi,
   deleteTaskApi,
   downloadTaskApi,
@@ -74,6 +75,7 @@ type FormValues = {
 const props = withDefaults(
   defineProps<{
     showTaskTypeTabs?: boolean;
+    taskDetail?: boolean;
   }>(),
   {
     showTaskTypeTabs: false,
@@ -96,7 +98,7 @@ const matrixTaskName = ref<string | undefined>();
 
 // 进页即带上 taskId，避免表格首查打出全量
 const pendingAtSetup = scrcpyStore.pendingMatrixTask;
-if (pendingAtSetup?.taskId != null) {
+if (!props.taskDetail && pendingAtSetup?.taskId != null) {
   const pending = scrcpyStore.consumePendingMatrixTask();
   matrixTaskId.value = pending?.taskId;
   matrixTaskName.value = pending?.taskName;
@@ -153,9 +155,10 @@ const taskStatusOptions = ref<OptionItem[]>([]);
 const activeTaskType = ref('');
 
 const promotionRef = ref<any>();
-/** 任务详情抽屉：合并原展开子表格与「查看」弹窗 */
-const detailDrawerVisible = ref(false);
 const detailTask = ref<null | TaskRow>(null);
+const detailLoading = ref(false);
+const detailView = ref<InstanceType<typeof TaskDetailDrawer>>();
+const detailTaskId = computed(() => String(route.params.taskId ?? ''));
 /** 飞书导出弹窗 */
 const feishuExportVisible = ref(false);
 const feishuExportTaskIds = ref<Array<number | string>>([]);
@@ -542,6 +545,65 @@ async function batchDelete() {
   await deleteTasks(selectedRows.map((item) => item.id));
 }
 
+/** 可取消状态（IN_EXECUTION / IN_QUEUE）的展示文案取自 TASK_STATUS 字典，不硬编码文案 */
+function getCancellableStatusLabel() {
+  return ['IN_EXECUTION', 'IN_QUEUE']
+    .map((name) => {
+      const matched = taskStatusOptions.value.find(
+        (item) => item.name === name,
+      );
+      return matched?.content || name;
+    })
+    .join('/');
+}
+
+/** 批量取消：仅队列中/执行中的任务可取消，与行内「取消」按钮的展示条件一致 */
+async function batchCancel() {
+  const selectedRows = getSelectedRows();
+  if (!selectedRows.length) {
+    ElMessage.warning($t('task.pleaseSelectTask'));
+    return;
+  }
+  const cancellableRows = selectedRows.filter((row) =>
+    ['IN_EXECUTION', 'IN_QUEUE'].includes(getStatusEnum(row)),
+  );
+  if (!cancellableRows.length) {
+    ElMessage.warning(
+      $t('task.noCancellableTask', { statuses: getCancellableStatusLabel() }),
+    );
+    return;
+  }
+  await ElMessageBox.confirm(
+    cancellableRows.length === selectedRows.length
+      ? $t('task.confirmBatchCancel', { count: cancellableRows.length })
+      : $t('task.confirmBatchCancelFiltered', {
+          statuses: getCancellableStatusLabel(),
+          selected: selectedRows.length,
+          count: cancellableRows.length,
+        }),
+    $t('common.prompt'),
+    {
+      cancelButtonText: $t('common.no'),
+      confirmButtonText: $t('common.yes'),
+      type: 'warning',
+    },
+  );
+  try {
+    const response: any = await batchCancelTaskApi({
+      taskIds: cancellableRows.map((item) => item.id),
+    });
+    const failedCount = Number(response?.data) || 0;
+    if (failedCount > 0) {
+      ElMessage.warning($t('task.batchCancelPartial', { count: failedCount }));
+    } else {
+      ElMessage.success($t('task.operationSuccess'));
+    }
+    await reloadMainList();
+  } catch {
+    /* error toasted by interceptor */
+  }
+}
+
 async function exportTasks() {
   const selectedRows = getSelectedRows();
   if (!selectedRows.length) {
@@ -618,16 +680,44 @@ function handleSummaryExportCommand(command: 'direct' | 'feishu') {
 }
 
 function viewTask(row: TaskRow) {
-  detailTask.value = row;
-  detailDrawerVisible.value = true;
+  return router.push({ name: 'TaskExecutionDetail', params: { taskId: String(row.id) } });
+}
+
+async function loadTaskDetail(taskId: string): Promise<null | TaskRow> {
+  if (!/^\d+$/.test(taskId)) return null;
+  const result = await getTaskPageApi({ current: 1, size: 1, taskIds: [taskId] });
+  return result?.data?.records?.find((row: TaskRow) => String(row.id) === taskId) ?? null;
+}
+
+if (props.taskDetail) {
+  watch(detailTaskId, async (id, _previous, onCleanup) => {
+    let current = true;
+    onCleanup(() => { current = false; });
+    detailTask.value = null;
+    detailLoading.value = true;
+    try {
+      const task = await loadTaskDetail(id);
+      if (current) detailTask.value = task;
+    } catch {
+      // 请求错误由客户端统一提示，详情区显示空状态。
+    } finally {
+      if (current) detailLoading.value = false;
+    }
+  }, { immediate: true });
 }
 
 function handleDetailEditSchedule(row: TaskLogRow) {
   if (detailTask.value) void editSchedule(detailTask.value, row);
 }
 
-function handleDetailExecuteNow(row: TaskLogRow) {
-  if (detailTask.value) void executeTask(detailTask.value.id, row);
+async function handleDetailExecuteNow(row: TaskLogRow) {
+  const task = detailTask.value;
+  if (!task) return;
+  const taskId = String(task.id);
+  await executeTask(task.id, row, { reloadMain: false });
+  if (detailTaskId.value === taskId) {
+    await detailView.value?.refreshLogs();
+  }
 }
 
 async function onActionClick({ code, row }: { code: string; row: TaskRow }) {
@@ -719,7 +809,7 @@ async function editSchedule(parent: TaskRow, row: TaskLogRow) {
 watch(
   dictInfo,
   () => {
-    syncDictOptions();
+    if (!props.taskDetail) syncDictOptions();
   },
   { deep: true },
 );
@@ -753,6 +843,7 @@ watch(cascaderOptions, () => {
 });
 
 onMounted(async () => {
+  if (props.taskDetail) return;
   await Promise.all([loadAppOptions(), loadProjectMeta()]);
   // 默认筛选「日常任务」(projectAffiliation=0)
   await loadTaskTypeOptions();
@@ -763,6 +854,7 @@ onMounted(async () => {
 });
 
 function onNoticeDeepLink(event: Event) {
+  if (props.taskDetail) return;
   const detail = (event as CustomEvent).detail;
   if (detail?.page === 'task' && detail.filter) {
     void applyNoticeFilter(detail.filter);
@@ -772,6 +864,7 @@ onMounted(() => window.addEventListener('notice:deep-link-filter', onNoticeDeepL
 onBeforeUnmount(() => window.removeEventListener('notice:deep-link-filter', onNoticeDeepLink));
 
 onActivated(() => {
+  if (props.taskDetail) return;
   void applyNoticeFilter();
   applyIncomingFromMatrix();
 });
@@ -796,7 +889,7 @@ async function applyNoticeFilter(incoming?: { taskName?: string; taskStatus?: st
 watch(
   () => scrcpyStore.pendingMatrixTask,
   (pending) => {
-    if (!pending) return;
+    if (props.taskDetail || !pending) return;
     void nextTick(() => applyIncomingFromMatrix());
   },
 );
@@ -811,6 +904,23 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
 
 <template>
   <Page auto-content-height>
+    <div v-if="props.taskDetail" v-loading="detailLoading" class="task-detail-page">
+      <el-button link type="primary" class="task-detail-back" @click="router.push('/Task')">
+        {{ $t('common.back') }}
+      </el-button>
+      <TaskDetailDrawer
+        v-if="detailTask"
+        :key="detailTaskId"
+        ref="detailView"
+        :task="detailTask"
+        @edit-schedule="handleDetailEditSchedule"
+        @execute-now="handleDetailExecuteNow"
+        @view-log="viewLog"
+      />
+      <el-empty v-else-if="!detailLoading" :description="$t('common.noData')" />
+    </div>
+
+    <template v-else>
     <div
       v-if="showTaskTypeTabs && taskTypeOptions.length"
       class="task-type-tabs-wrap"
@@ -870,6 +980,9 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
         <div class="toolbar-actions">
           <el-button type="danger" @click="batchDelete">
             {{ $t('task.batchDelete') }}
+          </el-button>
+          <el-button type="warning" plain @click="batchCancel">
+            {{ $t('task.batchCancel') }}
           </el-button>
           <el-tooltip :content="$t('task.exportTip')" placement="top">
             <el-button type="primary" plain @click="exportTasks">
@@ -974,15 +1087,10 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
       </template>
     </Grid>
 
-    <Promotion ref="promotionRef" />
-    <TaskDetailDrawer
-      v-model="detailDrawerVisible"
-      :task="detailTask"
-      @edit-schedule="handleDetailEditSchedule"
-      @execute-now="handleDetailExecuteNow"
-      @view-log="viewLog"
-    />
     <FeishuExport v-model="feishuExportVisible" :task-ids="feishuExportTaskIds" />
+
+    </template>
+    <Promotion ref="promotionRef" />
 
     <!-- 任务日志抽屉：点状态直接看；执行中的任务每 2 秒刷新新增内容 -->
     <el-drawer
@@ -1004,6 +1112,19 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
 </template>
 
 <style scoped>
+.task-detail-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 320px;
+}
+
+.task-detail-back {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin: 12px 20px;
+}
+
 .task-type-tabs-wrap {
   margin-bottom: 8px;
 }

@@ -27,8 +27,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class SlotDispatchListener {
 
-    /** 单次释放事件最多消费的排队任务数 */
-    private static final int MAX_CONSUME_PER_EVENT = DispatchConstants.MAX_CONSUME_PER_EVENT;
+    /**
+     * 单次释放事件最多消费的排队任务数。
+     * <p>派发窗口到期时（{@link DispatchWindowScheduler}）按该值计算需要补发几个派发事件。
+     */
+    public static final int MAX_CONSUME_PER_EVENT = DispatchConstants.MAX_CONSUME_PER_EVENT;
 
     @Resource
     private BoardQueueService boardQueueService;
@@ -47,6 +50,13 @@ public class SlotDispatchListener {
         String nodeIp = event.getNodeIp();
         if (nodeIp == null) return;
         log.info("[slot-released] nodeIp={}, deviceIp={}, source={}", nodeIp, event.getDeviceIp(), event.getSource());
+
+        // 派发窗口未到期：说明这块板卡刚有一批任务入队，等窗口到期由 DispatchWindowScheduler
+        // 统一按优先级派发。不拦住的话，"槽位先释放、高优先级任务后到"时低优先级任务会被当场放行。
+        if (boardQueueService.isDispatchHeld(nodeIp)) {
+            log.info("[slot-dispatch] 派发窗口未到期, 本次不派发, nodeIp={}, source={}", nodeIp, event.getSource());
+            return;
+        }
 
         for (int i = 0; i < MAX_CONSUME_PER_EVENT; i++) {
             SystemTaskMessageDTO msg = boardQueueService.poll(nodeIp);

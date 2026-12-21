@@ -7,6 +7,7 @@ import type {
   DeviceRow,
   DictOption,
 } from '#/components/Scrcpy/WebAdb/constants';
+import AppIcon from '#/components/AppIcon/index.vue';
 import type { VmaosConnectionState } from '#/components/Vmaos/types';
 
 // ============================================================
@@ -24,12 +25,15 @@ import {
 
 import { $t } from '@vben/locales';
 
-import { Close, RefreshRight } from '@element-plus/icons-vue';
+import { Close, RefreshRight } from '#/components/AppIcon/element-plus';
 import { AndroidKeyCode, AndroidKeyEventAction } from '@yume-chan/scrcpy';
 import { ElMessage } from 'element-plus';
 
 import { getAccountSecApi } from '#/api/core/account';
-import { postDeviceCloudPhoneScriptApi, postDeviceCloudScreenshotAlbumApi } from '#/api/core/cloud';
+import {
+  postDeviceCloudPhoneScriptApi,
+  postDeviceCloudScreenshotAlbumApi,
+} from '#/api/core/cloud';
 import {
   getDeviceAppListApi,
   getDeviceDetailApi,
@@ -2224,7 +2228,7 @@ defineExpose({
                 popper-class="scrcpy-large-op-dropdown"
               >
                 <span class="op_trigger" @click.stop>
-                  <i class="icon iconfont icon-more"></i>
+                  <AppIcon name="icon-more" class="iconfont icon" />
                 </span>
                 <template #dropdown>
                   <DropdownMoreMenu
@@ -2255,7 +2259,7 @@ defineExpose({
                 popper-class="scrcpy-large-op-dropdown"
               >
                 <span class="op_trigger" @click.stop>
-                  <i class="icon iconfont icon-more"></i>
+                  <AppIcon name="icon-more" class="iconfont icon" />
                 </span>
                 <template #dropdown>
                   <DropdownMoreMenu

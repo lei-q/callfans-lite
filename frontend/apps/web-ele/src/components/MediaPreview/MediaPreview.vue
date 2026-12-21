@@ -9,10 +9,11 @@ import {
   WarningFilled,
   ZoomIn,
   ZoomOut,
-} from '@element-plus/icons-vue';
+} from '#/components/AppIcon/element-plus';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import AppIcon from '#/components/AppIcon/index.vue';
 import { formatProcessUrl } from '#/utils/asset-url';
 import { mediaManager } from '#/utils/mediaResourceManager';
 
@@ -55,7 +56,9 @@ function isVideoType(fileType) {
   return videoTypes.includes(fileType?.toLowerCase());
 }
 
-const isImageType = computed(() => currentMedia.value && !isVideoType(currentMedia.value.fileType));
+const isImageType = computed(
+  () => currentMedia.value && !isVideoType(currentMedia.value.fileType),
+);
 
 const mediaStyle = computed(() => {
   const baseStyle = {
@@ -92,8 +95,14 @@ async function loadMediaSrc() {
   const url = formatProcessUrl(media.fileUrl) || media.fileUrl;
   loading.value = true;
   error.value = false;
+  if (media.videoCoverUrl) {
+    currentMediaSrc.value = media.videoCoverUrl;
+    return;
+  }
   try {
-    currentMediaSrc.value = await mediaManager.getResource(url, { isVideo: isVid });
+    currentMediaSrc.value = await mediaManager.getResource(url, {
+      isVideo: isVid,
+    });
     loading.value = false;
   } catch {
     loading.value = false;
@@ -213,7 +222,8 @@ function switchMedia(direction) {
     currentIndex.value += isNext ? 1 : -1;
 
     const newMedia = props.mediaList[currentIndex.value];
-    const prevMedia = props.mediaList[isNext ? currentIndex.value - 1 : currentIndex.value + 1];
+    const prevMedia =
+      props.mediaList[isNext ? currentIndex.value - 1 : currentIndex.value + 1];
 
     if (
       !prevMedia ||
@@ -325,17 +335,24 @@ defineExpose({ open, close });
 onBeforeUnmount(() => {
   removeKeyboardListeners();
 });
-
 </script>
 
 <template>
-  <div v-if="internalVisible" class="media-preview-modal" @click.self="handleCancel">
+  <div
+    v-if="internalVisible"
+    class="media-preview-modal"
+    @click.self="handleCancel"
+  >
     <div class="media-preview-container">
       <div class="close-btn" @click="handleCancel">
         <el-icon :size="23"><Close /></el-icon>
       </div>
 
-      <div v-if="hasPrevious" class="nav-arrow left-arrow" @click="handlePrevious">
+      <div
+        v-if="hasPrevious"
+        class="nav-arrow left-arrow"
+        @click="handlePrevious"
+      >
         <el-icon :size="20"><ArrowLeft /></el-icon>
       </div>
 
@@ -358,6 +375,23 @@ onBeforeUnmount(() => {
             @load="handleImageLoad"
             @error="handleImageError"
           />
+        </div>
+
+        <div v-else-if="currentMedia.videoCoverUrl" class="video-cover-container">
+          <img
+            v-if="!error"
+            :src="currentMedia.videoCoverUrl"
+            :alt="currentMedia.fileName || ''"
+            @load="handleImageLoad"
+            @error="handleImageError"
+          />
+          <span v-else>{{ t('mediaPreview.loadFailed') }}</span>
+          <div class="video-cover-download">
+            <span>{{ t('sourceMaterial.body.videoPreviewWarning') }}</span>
+            <a :href="resolveMediaUrl(currentMedia.fileUrl)" :download="currentMedia.fileName">
+              {{ t('sourceMaterial.detail.download') }}
+            </a>
+          </div>
         </div>
 
         <div
@@ -386,7 +420,7 @@ onBeforeUnmount(() => {
           <div class="loading-text">{{ $t('mediaPreview.loading') }}</div>
         </div>
 
-        <div v-else-if="error" class="error-container">
+        <div v-else-if="error && !currentMedia.videoCoverUrl" class="error-container">
           <el-icon class="error-icon" :size="48"><WarningFilled /></el-icon>
           <div class="error-text">{{ $t('mediaPreview.loadFailed') }}</div>
         </div>
@@ -397,31 +431,56 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="media-info">
-        <div class="file-type">{{ getFileTypeText(currentMedia?.fileType) }}</div>
+        <div class="file-type">
+          {{ getFileTypeText(currentMedia?.fileType) }}
+        </div>
         <div class="file-name">{{ currentMedia?.fileName || '' }}</div>
-        <div class="pagination">{{ currentIndex + 1 }} / {{ mediaList.length }}</div>
+        <div class="pagination">
+          {{ currentIndex + 1 }} / {{ mediaList.length }}
+        </div>
       </div>
 
       <div v-if="isImageType" class="toolbar">
-        <div class="toolbar-item" :title="$t('mediaPreview.rotateLeft')" @click="rotateLeft">
+        <div
+          class="toolbar-item"
+          :title="$t('mediaPreview.rotateLeft')"
+          @click="rotateLeft"
+        >
           <el-icon :size="23"><RefreshLeft /></el-icon>
         </div>
-        <div class="toolbar-item" :title="$t('mediaPreview.rotateRight')" @click="rotateRight">
+        <div
+          class="toolbar-item"
+          :title="$t('mediaPreview.rotateRight')"
+          @click="rotateRight"
+        >
           <el-icon :size="23"><RefreshRight /></el-icon>
         </div>
         <div
           class="toolbar-item"
           :title="
-            isOriginalSize ? $t('mediaPreview.nonOriginalSizeMode') : $t('mediaPreview.originalSizeMode')
+            isOriginalSize
+              ? $t('mediaPreview.nonOriginalSizeMode')
+              : $t('mediaPreview.originalSizeMode')
           "
           @click="toggleOriginalSize"
         >
-          <i :class="`icon iconfont ${isOriginalSize ? 'icon-icon-test' : 'icon-quanping'}`"></i>
+          <AppIcon
+            class="icon iconfont"
+            :name="isOriginalSize ? 'icon-icon-test' : 'icon-quanping'"
+          />
         </div>
-        <div class="toolbar-item" :title="$t('mediaPreview.zoomOut')" @click="zoomOut">
+        <div
+          class="toolbar-item"
+          :title="$t('mediaPreview.zoomOut')"
+          @click="zoomOut"
+        >
           <el-icon :size="23"><ZoomOut /></el-icon>
         </div>
-        <div class="toolbar-item" :title="$t('mediaPreview.zoomIn')" @click="zoomIn">
+        <div
+          class="toolbar-item"
+          :title="$t('mediaPreview.zoomIn')"
+          @click="zoomIn"
+        >
           <el-icon :size="23"><ZoomIn /></el-icon>
         </div>
       </div>
@@ -440,6 +499,30 @@ onBeforeUnmount(() => {
 <style lang="less" scoped>
 .toolbar-spin {
   animation: toolbar-rotate 1s linear infinite;
+}
+
+.video-cover-container {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: white;
+
+  img {
+    max-width: 80vw;
+    max-height: 70vh;
+    object-fit: contain;
+  }
+}
+
+.video-cover-download {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  a {
+    color: #b8d8ff;
+    text-decoration: underline;
+  }
 }
 
 @keyframes toolbar-rotate {

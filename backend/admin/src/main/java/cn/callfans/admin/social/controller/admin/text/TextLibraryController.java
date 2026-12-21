@@ -1,11 +1,14 @@
 package cn.callfans.admin.social.controller.admin.text;
 
 import cn.callfans.commons.core.domain.AjaxResult;
+import cn.callfans.commons.exception.BusinessException;
 import cn.callfans.social.api.config.api.dto.text.*;
+import cn.callfans.social.api.config.api.entities.TextLibrary;
 import cn.callfans.social.api.config.api.repository.TextLibraryRepository;
 import cn.callfans.social.api.config.api.vo.text.TextLibDetailVo;
 import cn.callfans.social.api.config.api.vo.text.TextLibFieldDetailVo;
 import cn.callfans.social.api.config.api.vo.text.TextPageVo;
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.annotation.Resource;
@@ -15,6 +18,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 import static cn.callfans.commons.constants.ServiceStatus.SUCCESS;
 
@@ -42,6 +47,7 @@ public class TextLibraryController {
      */
     @PostMapping("/update")
     public AjaxResult<String> update(@RequestBody TextLibUpdDTO textLibUpdDTO) {
+        validateRowContent(textLibUpdDTO);
         return AjaxResult.success(SUCCESS, textRepository.addOrUpdateTextLibrary(textLibUpdDTO));
     }
 
@@ -53,8 +59,31 @@ public class TextLibraryController {
      */
     @PostMapping("/batch/update")
     public AjaxResult batchUpdate(@RequestBody TextLibBatchUpdDTO textLibUpdDTOs) {
+        textLibUpdDTOs.getBatchDtos().forEach(this::validateRowContent);
         textLibUpdDTOs.getBatchDtos().forEach(textLibUpdDTO -> textRepository.addOrUpdateTextLibrary(textLibUpdDTO));
         return AjaxResult.success();
+    }
+
+    private void validateRowContent(TextLibUpdDTO row) {
+        boolean hasContent = Stream.of(row.getTopic(), row.getTitle(), row.getHashTags(),
+                row.getMainTextRef(), row.getMainText(), row.getKeyWords(), row.getCoverText(),
+                row.getTaskRef(), row.getAigcId()).anyMatch(StrUtil::isNotBlank);
+        if (hasContent) {
+            return;
+        }
+        List<Map<String, Object>> components = row.getComponentParam();
+        if (components == null && StrUtil.isNotBlank(row.getTextId())) {
+            // 未传组件参数时，数据库更新会保留原组件配置。
+            TextLibrary existing = textRepository.getById(row.getTextId());
+            if (existing != null) {
+                components = existing.getComponentParam();
+            }
+        }
+        if (components != null && components.stream().anyMatch(component -> component != null && !component.isEmpty())) {
+            return;
+        }
+        throw new BusinessException(messageSource.getMessage("text.library.new.row.empty", null,
+                "请先填写文案或关联素材、AIGC 后再保存", LocaleContextHolder.getLocale()));
     }
 
     /**

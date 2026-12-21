@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { useVbenModal } from '@vben/common-ui';
 import { $t } from '@vben/locales';
-import { ArrowDown, Delete } from '@element-plus/icons-vue';
+import { ArrowDown, Delete } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { downloadTaskApi } from '#/api/core/task';
@@ -204,9 +204,7 @@ function goScheduleBoard() {
   const accountIds = [
     ...new Set(
       devices.flatMap((d) =>
-        (d.accounts || [])
-          .map((p) => p.accountId)
-          .filter(Boolean),
+        (d.accounts || []).map((p) => p.accountId).filter(Boolean),
       ),
     ),
   ] as Array<number | string>;

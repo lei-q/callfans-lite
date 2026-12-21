@@ -5,6 +5,7 @@ import cn.callfans.admin.mobile.controller.device.resp.*;
 import cn.callfans.admin.mobile.controller.device.resp.GetMobileDeviceBrandResp;
 import cn.callfans.commons.constants.MobilePantJobResult;
 import cn.callfans.commons.core.domain.AjaxResult;
+import cn.callfans.commons.exception.BusinessException;
 import cn.callfans.commons.utils.DeviceMessageUtils;
 import cn.callfans.commons.utils.I18nUtils;
 import cn.callfans.commons.utils.bean.PropertyUtils;
@@ -50,6 +51,7 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static cn.callfans.commons.core.domain.AjaxResult.error;
@@ -65,6 +67,8 @@ import static cn.callfans.commons.core.domain.AjaxResult.success;
 @RestController
 @RequestMapping("/mcc/api/device")
 public class MobileDeviceController {
+
+    private static final Pattern PHONE_NUMBER = Pattern.compile("\\+?[0-9]{6,20}");
 
     @Resource
     private IMobileDeviceService mobileDeviceService;
@@ -164,6 +168,9 @@ public class MobileDeviceController {
      */
     @PostMapping({"/update", "/update/"})
     public AjaxResult update(@Valid @RequestBody UpdateMobileDeviceReq req, BindingResult result) {
+        if (req.getModifyDeviceInfoReq() != null) {
+            validateOptionalPhoneNumber(req.getModifyDeviceInfoReq().getPhoneNumber());
+        }
         log.info("开始更新设备状态, 指令：【{}】", req.getOperation());
         MobilePantJobResult<List<String>, List<String>, String> serviceResponse = mobileDeviceService.updateMobileDeviceByIds(
                 PropertyUtils.toBean(req, UpdateMobileDeviceParam.class));
@@ -548,9 +555,20 @@ public class MobileDeviceController {
      */
     @PutMapping({"/new", "/new/"})
     public AjaxResult<String> onClickNewDevice(@Valid @RequestBody OnClickNewDeviceReq newDeviceReq) throws IOException {
+        validateOptionalPhoneNumber(newDeviceReq.getPhoneNumber());
         return success(
                 mobileDeviceService.aiBoxOneClickNewDevice(BeanUtil.copyProperties(newDeviceReq, OnClickNewDeviceDTO.class))
         );
+    }
+
+    private void validateOptionalPhoneNumber(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.isEmpty()) {
+            return;
+        }
+        String normalized = phoneNumber.replaceAll("(?U)[\\s()-]", "");
+        if (!PHONE_NUMBER.matcher(normalized).matches()) {
+            throw new BusinessException(I18nUtils.getMessage("user.mobile.phone.number.not.valid"));
+        }
     }
 
     /**

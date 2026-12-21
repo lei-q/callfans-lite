@@ -9,6 +9,7 @@ import {
   getWcmSystemComponentDetailApi,
   postWcmSystemComponentListApi,
 } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { useDictStore } from '#/store/dict';
 
 import { widgetConfigList } from './config';
@@ -28,7 +29,11 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  (e: 'changeDrawerVisible', visible: boolean, config?: Record<string, any>): void;
+  (
+    e: 'changeDrawerVisible',
+    visible: boolean,
+    config?: Record<string, any>,
+  ): void;
 }>();
 
 const dictStore = useDictStore();
@@ -53,20 +58,19 @@ const configList = computed(() =>
     data: {
       ...item.data,
       name: getConfigLabel(item.type),
-      text:
-        item.type === 'text'
-          ? $t('wcm.pleaseEnterText')
-          : item.data?.text,
+      text: item.type === 'text' ? $t('wcm.pleaseEnterText') : item.data?.text,
     },
   })),
 );
 
 const tabList = computed(() => {
   const allOption = { value: 'all', label: $t('wcm.all') };
-  const typeOptions = componentTypeOps.value.map((item: Record<string, any>) => ({
-    value: String(item.name).toLowerCase(),
-    label: getTypeLabel(item.name),
-  }));
+  const typeOptions = componentTypeOps.value.map(
+    (item: Record<string, any>) => ({
+      value: String(item.name).toLowerCase(),
+      label: getTypeLabel(item.name),
+    }),
+  );
   return [allOption, ...typeOptions];
 });
 
@@ -113,7 +117,8 @@ function getTypeLabel(typeName: string) {
 
 async function handleTabClick(tabValue: string) {
   activeTab.value = tabValue;
-  search.componentType = tabValue === 'all' ? undefined : tabValue.toUpperCase();
+  search.componentType =
+    tabValue === 'all' ? undefined : tabValue.toUpperCase();
   await loadCustomConfigs();
 }
 
@@ -397,13 +402,12 @@ defineExpose({
         >
           <DynamicConfigNode :node-data="config" :is-preview="true" />
           <div class="config-item-actions">
-            <span
+            <AppIcon
               class="iconfont action-icon"
               :title="$t('wcm.edit')"
               @click.stop="handleEditConfig(config)"
-            >
-              &#xe6f8;
-            </span>
+              name="icon-shuxie"
+            />
             <el-popconfirm
               :title="$t('wcm.confirmDeleteConfig')"
               :confirm-button-text="$t('wcm.delete')"
@@ -411,9 +415,11 @@ defineExpose({
               @confirm="handleDeleteConfig(config.id)"
             >
               <template #reference>
-                <span class="iconfont action-icon" :title="$t('wcm.delete')">
-                  &#xe623;
-                </span>
+                <AppIcon
+                  class="iconfont action-icon"
+                  :title="$t('wcm.delete')"
+                  name="icon-delete"
+                />
               </template>
             </el-popconfirm>
           </div>

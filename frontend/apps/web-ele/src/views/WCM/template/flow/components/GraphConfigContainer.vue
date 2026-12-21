@@ -5,13 +5,11 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { $t } from '@vben/locales';
-import { Close } from '@element-plus/icons-vue';
+import { Close } from '#/components/AppIcon/element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
-import {
-  postWcmTemplateAddApi,
-  putWcmTemplateUpdateApi,
-} from '#/api';
+import { postWcmTemplateAddApi, putWcmTemplateUpdateApi } from '#/api';
+import AppIcon from '#/components/AppIcon/index.vue';
 import { HourList } from '#/dic-data/index';
 
 import { isWorkflowParamValueEmpty } from '../workflowParamValidation';
@@ -73,8 +71,12 @@ function cleanGraphData(graphData: any) {
   cleanedData.cells = cleanedData.cells.map((cell: any) => {
     const cleanedCell = { ...cell };
     if (cleanedCell.data) {
-      const { execNowDetail, isExecuting: _ie, hasSelectedTask: _hs, ...rest } =
-        cleanedCell.data;
+      const {
+        execNowDetail,
+        isExecuting: _ie,
+        hasSelectedTask: _hs,
+        ...rest
+      } = cleanedCell.data;
       cleanedCell.data = rest;
     }
     delete cleanedCell.__offsetX;
@@ -125,13 +127,23 @@ function clearError() {
 }
 
 function handleUndo() {
-  if (!props.canUndo || props.isExecuting || props.hasSelectedTask || !props.graph)
+  if (
+    !props.canUndo ||
+    props.isExecuting ||
+    props.hasSelectedTask ||
+    !props.graph
+  )
     return;
   props.graph.undo();
 }
 
 function handleRedo() {
-  if (!props.canRedo || props.isExecuting || props.hasSelectedTask || !props.graph)
+  if (
+    !props.canRedo ||
+    props.isExecuting ||
+    props.hasSelectedTask ||
+    !props.graph
+  )
     return;
   props.graph.redo();
 }
@@ -192,9 +204,7 @@ function validateConnections() {
         );
         if (!hasConnection) {
           const portType =
-            port.group === 'left'
-              ? $t('wcm.inputPort')
-              : $t('wcm.outputPort');
+            port.group === 'left' ? $t('wcm.inputPort') : $t('wcm.outputPort');
           errors.push($t('wcm.portNotConnected', { nodeName, portType }));
         }
       });
@@ -308,19 +318,19 @@ async function save() {
       result = await postWcmTemplateAddApi(templateData);
     }
     ElMessage.success(
-        templateId.value
-          ? $t('wcm.templateUpdateSuccess')
-          : $t('wcm.templateSaveSuccess'),
-      );
-      backupOriginalData();
-      if (!templateId.value && result.data?.id) {
-        router.replace({
-          name: 'WCMTemplateDetail',
-          params: { id: String(result.data.id) },
-          query: route.query,
-        });
-      }
-      emit('refreshTaskList');
+      templateId.value
+        ? $t('wcm.templateUpdateSuccess')
+        : $t('wcm.templateSaveSuccess'),
+    );
+    backupOriginalData();
+    if (!templateId.value && result.data?.id) {
+      router.replace({
+        name: 'WCMTemplateDetail',
+        params: { id: String(result.data.id) },
+        query: route.query,
+      });
+    }
+    emit('refreshTaskList');
     if (templateId.value) emit('refreshTemplateDetail');
   } finally {
     saving.value = false;
@@ -333,11 +343,15 @@ function cancelTask() {
     ElMessage.warning($t('wcm.templateIdNotExists'));
     return;
   }
-  ElMessageBox.confirm($t('wcm.cancelTaskWillStop'), $t('wcm.confirmCancelTask'), {
-    cancelButtonText: $t('wcm.cancel'),
-    confirmButtonText: $t('wcm.confirm'),
-    type: 'warning',
-  }).then(() => emit('cancelTask'));
+  ElMessageBox.confirm(
+    $t('wcm.cancelTaskWillStop'),
+    $t('wcm.confirmCancelTask'),
+    {
+      cancelButtonText: $t('wcm.cancel'),
+      confirmButtonText: $t('wcm.confirm'),
+      type: 'warning',
+    },
+  ).then(() => emit('cancelTask'));
 }
 
 function logout() {
@@ -410,7 +424,11 @@ defineExpose({
             show-icon
             :closable="false"
           />
-          <button class="error-close-btn" type="button" @click.stop="clearError">
+          <button
+            class="error-close-btn"
+            type="button"
+            @click.stop="clearError"
+          >
             <el-icon><Close /></el-icon>
           </button>
         </div>
@@ -430,70 +448,83 @@ defineExpose({
           @click="play"
         >
           <span v-if="isExecuting" class="executing-icon" />
-          <span v-else>&#xec61;</span>
+          <AppIcon v-else name="icon-yunhang" />
         </span>
       </el-tooltip>
       <el-tooltip :content="$t('wcm.cancelTask')">
-        <span
+        <AppIcon
           class="iconfont header-iconfont"
           :class="{ disabled: !isExecuting }"
           :style="{ cursor: !isExecuting ? 'not-allowed' : 'pointer' }"
           @click="cancelTask"
-        >
-          &#xe602;
-        </span>
+          name="icon-guanjioff"
+        />
       </el-tooltip>
       <el-tooltip v-if="showBackButton" :content="$t('wcm.back')">
-        <span
+        <AppIcon
           class="iconfont header-iconfont"
           :class="{ disabled: isExecuting || !hasSelectedTask }"
           style="font-size: 20px"
           @click="handleBack"
-        >
-          &#xe61f;
-        </span>
+          name="icon-fanhui1"
+        />
       </el-tooltip>
       <el-tooltip :content="$t('wcm.zoomIn')">
-        <span class="iconfont header-iconfont" @click="zoomIn">&#xec14;</span>
+        <AppIcon
+          class="iconfont header-iconfont"
+          @click="zoomIn"
+          name="icon-fangda"
+        />
       </el-tooltip>
       <el-tooltip :content="$t('wcm.zoomOut')">
-        <span class="iconfont header-iconfont" @click="zoomOut">&#xec13;</span>
+        <AppIcon
+          class="iconfont header-iconfont"
+          @click="zoomOut"
+          name="icon-suoxiao"
+        />
       </el-tooltip>
       <el-tooltip :content="$t('wcm.undo')">
-        <span
+        <AppIcon
           class="iconfont header-iconfont"
           :class="{ disabled: !canUndo || isExecuting || hasSelectedTask }"
           @click="handleUndo"
-        >
-          &#xeb73;
-        </span>
+          name="icon-chexiao_o"
+        />
       </el-tooltip>
       <el-tooltip :content="$t('wcm.redo')">
-        <span
+        <AppIcon
           class="iconfont header-iconfont"
           :class="{ disabled: !canRedo || isExecuting || hasSelectedTask }"
           @click="handleRedo"
-        >
-          &#xe658;
-        </span>
+          name="icon-quxiaochexiao"
+        />
       </el-tooltip>
       <el-tooltip :content="$t('wcm.exportSvg')">
-        <span class="iconfont header-iconfont" @click="saveToSvg">&#xe681;</span>
+        <AppIcon
+          class="iconfont header-iconfont"
+          @click="saveToSvg"
+          name="icon-daochu"
+        />
       </el-tooltip>
       <el-tooltip
-        :content="templateId ? $t('wcm.updateTemplate') : $t('wcm.saveTemplate')"
+        :content="
+          templateId ? $t('wcm.updateTemplate') : $t('wcm.saveTemplate')
+        "
       >
-        <span
+        <AppIcon
           class="iconfont header-iconfont"
           :class="{ disabled: isExecuting || hasSelectedTask }"
           style="font-size: 15px"
           @click="save"
-        >
-          &#xe747;
-        </span>
+          name="icon-save"
+        />
       </el-tooltip>
       <el-tooltip :content="$t('wcm.exit')">
-        <span class="iconfont header-iconfont" @click="logout">&#xe616;</span>
+        <AppIcon
+          class="iconfont header-iconfont"
+          @click="logout"
+          name="icon-tuichu"
+        />
       </el-tooltip>
     </div>
   </div>

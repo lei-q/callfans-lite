@@ -7,7 +7,7 @@ import type {
 
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
-import { Setting } from '@element-plus/icons-vue';
+import { Setting } from '#/components/AppIcon/element-plus';
 
 import { $t } from '@vben/locales';
 

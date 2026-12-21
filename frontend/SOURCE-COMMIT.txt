@@ -1,4 +1,11 @@
-a5b0f00da5333471180d493f3d96f4b491f745cb
-（2026-12-14 已同步 gitee social-media-web-vue3 test 到上面的提交；上一次基线 f6f7c6f0，43 个提交：
-站内通知中心铃铛、内容合规审查接入发布表单、iconfont 改 SVG symbol、Textarea 镜像高亮修复、任务状态 NOT_EXECUTED。
-Lite 保留：Electron 下 wsOrigin 同源 WebSocket（并支持 VITE_WS_BASE）、界面主题与品牌名、CallFans Lite 标题。）
+630db8f3ab3af98f15aa4e610c7607b704fb7e2e
+（2026-12-21 已同步 gitee social-media-web-vue3 test 到上面的提交；上一次基线 a5b0f00d，19 个提交：
+任务批量取消、任务详情页（Q33/Q34）与报告预览完善、截图位置标注、素材旧视频封面与原文件下载（Q11）、
+账号/矩阵头像无效地址回退（Q20）、矩阵统计口径说明（Q01）、矩阵双击选择项目设备、通知中心未读修正、
+任务类型默认 Logo、全站图标升级 AppIcon。）
+Lite 适配：TaskDetailDrawer 保留抽屉模式（列表页/日志）并支持任务详情页内嵌模式，保留录屏页签与 AI 解读；
+左侧导航隐藏 /Account/<平台> 子菜单，只保留「社媒中心」入口（与 socialweb 一致），平台筛选仍在账号页顶部；
+保留 Electron 同源 WebSocket、界面主题与品牌名、CallFans Lite 标题。
+
+platformweb = callfans-platform-admin test 8b09690e（2026-12-21 参照同步）：Platform 页面为 Lite 重写版，
+已带入脚本执行优先级配置、AIBOX 无效 IP 隐藏、AppIcon 扩展图标；模型管理页 Lite 无对应实现未带入。

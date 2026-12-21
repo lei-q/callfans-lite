@@ -432,6 +432,9 @@ public class TaskServiceJob {
                                 } else if (RunProcessVo.State.FAILED.equals(rpaTask.getState())) {
                                     logger.error(rpaTask.getPhoneIp() + " 任务执行失败");
                                     log.setTaskStatus(TaskStatusEnum.FAIL);
+                                    if (StrUtil.isNotBlank(rpaTask.getRemark())) {
+                                        log.setFailReason(rpaTask.getRemark().trim());
+                                    }
                                     task.setTaskStatus(TaskStatusEnum.FAIL);
                                 } else if (RunProcessVo.State.CANCELED.equals(rpaTask.getState())) {
                                     logger.info(rpaTask.getPhoneIp() + " 任务被取消");

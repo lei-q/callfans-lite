@@ -5,7 +5,13 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Delete, QuestionFilled, Rank, Upload, View } from '@element-plus/icons-vue';
+import {
+  Delete,
+  QuestionFilled,
+  Rank,
+  Upload,
+  View,
+} from '#/components/AppIcon/element-plus';
 import Sortable from 'sortablejs';
 import dayjs from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
@@ -20,6 +26,7 @@ import {
 import AIGCFile from '#/components/AIGC/file/index.vue';
 import AIGCText from '#/components/AIGC/text/index.vue';
 import { socialClient } from '#/api/request';
+import AppIcon from '#/components/AppIcon/index.vue';
 import Slider from '#/components/Slider/index.vue';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import TagCascader from '#/components/TagCascader/index.vue';
@@ -324,7 +331,9 @@ function applyDynamicDefaults(columns: Record<string, any>[]) {
       defaultValue !== undefined &&
       defaultValue !== null &&
       defaultValue !== '' &&
-      (currentValue === undefined || currentValue === null || currentValue === '')
+      (currentValue === undefined ||
+        currentValue === null ||
+        currentValue === '')
     ) {
       submitData.value[prop] = defaultValue;
     }
@@ -435,7 +444,9 @@ async function ensurePostingList() {
       return false;
     }
     return true;
-  } catch { return false; /* error toasted by interceptor */ }
+  } catch {
+    return false; /* error toasted by interceptor */
+  }
 }
 
 async function initBatchPosting() {
@@ -626,7 +637,12 @@ function initMaterialSortable() {
     draggable: '.material-row',
     handle: '.drag-handle',
     onEnd: ({ newIndex, oldIndex }) => {
-      if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
+      if (
+        oldIndex === undefined ||
+        newIndex === undefined ||
+        oldIndex === newIndex
+      )
+        return;
       const list = [...getMaterialFileList()];
       const [moved] = list.splice(oldIndex, 1);
       list.splice(newIndex, 0, moved);
@@ -831,7 +847,11 @@ onBeforeUnmount(() => {
               </el-upload>
             </div>
             <div class="work-links-right">
-              <i class="icon iconfont icon-aigc" @click="openAIGC"></i>
+              <AppIcon
+                name="icon-aigc"
+                class="iconfont icon"
+                @click="openAIGC"
+              />
             </div>
           </div>
           <Textarea
@@ -876,7 +896,11 @@ onBeforeUnmount(() => {
                 {{ t('account.batchPosting.selectFile', '选择文件') }}
               </el-button>
             </el-upload>
-            <i class="icon iconfont icon-aigc material-aigc" @click="openMaterialAIGC"></i>
+            <AppIcon
+              name="icon-aigc"
+              class="iconfont icon material-aigc"
+              @click="openMaterialAIGC"
+            />
             <el-tooltip
               v-if="getMaterialFileList().length > 0"
               :content="t('common.clearFiles', '清空文件')"
@@ -899,10 +923,7 @@ onBeforeUnmount(() => {
             >
               <div class="material-index">{{ getMaterialIndex(index) }}</div>
               <div class="material-thumb">
-                <video
-                  v-if="isVideoFile(item)"
-                  class="thumb-media"
-                >
+                <video v-if="isVideoFile(item)" class="thumb-media">
                   <source
                     :src="formatProcessUrl(getMaterialUrl(item))"
                     :type="`video/${getVideoType(getMaterialUrl(item))}`"
@@ -961,150 +982,166 @@ onBeforeUnmount(() => {
 
       <template #windowTime>
         <div class="windowTime">
-          <Slider
-            ref="sliderRef"
-            v-model="submitData.windowTime"
-          />
+          <Slider ref="sliderRef" v-model="submitData.windowTime" />
         </div>
       </template>
 
       <template #distributionPolicy>
         <div class="distribution_policy">
-        <div class="label">{{ t('account.batchPosting.distributionPolicy', '分发策略') }}</div>
-        <div class="content">
-        <el-form-item
-          :label="t('account.batchPosting.putCount', '放入数量')"
-          prop="putCount"
-          :rules="[
-            {
-              required: true,
-              message: t(
-                'account.batchPosting.putCountPlaceholder',
-                '请输入放入数量',
-              ),
-            },
-          ]"
-        >
-          <el-input-number
-            v-model="submitData.putCount"
-            class="count-number-input"
-            :min="1"
-            :precision="0"
-            :controls="true"
-          />
-        </el-form-item>
-        <el-form-item
-          :label="t('account.batchPosting.distributionMethod', '分发方式')"
-          prop="postOrderEnum"
-          :rules="[
-            {
-              required: true,
-              message: t(
-                'account.batchPosting.distributionMethodPlaceholder',
-                '请选择分发方式',
-              ),
-            },
-          ]"
-        >
-          <el-select v-model="submitData.postOrderEnum">
-            <el-option
-              v-for="item in postOrderOptions"
-              :key="item.name"
-              :label="item.content"
-              :value="item.name"
-            />
-          </el-select>
-        </el-form-item>
-        </div>
+          <div class="label">
+            {{ t('account.batchPosting.distributionPolicy', '分发策略') }}
+          </div>
+          <div class="content">
+            <el-form-item
+              :label="t('account.batchPosting.putCount', '放入数量')"
+              prop="putCount"
+              :rules="[
+                {
+                  required: true,
+                  message: t(
+                    'account.batchPosting.putCountPlaceholder',
+                    '请输入放入数量',
+                  ),
+                },
+              ]"
+            >
+              <el-input-number
+                v-model="submitData.putCount"
+                class="count-number-input"
+                :min="1"
+                :precision="0"
+                :controls="true"
+              />
+            </el-form-item>
+            <el-form-item
+              :label="t('account.batchPosting.distributionMethod', '分发方式')"
+              prop="postOrderEnum"
+              :rules="[
+                {
+                  required: true,
+                  message: t(
+                    'account.batchPosting.distributionMethodPlaceholder',
+                    '请选择分发方式',
+                  ),
+                },
+              ]"
+            >
+              <el-select v-model="submitData.postOrderEnum">
+                <el-option
+                  v-for="item in postOrderOptions"
+                  :key="item.name"
+                  :label="item.content"
+                  :value="item.name"
+                />
+              </el-select>
+            </el-form-item>
+          </div>
         </div>
       </template>
 
       <template #releasePolicy>
         <div class="release_policy">
-        <div class="label">{{ t('account.batchPosting.releasePolicy', '发布策略') }}</div>
-        <div class="content">
-        <el-form-item
-          :label="t('account.batchPosting.publishCount', '每天发布数量')"
-          prop="publishCount"
-          :rules="[
-            {
-              required: true,
-              message: t(
-                'account.batchPosting.publishCountPlaceholder',
-                '请输入每天发布数量',
-              ),
-            },
-          ]"
-        >
-          <el-input-number
-            v-model="submitData.publishCount"
-            class="count-number-input"
-            :min="1"
-            :max="publishCountMax"
-            :precision="0"
-            :controls="true"
-          />
-        </el-form-item>
-        <el-form-item
-          prop="intervalTime"
-          :rules="[
-            {
-              required: true,
-              message: t(
-                'account.batchPosting.intervalTimePlaceholder',
-                '请输入间隔时间',
-              ),
-            },
-          ]"
-        >
-          <template #label>
-            <div class="label_box">
-              {{ t('account.batchPosting.intervalTime', '间隔时间') }}
-              <el-tooltip placement="top">
-                <template #content>
-                  <span>{{ t('account.batchPosting.maxIntervalTime', `最大间隔时间 ${intervalTimeMax}`) }}</span>
-                </template>
-                <el-icon class="tip"><QuestionFilled /></el-icon>
-              </el-tooltip>
-            </div>
-          </template>
-          <div class="field-with-unit">
-            <el-input-number
-              v-model="submitData.intervalTime"
-              class="time-number-input"
-              :min="1"
-              :max="intervalTimeMax"
-              :precision="0"
-              :controls="false"
-            />
-            <span class="unit">{{ t('account.batchPosting.unit', '单位/min') }}</span>
+          <div class="label">
+            {{ t('account.batchPosting.releasePolicy', '发布策略') }}
           </div>
-        </el-form-item>
-        <el-form-item
-          :label="t('account.batchPosting.randomOffset', '随机偏移量')"
-          prop="offsetTime"
-        >
-          <div class="field-with-unit offset-field-with-unit">
-            <div class="offset_time_icon">
-              <span>+</span>
-              <span>-</span>
-            </div>
-            <el-input-number
-              v-model="submitData.offsetTime"
-              class="time-number-input"
-              :min="0"
-              :max="
-                submitData.intervalTime > 1 ? submitData.intervalTime - 1 : 100
-              "
-              :precision="0"
-              :controls="false"
-            />
-            <span class="unit">{{ t('account.batchPosting.unit', '单位/min') }}</span>
+          <div class="content">
+            <el-form-item
+              :label="t('account.batchPosting.publishCount', '每天发布数量')"
+              prop="publishCount"
+              :rules="[
+                {
+                  required: true,
+                  message: t(
+                    'account.batchPosting.publishCountPlaceholder',
+                    '请输入每天发布数量',
+                  ),
+                },
+              ]"
+            >
+              <el-input-number
+                v-model="submitData.publishCount"
+                class="count-number-input"
+                :min="1"
+                :max="publishCountMax"
+                :precision="0"
+                :controls="true"
+              />
+            </el-form-item>
+            <el-form-item
+              prop="intervalTime"
+              :rules="[
+                {
+                  required: true,
+                  message: t(
+                    'account.batchPosting.intervalTimePlaceholder',
+                    '请输入间隔时间',
+                  ),
+                },
+              ]"
+            >
+              <template #label>
+                <div class="label_box">
+                  {{ t('account.batchPosting.intervalTime', '间隔时间') }}
+                  <el-tooltip placement="top">
+                    <template #content>
+                      <span>{{
+                        t(
+                          'account.batchPosting.maxIntervalTime',
+                          `最大间隔时间 ${intervalTimeMax}`,
+                        )
+                      }}</span>
+                    </template>
+                    <el-icon class="tip"><QuestionFilled /></el-icon>
+                  </el-tooltip>
+                </div>
+              </template>
+              <div class="field-with-unit">
+                <el-input-number
+                  v-model="submitData.intervalTime"
+                  class="time-number-input"
+                  :min="1"
+                  :max="intervalTimeMax"
+                  :precision="0"
+                  :controls="false"
+                />
+                <span class="unit">{{
+                  t('account.batchPosting.unit', '单位/min')
+                }}</span>
+              </div>
+            </el-form-item>
+            <el-form-item
+              :label="t('account.batchPosting.randomOffset', '随机偏移量')"
+              prop="offsetTime"
+            >
+              <div class="field-with-unit offset-field-with-unit">
+                <div class="offset_time_icon">
+                  <span>+</span>
+                  <span>-</span>
+                </div>
+                <el-input-number
+                  v-model="submitData.offsetTime"
+                  class="time-number-input"
+                  :min="0"
+                  :max="
+                    submitData.intervalTime > 1
+                      ? submitData.intervalTime - 1
+                      : 100
+                  "
+                  :precision="0"
+                  :controls="false"
+                />
+                <span class="unit">{{
+                  t('account.batchPosting.unit', '单位/min')
+                }}</span>
+              </div>
+            </el-form-item>
           </div>
-        </el-form-item>
         </div>
-        </div>
-        <el-checkbox v-model="submitData.conflict" class="conflict-checkbox" disabled>
+        <el-checkbox
+          v-model="submitData.conflict"
+          class="conflict-checkbox"
+          disabled
+        >
           {{ t('account.batchPosting.autoAvoidConflict', '自动规避冲突') }}
         </el-checkbox>
       </template>
@@ -1136,8 +1173,12 @@ onBeforeUnmount(() => {
     <AIGCFile
       ref="aigcFileRef"
       :file-list-length="getMaterialFileList().length"
-      :file-suffix="materialFieldMeta?.fileFormat ? materialFieldMeta.fileFormat : ''"
-      :max-length="materialFieldMeta?.maxLength ? materialFieldMeta.maxLength : 0"
+      :file-suffix="
+        materialFieldMeta?.fileFormat ? materialFieldMeta.fileFormat : ''
+      "
+      :max-length="
+        materialFieldMeta?.maxLength ? materialFieldMeta.maxLength : 0
+      "
       :media-type="materialFieldMeta?.type ? materialFieldMeta.type : ''"
       @submit-after="submitAIGCFiles"
     />
@@ -1448,4 +1489,3 @@ onBeforeUnmount(() => {
   margin-left: 128px;
 }
 </style>
-

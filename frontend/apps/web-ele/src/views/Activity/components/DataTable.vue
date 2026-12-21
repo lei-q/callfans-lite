@@ -2,7 +2,7 @@
 // @ts-nocheck
 import { computed, ref } from 'vue';
 
-import { Delete, Lock, Unlock } from '@element-plus/icons-vue';
+import { Delete, Lock, Unlock } from '#/components/AppIcon/element-plus';
 import { $t } from '@vben/locales';
 
 import { useElTableSelectionSync } from '../composables/useElTableSelectionSync';
@@ -36,15 +36,33 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  (e: 'community-item-click', payload: { deviceIp?: string; groupName?: string }): void;
+  (
+    e: 'community-item-click',
+    payload: { deviceIp?: string; groupName?: string },
+  ): void;
   (e: 'delete'): void;
   (e: 'group-count-click', record: Record<string, any>): void;
-  (e: 'group-popover-change', record: Record<string, any>, visible: boolean): void;
+  (
+    e: 'group-popover-change',
+    record: Record<string, any>,
+    visible: boolean,
+  ): void;
   (e: 'lock'): void;
-  (e: 'table-change', payload: { page?: number; pageSize?: number; prop?: string; sortOrder?: 'ascending' | 'descending' | null }): void;
+  (
+    e: 'table-change',
+    payload: {
+      page?: number;
+      pageSize?: number;
+      prop?: string;
+      sortOrder?: 'ascending' | 'descending' | null;
+    },
+  ): void;
   (e: 'total-posts-click', record: Record<string, any>): void;
   (e: 'unlock'): void;
-  (e: 'update-remark', payload: { accountId: number | string; remark: string }): void;
+  (
+    e: 'update-remark',
+    payload: { accountId: number | string; remark: string },
+  ): void;
   (e: 'view-content', record: Record<string, any>): void;
   (e: 'view-device', record: Record<string, any>): void;
   (e: 'view-material', record: Record<string, any>): void;
@@ -71,11 +89,14 @@ const hasSelection = computed(() => props.selectedRowKeys.length > 0);
 
 // 酷安热榜无汇总统计；酷安热帖走通用热帖链路，勾选后与其他平台热帖一样展示汇总行
 const showSummaryRow = computed(
-  () => hasSelection.value && (!props.isCoolApp || props.currentTab === 'hotPost'),
+  () =>
+    hasSelection.value && (!props.isCoolApp || props.currentTab === 'hotPost'),
 );
 
 const groupedColumns = computed(() =>
-  (props.columns || []).filter((g: any) => g && Array.isArray(g.children) && g.children.length > 0),
+  (props.columns || []).filter(
+    (g: any) => g && Array.isArray(g.children) && g.children.length > 0,
+  ),
 );
 
 function getSummaryValue(columnKey: string): string {
@@ -251,7 +272,12 @@ function getHighlightStyle(record: Record<string, any>, fieldKey: string) {
 
   let fieldValue = record[fieldKey];
 
-  const percentageFields = ['interactionRate', 'clickRate', 'completionRate', 'completeRate'];
+  const percentageFields = [
+    'interactionRate',
+    'clickRate',
+    'completionRate',
+    'completeRate',
+  ];
   if (percentageFields.includes(fieldKey)) {
     if (typeof fieldValue === 'string') {
       fieldValue = parseFloat(fieldValue.replace('%', ''));
@@ -268,14 +294,17 @@ function getHighlightStyle(record: Record<string, any>, fieldKey: string) {
     fieldValue = parseFloat(fieldValue);
   }
 
-  const conditionGroups = matchingConditions.reduce((groups: Record<string, any[]>, condition: any) => {
-    const groupKey = `${condition.color || 'default'}__${fieldKey}`;
-    if (!groups[groupKey]) {
-      groups[groupKey] = [];
-    }
-    groups[groupKey].push(condition);
-    return groups;
-  }, {});
+  const conditionGroups = matchingConditions.reduce(
+    (groups: Record<string, any[]>, condition: any) => {
+      const groupKey = `${condition.color || 'default'}__${fieldKey}`;
+      if (!groups[groupKey]) {
+        groups[groupKey] = [];
+      }
+      groups[groupKey].push(condition);
+      return groups;
+    },
+    {},
+  );
 
   const groupKeys = Object.keys(conditionGroups);
   for (const key of groupKeys) {
@@ -306,7 +335,10 @@ function handleSelectionChange(rows: Record<string, any>[]) {
   });
 }
 
-function handleSortChange(payload: { order: 'ascending' | 'descending' | null; prop: string }) {
+function handleSortChange(payload: {
+  order: 'ascending' | 'descending' | null;
+  prop: string;
+}) {
   emit('table-change', { prop: payload.prop, sortOrder: payload.order });
 }
 
@@ -324,7 +356,10 @@ function beginEditRemark(record: Record<string, any>) {
 }
 
 function saveRemark(record: Record<string, any>) {
-  emit('update-remark', { accountId: rowKey(record), remark: editingRemarkValue.value });
+  emit('update-remark', {
+    accountId: rowKey(record),
+    remark: editingRemarkValue.value,
+  });
   editingRemarkId.value = null;
   editingRemarkValue.value = '';
 }
@@ -343,7 +378,13 @@ function stripHtmlTags(html: unknown) {
 
 /** 采集端 title 会带「笔记,」「视频,」前缀，展示前统一清洗 */
 const TITLE_PREFIX_REG = /^(笔记|视频)[，,]\s*/;
-const PERCENT_FIELDS = ['interactionRate', 'clickRate', 'completionRate', 'completeRate', 'exitRate2s'];
+const PERCENT_FIELDS = [
+  'interactionRate',
+  'clickRate',
+  'completionRate',
+  'completeRate',
+  'exitRate2s',
+];
 
 function cleanTitleText(value: unknown) {
   return stripHtmlTags(value).replace(TITLE_PREFIX_REG, '').trim();
@@ -379,19 +420,25 @@ defineExpose({
       <el-tooltip :content="$t('activity.table.lockTooltip')">
         <el-button text @click="emit('lock')">
           <el-icon :size="16"><Lock /></el-icon>
-          <span class="action-label">{{ $t('activity.table.lockTooltip') }}</span>
+          <span class="action-label">{{
+            $t('activity.table.lockTooltip')
+          }}</span>
         </el-button>
       </el-tooltip>
       <el-tooltip :content="$t('activity.table.unlockTooltip')">
         <el-button text @click="emit('unlock')">
           <el-icon :size="16"><Unlock /></el-icon>
-          <span class="action-label">{{ $t('activity.table.unlockTooltip') }}</span>
+          <span class="action-label">{{
+            $t('activity.table.unlockTooltip')
+          }}</span>
         </el-button>
       </el-tooltip>
       <el-tooltip :content="$t('activity.table.deleteTooltip')">
         <el-button text type="danger" @click="emit('delete')">
           <el-icon :size="16"><Delete /></el-icon>
-          <span class="action-label">{{ $t('activity.table.deleteTooltip') }}</span>
+          <span class="action-label">{{
+            $t('activity.table.deleteTooltip')
+          }}</span>
         </el-button>
       </el-tooltip>
     </div>
@@ -410,7 +457,13 @@ defineExpose({
       @sort-change="handleSortChange"
     >
       <!-- 汇总文案写在勾选列：列宽过小会裁字，过大占版面 -->
-      <el-table-column type="selection" min-width="60" width="60" align="center" header-align="center" />
+      <el-table-column
+        type="selection"
+        min-width="60"
+        width="60"
+        align="center"
+        header-align="center"
+      />
       <el-table-column
         v-for="group in groupedColumns"
         :key="group.key"
@@ -418,78 +471,119 @@ defineExpose({
         align="center"
         header-align="center"
       >
-          <el-table-column
-            v-for="column in group.children"
-            :key="column.key"
-            :label="column.label"
-            :prop="column.key"
-            align="center"
-            header-align="center"
-            :min-width="column.width || 100"
-            :show-overflow-tooltip="!!column.ellipsis"
-            :sortable="column.isSort ? 'custom' : false"
-          >
-            <template #default="{ row }">
-              <template v-if="column.key === 'totalPosts'">
-                <a class="link text-ellipsis-cell" :style="getHighlightStyle(row, 'totalPosts')" @click="emit('total-posts-click', row)">{{ row[column.key] }}</a>
-              </template>
-              <template v-else-if="column.key === 'content' && isCoolApp">
-                <el-tooltip
-                  :disabled="!hasDisplayValue(row[column.key])"
-                  :content="cleanTitleText(row[column.key])"
-                  placement="top"
-                  popper-class="activity-table-tooltip"
-                >
-                  <div class="text-ellipsis-cell">{{ cleanTitleText(row[column.key]) || '-' }}</div>
-                </el-tooltip>
-              </template>
-              <template v-else-if="column.key === 'content' && !isCoolApp">
-                <el-button size="small" @click="emit('view-content', row)">{{ $t('activity.table.contentButton') }}</el-button>
-                <el-button size="small" @click="emit('view-material', row)">{{ $t('activity.table.materialButton') }}</el-button>
-              </template>
-              <template v-else-if="column.key === 'deviceIp'">
-                <a class="link text-ellipsis-cell" :style="getHighlightStyle(row, 'deviceIp')" @click="emit('view-device', row)">{{ row.deviceIp || row.deviceNum || '-' }}</a>
-              </template>
-              <template v-else-if="column.key === 'groupNum'">
-                <el-popover trigger="click" placement="right" :width="260" @show="emit('group-count-click', row)">
-                  <template #reference>
-                    <a class="link" :style="getHighlightStyle(row, 'groupNum')">{{ row.groupNum || 0 }}</a>
-                  </template>
-                  <div v-if="groupListLoading">{{ $t('common.loading') }}</div>
-                  <div v-else-if="groupList?.length">
-                    <div
-                      v-for="(group, index) in groupList"
-                      :key="index"
-                      class="group-item"
-                      @click="emit('community-item-click', { deviceIp: row.deviceIp, groupName: group.groupName })"
-                    >
-                      <span>{{ group.groupName }}</span>
-                      <span>{{ group.groupMemberCount || 0 }}</span>
-                    </div>
-                  </div>
-                  <div v-else>{{ $t('activity.table.noGroupInfo') }}</div>
-                </el-popover>
-              </template>
-              <template v-else-if="column.key === 'remark'">
-                <el-input
-                  v-if="editingRemarkId === rowKey(row)"
-                  v-model="editingRemarkValue"
-                  size="small"
-                  @blur="saveRemark(row)"
-                  @keyup.enter="saveRemark(row)"
-                />
-                <span v-else class="remark" @dblclick="beginEditRemark(row)">{{ row.remark || '-' }}</span>
-              </template>
-              <template v-else-if="column.key === 'followersGained'">
-                <span class="text-ellipsis-cell" :style="getHighlightStyle(row, column.key)">
-                  {{ row[column.key] > 0 ? `+${row[column.key]}` : formatCellValue(column.key, row[column.key]) }}
-                </span>
-              </template>
-              <template v-else>
-                <span class="text-ellipsis-cell" :style="getHighlightStyle(row, column.key)">{{ formatCellValue(column.key, row[column.key]) }}</span>
-              </template>
+        <el-table-column
+          v-for="column in group.children"
+          :key="column.key"
+          :label="column.label"
+          :prop="column.key"
+          align="center"
+          header-align="center"
+          :min-width="column.width || 100"
+          :show-overflow-tooltip="!!column.ellipsis"
+          :sortable="column.isSort ? 'custom' : false"
+        >
+          <template #default="{ row }">
+            <template v-if="column.key === 'totalPosts'">
+              <a
+                class="link text-ellipsis-cell"
+                :style="getHighlightStyle(row, 'totalPosts')"
+                @click="emit('total-posts-click', row)"
+                >{{ row[column.key] }}</a
+              >
             </template>
-          </el-table-column>
+            <template v-else-if="column.key === 'content' && isCoolApp">
+              <el-tooltip
+                :disabled="!hasDisplayValue(row[column.key])"
+                :content="cleanTitleText(row[column.key])"
+                placement="top"
+                popper-class="activity-table-tooltip"
+              >
+                <div class="text-ellipsis-cell">
+                  {{ cleanTitleText(row[column.key]) || '-' }}
+                </div>
+              </el-tooltip>
+            </template>
+            <template v-else-if="column.key === 'content' && !isCoolApp">
+              <el-button size="small" @click="emit('view-content', row)">{{
+                $t('activity.table.contentButton')
+              }}</el-button>
+              <el-button size="small" @click="emit('view-material', row)">{{
+                $t('activity.table.materialButton')
+              }}</el-button>
+            </template>
+            <template v-else-if="column.key === 'deviceIp'">
+              <a
+                class="link text-ellipsis-cell"
+                :style="getHighlightStyle(row, 'deviceIp')"
+                @click="emit('view-device', row)"
+                >{{ row.deviceIp || row.deviceNum || '-' }}</a
+              >
+            </template>
+            <template v-else-if="column.key === 'groupNum'">
+              <el-popover
+                trigger="click"
+                placement="right"
+                :width="260"
+                @show="emit('group-count-click', row)"
+              >
+                <template #reference>
+                  <a class="link" :style="getHighlightStyle(row, 'groupNum')">{{
+                    row.groupNum || 0
+                  }}</a>
+                </template>
+                <div v-if="groupListLoading">{{ $t('common.loading') }}</div>
+                <div v-else-if="groupList?.length">
+                  <div
+                    v-for="(group, index) in groupList"
+                    :key="index"
+                    class="group-item"
+                    @click="
+                      emit('community-item-click', {
+                        deviceIp: row.deviceIp,
+                        groupName: group.groupName,
+                      })
+                    "
+                  >
+                    <span>{{ group.groupName }}</span>
+                    <span>{{ group.groupMemberCount || 0 }}</span>
+                  </div>
+                </div>
+                <div v-else>{{ $t('activity.table.noGroupInfo') }}</div>
+              </el-popover>
+            </template>
+            <template v-else-if="column.key === 'remark'">
+              <el-input
+                v-if="editingRemarkId === rowKey(row)"
+                v-model="editingRemarkValue"
+                size="small"
+                @blur="saveRemark(row)"
+                @keyup.enter="saveRemark(row)"
+              />
+              <span v-else class="remark" @dblclick="beginEditRemark(row)">{{
+                row.remark || '-'
+              }}</span>
+            </template>
+            <template v-else-if="column.key === 'followersGained'">
+              <span
+                class="text-ellipsis-cell"
+                :style="getHighlightStyle(row, column.key)"
+              >
+                {{
+                  row[column.key] > 0
+                    ? `+${row[column.key]}`
+                    : formatCellValue(column.key, row[column.key])
+                }}
+              </span>
+            </template>
+            <template v-else>
+              <span
+                class="text-ellipsis-cell"
+                :style="getHighlightStyle(row, column.key)"
+                >{{ formatCellValue(column.key, row[column.key]) }}</span
+              >
+            </template>
+          </template>
+        </el-table-column>
       </el-table-column>
     </el-table>
 

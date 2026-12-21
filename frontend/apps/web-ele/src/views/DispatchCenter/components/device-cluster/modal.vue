@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { $t } from '@vben/locales';
-import { Refresh, Close } from '@element-plus/icons-vue';
+import { Refresh, Close } from '#/components/AppIcon/element-plus';
 import { confirm, useVbenModal } from '@vben/common-ui';
 import { useDispatchTaskStore } from '#/store';
 

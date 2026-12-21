@@ -90,4 +90,8 @@ public class DispatchJobTask extends BaseProfile {
      * RPA任务ID
      */
     private String rpaJobId;
+    /**
+     * 执行优先级（1 最高 ~ 7 最低，默认 4），派单时从脚本优先级快照
+     */
+    private Integer priority;
 }

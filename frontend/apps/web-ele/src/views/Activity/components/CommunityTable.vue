@@ -2,8 +2,22 @@
 // @ts-nocheck
 import { computed, ref } from 'vue';
 
-import { Delete, Loading, Lock, Unlock } from '@element-plus/icons-vue';
-import { ElButton, ElDialog, ElIcon, ElMessage, ElTable, ElTableColumn, ElTag, ElTooltip } from 'element-plus';
+import {
+  Delete,
+  Loading,
+  Lock,
+  Unlock,
+} from '#/components/AppIcon/element-plus';
+import {
+  ElButton,
+  ElDialog,
+  ElIcon,
+  ElMessage,
+  ElTable,
+  ElTableColumn,
+  ElTag,
+  ElTooltip,
+} from 'element-plus';
 import { $t } from '@vben/locales';
 
 import {
@@ -37,11 +51,35 @@ const emit = defineEmits<{
   (e: 'delete'): void;
   (e: 'lock'): void;
   (e: 'refresh-list'): void;
-  (e: 'show-markdown', payload: { content?: string; groupName?: string; processId?: number | string; report?: number; title?: string }): void;
+  (
+    e: 'show-markdown',
+    payload: {
+      content?: string;
+      groupName?: string;
+      processId?: number | string;
+      report?: number;
+      title?: string;
+    },
+  ): void;
   (e: 'show-markdown-loading'): void;
-  (e: 'table-change', payload: { page?: number; pageSize?: number; prop?: string; sortOrder?: 'ascending' | 'descending' | null }): void;
+  (
+    e: 'table-change',
+    payload: {
+      page?: number;
+      pageSize?: number;
+      prop?: string;
+      sortOrder?: 'ascending' | 'descending' | null;
+    },
+  ): void;
   (e: 'unlock'): void;
-  (e: 'update-agent-local', payload: { agentId: number | string; agentName: string; recordId: number | string }): void;
+  (
+    e: 'update-agent-local',
+    payload: {
+      agentId: number | string;
+      agentName: string;
+      recordId: number | string;
+    },
+  ): void;
   (e: 'view-device', row: Record<string, any>): void;
   (e: 'view-message', row: Record<string, any>): void;
   (e: 'update:selectedRowKeys', ids: Array<number | string>): void;
@@ -74,7 +112,9 @@ const groupTagSaving = ref(false);
 const currentGroupTagRow = ref<Record<string, any> | null>(null);
 
 const groupedColumns = computed(() =>
-  (props.columns || []).filter((g: any) => g && Array.isArray(g.children) && g.children.length > 0),
+  (props.columns || []).filter(
+    (g: any) => g && Array.isArray(g.children) && g.children.length > 0,
+  ),
 );
 
 function handleSelectionChange(rows: Record<string, any>[]) {
@@ -86,7 +126,10 @@ function handleSelectionChange(rows: Record<string, any>[]) {
   });
 }
 
-function handleSortChange(payload: { order: 'ascending' | 'descending' | null; prop: string }) {
+function handleSortChange(payload: {
+  order: 'ascending' | 'descending' | null;
+  prop: string;
+}) {
   emit('table-change', { prop: payload.prop, sortOrder: payload.order });
 }
 
@@ -133,7 +176,10 @@ async function openAnalysisDialog(row: Record<string, any>) {
   }
 }
 
-async function handleProcessOrReportClick(row: Record<string, any>, report: number) {
+async function handleProcessOrReportClick(
+  row: Record<string, any>,
+  report: number,
+) {
   emit('show-markdown-loading');
   try {
     const res: any = await getAnalysisProcessOrReportApi(row.id, report);
@@ -235,19 +281,25 @@ function getRowClassName({ row }: { row: Record<string, any> }) {
       <ElTooltip :content="$t('activity.table.lockTooltip')">
         <ElButton text @click="emit('lock')">
           <ElIcon :size="16"><Lock /></ElIcon>
-          <span class="action-label">{{ $t('activity.table.lockTooltip') }}</span>
+          <span class="action-label">{{
+            $t('activity.table.lockTooltip')
+          }}</span>
         </ElButton>
       </ElTooltip>
       <ElTooltip :content="$t('activity.table.unlockTooltip')">
         <ElButton text @click="emit('unlock')">
           <ElIcon :size="16"><Unlock /></ElIcon>
-          <span class="action-label">{{ $t('activity.table.unlockTooltip') }}</span>
+          <span class="action-label">{{
+            $t('activity.table.unlockTooltip')
+          }}</span>
         </ElButton>
       </ElTooltip>
       <ElTooltip :content="$t('activity.table.deleteTooltip')">
         <ElButton text type="danger" @click="emit('delete')">
           <ElIcon :size="16"><Delete /></ElIcon>
-          <span class="action-label">{{ $t('activity.table.deleteTooltip') }}</span>
+          <span class="action-label">{{
+            $t('activity.table.deleteTooltip')
+          }}</span>
         </ElButton>
       </ElTooltip>
     </div>
@@ -262,7 +314,12 @@ function getRowClassName({ row }: { row: Record<string, any> }) {
       @selection-change="handleSelectionChange"
       @sort-change="handleSortChange"
     >
-      <ElTableColumn type="selection" width="48" align="center" header-align="center" />
+      <ElTableColumn
+        type="selection"
+        width="48"
+        align="center"
+        header-align="center"
+      />
       <ElTableColumn
         v-for="group in groupedColumns"
         :key="group.key"
@@ -286,7 +343,9 @@ function getRowClassName({ row }: { row: Record<string, any> }) {
               <span v-if="isAnalyzing(row)" class="status-loading">
                 <ElIcon class="is-loading" :size="16"><Loading /></ElIcon>
               </span>
-              <a v-else class="link" @click="openAnalysisDialog(row)">{{ row.analysisReport || '-' }}</a>
+              <a v-else class="link" @click="openAnalysisDialog(row)">{{
+                row.analysisReport || '-'
+              }}</a>
             </template>
             <template v-else-if="column.key === 'analysisStatus'">
               <ElTooltip
@@ -294,24 +353,40 @@ function getRowClassName({ row }: { row: Record<string, any> }) {
                 :content="String(row.failMsg)"
                 placement="top"
               >
-                <span class="status-cell status-failed">{{ statusText(row.analysisStatus) }}</span>
+                <span class="status-cell status-failed">{{
+                  statusText(row.analysisStatus)
+                }}</span>
               </ElTooltip>
-              <span v-else class="status-cell" :class="statusClass(row.analysisStatus)">
-                <ElIcon v-if="isAnalyzing(row)" class="is-loading status-icon"><Loading /></ElIcon>
+              <span
+                v-else
+                class="status-cell"
+                :class="statusClass(row.analysisStatus)"
+              >
+                <ElIcon v-if="isAnalyzing(row)" class="is-loading status-icon"
+                  ><Loading
+                /></ElIcon>
                 {{ statusText(row.analysisStatus) }}
               </span>
             </template>
             <template v-else-if="column.key === 'messageVolume'">
-              <a class="link" @click="emit('view-message', row)">{{ row.messageVolume || '-' }}</a>
+              <a class="link" @click="emit('view-message', row)">{{
+                row.messageVolume || '-'
+              }}</a>
             </template>
             <template v-else-if="column.key === 'analysisAgent'">
-              <a class="link" @click="openAgentDialog(row)">{{ row.analysisAgent || $t('activity.community.notSet') }}</a>
+              <a class="link" @click="openAgentDialog(row)">{{
+                row.analysisAgent || $t('activity.community.notSet')
+              }}</a>
             </template>
             <template v-else-if="column.key === 'groupTags'">
-              <a class="link" @click="openGroupTagDialog(row)">{{ row.groupTags || $t('activity.community.notSet') }}</a>
+              <a class="link" @click="openGroupTagDialog(row)">{{
+                row.groupTags || $t('activity.community.notSet')
+              }}</a>
             </template>
             <template v-else-if="column.key === 'deviceIp'">
-              <a class="link" @click="emit('view-device', row)">{{ row.deviceIp || '-' }}</a>
+              <a class="link" @click="emit('view-device', row)">{{
+                row.deviceIp || '-'
+              }}</a>
             </template>
             <template v-else>
               <span>{{ row[column.key] || '-' }}</span>
@@ -335,15 +410,30 @@ function getRowClassName({ row }: { row: Record<string, any> }) {
       width="720px"
       destroy-on-close
     >
-      <ElTable v-loading="analysisDialogLoading" :data="analysisDialogRows" border max-height="420">
-        <ElTableColumn :label="$t('activity.community.analysisReport')" prop="reportName">
+      <ElTable
+        v-loading="analysisDialogLoading"
+        :data="analysisDialogRows"
+        border
+        max-height="420"
+      >
+        <ElTableColumn
+          :label="$t('activity.community.analysisReport')"
+          prop="reportName"
+        >
           <template #default="{ row }">
-            <a class="link" @click="handleProcessOrReportClick(row, 1)">{{ row.reportName || '-' }}</a>
+            <a class="link" @click="handleProcessOrReportClick(row, 1)">{{
+              row.reportName || '-'
+            }}</a>
           </template>
         </ElTableColumn>
-        <ElTableColumn :label="$t('activity.community.analysisProcess')" prop="processName">
+        <ElTableColumn
+          :label="$t('activity.community.analysisProcess')"
+          prop="processName"
+        >
           <template #default="{ row }">
-            <a class="link" @click="handleProcessOrReportClick(row, 0)">{{ row.processName || '-' }}</a>
+            <a class="link" @click="handleProcessOrReportClick(row, 0)">{{
+              row.processName || '-'
+            }}</a>
           </template>
         </ElTableColumn>
       </ElTable>
@@ -375,11 +465,19 @@ function getRowClassName({ row }: { row: Record<string, any> }) {
     >
       <TagCascader
         v-model="currentGroupTag"
-        @change-path="(path) => (currentGroupTagPath = path?.length ? [...path] : [])"
+        @change-path="
+          (path) => (currentGroupTagPath = path?.length ? [...path] : [])
+        "
       />
       <template #footer>
-        <ElButton @click="groupTagDialogVisible = false">{{ $t('common.cancel') }}</ElButton>
-        <ElButton type="primary" :loading="groupTagSaving" @click="saveGroupTag">
+        <ElButton @click="groupTagDialogVisible = false">{{
+          $t('common.cancel')
+        }}</ElButton>
+        <ElButton
+          type="primary"
+          :loading="groupTagSaving"
+          @click="saveGroupTag"
+        >
           {{ $t('common.save') }}
         </ElButton>
       </template>

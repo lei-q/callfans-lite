@@ -15,5 +15,5 @@ declare module 'app-info-parser/src/apk' {
   export default ApkParser;
 }
 
-// iconfont symbol 脚本无类型声明，仅作为副作用引入以注入 SVG sprite
+// iconfont sprite 脚本无类型声明，仅作副作用引入以注入 SVG symbol（非开发环境使用）
 declare module '#/assets/iconfont/iconfont.js';

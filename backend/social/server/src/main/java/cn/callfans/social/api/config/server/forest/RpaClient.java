@@ -18,6 +18,19 @@ import org.springframework.stereotype.Component;
 @BaseRequest(baseURL = "#{callfans.rpa.baseUrl}")
 public interface RpaClient {
 
+    @Get(url = "/jobs/tasklog/?task_id={taskId}", connectTimeout = 2000, readTimeout = 4000)
+    TaskLogResponse getTaskLog(@Var("taskId") String taskId);
+
+    @lombok.Data
+    class TaskLogResponse {
+        private String log;
+        private TaskLogResponse data;
+
+        public String content() {
+            return log == null && data != null ? data.getLog() : log;
+        }
+    }
+
     /**
      * 获取全部脚本信息
      * @param token

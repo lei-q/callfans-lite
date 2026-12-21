@@ -578,15 +578,17 @@ public class ProjectBriefingExportService {
             grouped.computeIfAbsent(womTitleKey(entry), k -> new ArrayList<>()).add(entry);
         }
         List<List<CluePersistenceService.XhsArticleEntry>> groups = new ArrayList<>(grouped.values());
+        Comparator<CluePersistenceService.XhsArticleEntry> byTime =
+                Comparator.comparing(
+                        (CluePersistenceService.XhsArticleEntry e) -> e.timestamp,
+                        Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder()));
         for (List<CluePersistenceService.XhsArticleEntry> group : groups) {
-            group.sort(Comparator.comparing(
-                    (CluePersistenceService.XhsArticleEntry e) -> e.timestamp,
-                    Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder())));
+            group.sort(byTime);
         }
-        groups.sort(Comparator
-                .comparing((List<CluePersistenceService.XhsArticleEntry> g) -> g.get(0).timestamp,
-                        Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder()))
-                .thenComparing(g -> womTitleKey(g.get(0))));
+        groups.sort((a, b) -> {
+            int compare = byTime.compare(a.get(0), b.get(0));
+            return compare != 0 ? compare : womTitleKey(a.get(0)).compareTo(womTitleKey(b.get(0)));
+        });
         return groups;
     }
 

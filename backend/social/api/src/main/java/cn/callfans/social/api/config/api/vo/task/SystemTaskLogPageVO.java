@@ -49,6 +49,8 @@ public class SystemTaskLogPageVO {
      * 任务状态
      */
     private String taskStatus;
+    private String failReason;
+    private String failureCategory;
 
     /**
      * RPA任务ID

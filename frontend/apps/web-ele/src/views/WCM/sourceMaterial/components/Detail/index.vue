@@ -3,11 +3,14 @@ import { computed, inject, nextTick, ref, watch, watchEffect } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { Clock, Folder, Loading, Plus, View } from '@element-plus/icons-vue';
 import {
-  ElMessage,
-  ElMessageBox,
-} from 'element-plus';
+  Clock,
+  Folder,
+  Loading,
+  Plus,
+  View,
+} from '#/components/AppIcon/element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {
   deleteMaterialBatchDeleteApi,
@@ -27,6 +30,7 @@ import { mediaManager } from '#/utils/mediaResourceManager';
 
 import {
   filterTree,
+  isMaterialVideo,
   parseMaterialDownloadFilename,
   traverseTree,
 } from '../utils';
@@ -42,7 +46,9 @@ const visibleTagInput = ref(false);
 const newTag = ref('');
 const tagOptions = ref<Array<Record<string, any>>>([]);
 const treeInputVal = ref('');
-const selectedFolders = ref<{ checked: Array<number | string> }>({ checked: [] });
+const selectedFolders = ref<{ checked: Array<number | string> }>({
+  checked: [],
+});
 const selectedDefaultFolders = ref<Array<number | string>>([]);
 const showFolderInput = ref(false);
 const filteredFolderOptions = ref<Array<Record<string, any>>>([]);
@@ -60,8 +66,6 @@ const materialListTotalNum = computed(() => store.materialListTotalNum);
 const folderTree = computed(() => store.folderTree);
 const checkMaterialIds = computed(() => store.checkMaterialIds);
 const activeMaterialClassify = computed(() => store.activeMaterialClassify);
-
-const videoTypes = ['mp4', 'mov', 'avi', 'wmv', 'flv', 'webm', 'mkv'];
 
 const tagLists = computed(() => {
   if (checkMaterials.value.length <= 1) {
@@ -104,7 +108,11 @@ const folderLists = computed(() => {
 });
 
 const localizedColumns = computed(() => [
-  { label: $t('sourceMaterial.detail.rating'), prop: 'fileScore', type: 'rate' },
+  {
+    label: $t('sourceMaterial.detail.rating'),
+    prop: 'fileScore',
+    type: 'rate',
+  },
   { label: $t('sourceMaterial.detail.dimension'), prop: 'fileDimension' },
   { label: $t('sourceMaterial.detail.size'), prop: 'fileSize' },
   { label: $t('sourceMaterial.detail.format'), prop: 'fileType' },
@@ -135,7 +143,7 @@ watch(
       return;
     }
 
-    const isVideo = videoTypes.includes(materialInfo.value.fileType);
+    const isVideo = isMaterialVideo(materialInfo.value.fileType);
     if (isVideo) {
       // 视频 — 取首帧（同步读取，VideoThumbnail canplay 时已写入）
       const normalizedUrl = formatProcessUrl(url) || url;
@@ -156,7 +164,7 @@ watch(
 
 // 首帧就绪时自动刷新详情面板
 watchEffect(() => {
-  if (!videoTypes.includes(materialInfo.value?.fileType)) return;
+  if (!isMaterialVideo(materialInfo.value?.fileType)) return;
   void mediaManager.frameVersion.value;
   const url = materialInfo.value?.fileUrl;
   if (!url) return;
@@ -282,7 +290,10 @@ async function handleCloseTag(tag: Record<string, any>) {
   }
 }
 
-function updateMaterialListTags(tag: Record<string, any>, action: 'add' | 'remove') {
+function updateMaterialListTags(
+  tag: Record<string, any>,
+  action: 'add' | 'remove',
+) {
   ElMessage.success($t('common.operationSuccess'));
   if (checkMaterialIds.value.length > 1) {
     checkMaterialIds.value.forEach((id) => {
@@ -303,7 +314,9 @@ function updateTags(
   action: 'add' | 'remove',
 ) {
   let labelInfos = material.labelInfos || [];
-  const index = labelInfos.findIndex((ele: Record<string, any>) => ele.id === tag.id);
+  const index = labelInfos.findIndex(
+    (ele: Record<string, any>) => ele.id === tag.id,
+  );
   if (action === 'add' && index === -1) labelInfos.push(tag);
   else if (action === 'remove') {
     labelInfos = labelInfos.filter((t: Record<string, any>) => t.id !== tag.id);
@@ -324,7 +337,9 @@ function showFolderDrawer() {
     ElMessage.warning($t('sourceMaterial.detail.createFolderFirst'));
     return;
   }
-  const defaultCheckedKeys = folderLists.value.map((el: Record<string, any>) => el.id);
+  const defaultCheckedKeys = folderLists.value.map(
+    (el: Record<string, any>) => el.id,
+  );
   selectedFolders.value = { checked: defaultCheckedKeys };
   selectedDefaultFolders.value = [...defaultCheckedKeys];
   filteredFolderOptions.value = [...folderTree.value];
@@ -409,7 +424,8 @@ function updateFolders(
           !folderSet.has(f.id) && !selectedDefaultFolders.value.includes(f.id),
       );
       const newFolders = folderArr.filter(
-        (f) => !filteredFolders.some((ff: Record<string, any>) => ff.id === f.id),
+        (f) =>
+          !filteredFolders.some((ff: Record<string, any>) => ff.id === f.id),
       );
       material.folderInfos = [...filteredFolders, ...newFolders];
     } else {
@@ -549,16 +565,24 @@ async function handleReloadMaterial() {
       <div class="header_box">{{ $t('sourceMaterial.detail.baseInfo') }}</div>
       <div class="body_wrap">
         <p v-show="materialClassify.id">
-          <span class="label">{{ $t('sourceMaterial.detail.folderCount') }}</span>
-          <span class="value">：{{ materialListTotalNum.totalFolderNum || 0 }}</span>
+          <span class="label">{{
+            $t('sourceMaterial.detail.folderCount')
+          }}</span>
+          <span class="value"
+            >：{{ materialListTotalNum.totalFolderNum || 0 }}</span
+          >
         </p>
         <p>
           <span class="label">{{ $t('sourceMaterial.detail.fileCount') }}</span>
-          <span class="value">：{{ materialListTotalNum.totalFileNum || 0 }}</span>
+          <span class="value"
+            >：{{ materialListTotalNum.totalFileNum || 0 }}</span
+          >
         </p>
         <p>
           <span class="label">{{ $t('sourceMaterial.detail.fileSize') }}</span>
-          <span class="value">：{{ materialListTotalNum.totalFileSize || 0 }}</span>
+          <span class="value"
+            >：{{ materialListTotalNum.totalFileSize || 0 }}</span
+          >
         </p>
       </div>
     </div>
@@ -568,7 +592,7 @@ async function handleReloadMaterial() {
       class="file_info"
     >
       <div class="img_box" @click="previewShow">
-        <template v-if="videoTypes.includes(materialInfo.fileType)">
+        <template v-if="isMaterialVideo(materialInfo.fileType)">
           <img
             v-if="firstFrameUrl"
             :src="firstFrameUrl"
@@ -580,12 +604,7 @@ async function handleReloadMaterial() {
             <span>{{ $t('common.videoLoading') }}</span>
           </div>
         </template>
-        <img
-          v-else
-          class="material_img"
-          :src="detailMediaSrc"
-          alt=""
-        />
+        <img v-else class="material_img" :src="detailMediaSrc" alt="" />
         <div class="icon_box">
           <el-icon class="icon"><View /></el-icon>
         </div>
@@ -620,11 +639,7 @@ async function handleReloadMaterial() {
         <div class="tab_box">
           <ul>
             <li v-for="tag in tagLists" :key="tag.id">
-              <el-tag
-                type="primary"
-                closable
-                @close="handleCloseTag(tag)"
-              >
+              <el-tag type="primary" closable @close="handleCloseTag(tag)">
                 {{
                   getTagDisplayName(tag).length > 6
                     ? `${getTagDisplayName(tag).slice(0, 6)}...`
@@ -666,7 +681,11 @@ async function handleReloadMaterial() {
         <div class="tab_box">
           <ul>
             <li v-for="folder in folderLists" :key="folder.id">
-              <el-tag type="success" closable @close="handleCloseFolder(folder)">
+              <el-tag
+                type="success"
+                closable
+                @close="handleCloseFolder(folder)"
+              >
                 {{
                   folder.name?.length > 6
                     ? `${folder.name.slice(0, 6)}...`
@@ -680,39 +699,39 @@ async function handleReloadMaterial() {
               </el-tag>
             </li>
           </ul>
-        <el-drawer
-          v-model="showFolderInput"
-          :title="$t('sourceMaterial.detail.selectFolder')"
-          size="600px"
-          destroy-on-close
-          @close="closeFolderDrawer"
-        >
-          <el-input
-            v-model="treeInputVal"
-            :placeholder="$t('sourceMaterial.detail.folderSearch')"
-            style="margin-bottom: 8px"
-            @input="searchFolderChange"
-          />
-          <el-tree
-            :data="filteredFolderOptions"
-            node-key="id"
-            show-checkbox
-            check-strictly
-            default-expand-all
-            :props="{ label: 'folderName', children: 'children' }"
-            :default-checked-keys="selectedFolders.checked"
-            @check="
-              (_node, info) => {
-                selectedFolders.checked = info.checkedKeys || [];
-              }
-            "
+          <el-drawer
+            v-model="showFolderInput"
+            :title="$t('sourceMaterial.detail.selectFolder')"
+            size="600px"
+            destroy-on-close
+            @close="closeFolderDrawer"
           >
-            <template #default="{ data }">
-              <el-icon class="icon_folder"><Folder /></el-icon>
-              <span>{{ data.folderName }}</span>
-            </template>
-          </el-tree>
-        </el-drawer>
+            <el-input
+              v-model="treeInputVal"
+              :placeholder="$t('sourceMaterial.detail.folderSearch')"
+              style="margin-bottom: 8px"
+              @input="searchFolderChange"
+            />
+            <el-tree
+              :data="filteredFolderOptions"
+              node-key="id"
+              show-checkbox
+              check-strictly
+              default-expand-all
+              :props="{ label: 'folderName', children: 'children' }"
+              :default-checked-keys="selectedFolders.checked"
+              @check="
+                (_node, info) => {
+                  selectedFolders.checked = info.checkedKeys || [];
+                }
+              "
+            >
+              <template #default="{ data }">
+                <el-icon class="icon_folder"><Folder /></el-icon>
+                <span>{{ data.folderName }}</span>
+              </template>
+            </el-tree>
+          </el-drawer>
         </div>
       </div>
     </template>
@@ -736,7 +755,9 @@ async function handleReloadMaterial() {
                 :model-value="checkMaterials[0][item.prop]"
                 disabled
               />
-              <template v-else>{{ $t('sourceMaterial.detail.noRating') }}</template>
+              <template v-else>{{
+                $t('sourceMaterial.detail.noRating')
+              }}</template>
             </template>
             <template v-else-if="item.type === 'date'">
               {{ formatDate(checkMaterials[0][item.prop]) }}

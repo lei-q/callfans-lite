@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus } from '@element-plus/icons-vue';
+import { Plus } from '#/components/AppIcon/element-plus';
 import { computed, ref, watch } from 'vue';
 import draggable from 'vuedraggable';
 
@@ -68,7 +68,9 @@ const emit = defineEmits<{
   click: [event: MouseEvent, index: number | null];
   delete: [event: MouseEvent, index: number | null];
   executionRowsChange: [config: Record<string, any>];
-  itemsReorder: [data: { items: FieldItem[]; newIndex: number; oldIndex: number }];
+  itemsReorder: [
+    data: { items: FieldItem[]; newIndex: number; oldIndex: number },
+  ];
 }>();
 
 function t(key: string, fallback: string) {
@@ -105,12 +107,20 @@ const fieldHint = computed(() => {
 const isNumberType = computed(() =>
   ['inputNumber', 'variableNumber'].includes(props.fieldConfig.type),
 );
-const isTextType = computed(() => ['input', 'textarea'].includes(props.fieldConfig.type));
-const isDateType = computed(() => ['date', 'datetime'].includes(props.fieldConfig.type));
+const isTextType = computed(() =>
+  ['input', 'textarea'].includes(props.fieldConfig.type),
+);
+const isDateType = computed(() =>
+  ['date', 'datetime'].includes(props.fieldConfig.type),
+);
 const isInputOrDateType = computed(() => isTextType.value || isDateType.value);
 /** 表格内直接输入（非 Alt 选中圆点模式）时不走 Sortable，避免空格被拖拽逻辑吞掉 */
-const isInlineTextEditing = computed(() => isInputOrDateType.value && !props.selected);
-const isSelectType = computed(() => ['select', 'radio', 'checkbox'].includes(props.fieldConfig.type));
+const isInlineTextEditing = computed(
+  () => isInputOrDateType.value && !props.selected,
+);
+const isSelectType = computed(() =>
+  ['select', 'radio', 'checkbox'].includes(props.fieldConfig.type),
+);
 
 const datePickerType = computed(() =>
   props.fieldConfig.showTime === false ? 'date' : 'datetime',
@@ -143,10 +153,13 @@ watch(
   () => props.value,
   (newVal) => {
     const base =
-      Array.isArray(newVal) && newVal.length > 0 ? newVal : [getEmptyPlaceholder()];
+      Array.isArray(newVal) && newVal.length > 0
+        ? newVal
+        : [getEmptyPlaceholder()];
     base.forEach((it, i) => {
       if (it && typeof it === 'object' && !(it as FieldItem).__dragKey) {
-        (it as FieldItem).__dragKey = `${props.fieldProp}-${i}-${++dragKeySeed}`;
+        (it as FieldItem).__dragKey =
+          `${props.fieldProp}-${i}-${++dragKeySeed}`;
       }
     });
     placeholderItems.value = base as FieldItem[];
@@ -283,16 +296,19 @@ function isImageFile(file: any) {
   if (!file) return false;
   const url = file.url || file.fileUrl || '';
   const ext = url.split('.').pop()?.toLowerCase();
-  return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg'].includes(ext || '');
+  return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg'].includes(
+    ext || '',
+  );
 }
 
 function isVideoFile(file: any) {
   if (!file) return false;
   const url = file.url || file.fileUrl || '';
   const ext = url.split('.').pop()?.toLowerCase();
-  return ['mp4', 'mov', 'avi', 'wmv', 'flv', 'webm', 'mkv', 'm4v'].includes(ext || '');
+  return ['mp4', 'mov', 'avi', 'wmv', 'flv', 'webm', 'mkv', 'm4v'].includes(
+    ext || '',
+  );
 }
-
 </script>
 
 <template>
@@ -301,10 +317,7 @@ function isVideoFile(file: any) {
     :class="{ 'field-selected': selected, 'text-type': isInputOrDateType }"
   >
     <div class="field-circles-area">
-      <div
-        v-if="isInlineTextEditing"
-        class="draggable-container flex-1"
-      >
+      <div v-if="isInlineTextEditing" class="draggable-container flex-1">
         <div
           v-for="(item, index) in placeholderItems"
           :key="item.__dragKey ?? index"
@@ -315,8 +328,12 @@ function isVideoFile(file: any) {
               <el-date-picker
                 v-model="item.value"
                 :type="datePickerType"
-                :format="formatParamsTrim(fieldConfig.dateFormat) || dateDisplayFormat"
-                :value-format="formatParamsTrim(fieldConfig.valueFormat) || dateValueFormat"
+                :format="
+                  formatParamsTrim(fieldConfig.dateFormat) || dateDisplayFormat
+                "
+                :value-format="
+                  formatParamsTrim(fieldConfig.valueFormat) || dateValueFormat
+                "
                 :disabled="fieldConfig.disabled || false"
                 :placeholder="fieldHint"
                 style="width: 100%"
@@ -336,7 +353,8 @@ function isVideoFile(file: any) {
                 @update:model-value="(v: string) => syncInputChange(item, v)"
               />
               <span v-if="fieldConfig.isNum" class="text-num">
-                {{ t('account.batchOperation.rowCount', '行数:') }}{{ textNum(String(item.value ?? '')) }}
+                {{ t('account.batchOperation.rowCount', '行数:')
+                }}{{ textNum(String(item.value ?? '')) }}
               </span>
             </template>
             <template v-else>
@@ -359,7 +377,9 @@ function isVideoFile(file: any) {
               :platform="platform"
               :sort-order="complianceOrder"
               :toolbar="false"
-              @update:model-value="(v) => syncInputChange(item, String(v ?? ''))"
+              @update:model-value="
+                (v) => syncInputChange(item, String(v ?? ''))
+              "
             />
 
             <div v-if="item.error" class="error-message-tooltip">
@@ -420,13 +440,20 @@ function isVideoFile(file: any) {
                   </div>
                 </el-tooltip>
 
-                <span v-else-if="isSelectType" class="select-content content-tag">
+                <span
+                  v-else-if="isSelectType"
+                  class="select-content content-tag"
+                >
                   {{ getSelectDisplayText(item) }}
                 </span>
 
                 <template v-else>
                   <div
-                    v-if="['uploadImg', 'uploadVideo', 'uploadFile'].includes(fieldConfig.type)"
+                    v-if="
+                      ['uploadImg', 'uploadVideo', 'uploadFile'].includes(
+                        fieldConfig.type,
+                      )
+                    "
                     class="file-content"
                   >
                     <img
@@ -451,12 +478,22 @@ function isVideoFile(file: any) {
                     />
                     <el-tooltip
                       v-else
-                      :content="getFileItem(item)?.name || getFileItem(item)?.fileName || ''"
+                      :content="
+                        getFileItem(item)?.name ||
+                        getFileItem(item)?.fileName ||
+                        ''
+                      "
                       placement="bottom"
-                      :disabled="!(getFileItem(item)?.name || getFileItem(item)?.fileName)"
+                      :disabled="
+                        !(
+                          getFileItem(item)?.name || getFileItem(item)?.fileName
+                        )
+                      "
                     >
                       <span class="file-name content-tag">
-                        {{ getFileItem(item)?.name || getFileItem(item)?.fileName }}
+                        {{
+                          getFileItem(item)?.name || getFileItem(item)?.fileName
+                        }}
                       </span>
                     </el-tooltip>
                   </div>
@@ -465,11 +502,17 @@ function isVideoFile(file: any) {
               </div>
 
               <template v-else>
-                <el-icon v-if="!isInputOrDateType || selected"><Plus /></el-icon>
+                <el-icon v-if="!isInputOrDateType || selected"
+                  ><Plus
+                /></el-icon>
               </template>
 
               <div
-                v-if="!isInputOrDateType && showDeleteIcon && currentDeleteIndex === index"
+                v-if="
+                  !isInputOrDateType &&
+                  showDeleteIcon &&
+                  currentDeleteIndex === index
+                "
                 class="delete-icon"
                 @click.stop="handleDelete($event, index)"
               >
