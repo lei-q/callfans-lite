@@ -227,18 +227,25 @@ defineExpose({ loadModels, sendText });
   <div class="ai-chat" data-testid="ai-chat">
     <div class="ai-chat-top">
       <el-select
-        v-if="models && models.models.length > 0"
-        :model-value="models.activeId ?? undefined"
+        v-if="models && (models.models.length > 0 || (models.platformModels?.length ?? 0) > 0)"
+        :model-value="models.activeModelKey ?? models.activeId ?? undefined"
         size="small"
-        style="width: 180px"
+        style="width: 200px"
         data-testid="ai-model-select"
         @change="onSwitch"
       >
         <el-option
           v-for="m in models.models"
           :key="m.id"
-          :label="m.name"
+          :disabled="!m.keyConfigured"
+          :label="m.remark ? `${m.model} · ${m.remark}` : (m.model || m.name)"
           :value="m.id"
+        />
+        <el-option
+          v-for="pm in models.platformModels || []"
+          :key="`platform:${pm}`"
+          :label="`平台模型 · ${pm}`"
+          :value="`platform:${pm}`"
         />
       </el-select>
       <el-button

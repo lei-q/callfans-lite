@@ -3,7 +3,7 @@
     <!-- 日志存放路径 -->
 	<property name="log.path" value="${CALLFANS_LOG_DIR:-./logs}" />
     <!-- 日志输出格式（带颜色） -->
-	<property name="log.pattern" value="%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd HH:mm:ss.SSS}} | %highlight(%5p ${PID:- }) | %boldYellow(%thread) %boldGreen(%-40.40logger{39}) | %m%n" />
+	<property name="log.pattern" value="%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd HH:mm:ss.SSS}} | %highlight(%5p ${PID:- }) | %boldYellow(%thread) %boldGreen(%-40.40logger{39}) | %X{requestId:-} %m%n" />
 
 
 	<!-- 控制台输出 -->

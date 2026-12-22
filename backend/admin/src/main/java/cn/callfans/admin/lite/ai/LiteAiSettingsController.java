@@ -27,16 +27,22 @@ import java.util.UUID;
 public class LiteAiSettingsController {
     private static final Logger log = LoggerFactory.getLogger(LiteAiSettingsController.class);
 
+    private static final String PLATFORM_MODEL_PREFIX = AiAgentService.PLATFORM_MODEL_PREFIX;
     private final AiModelStore store;
     private final LlmClient llm;
+    private final LitePlatformAi platformAi;
     private final ModelCatalog catalog = new ModelCatalog();
 
     @Autowired
-    public LiteAiSettingsController(Environment env, LlmClient llm) {
-        this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))), llm);
+    public LiteAiSettingsController(Environment env, LlmClient llm, LitePlatformAi platformAi) {
+        this(new AiModelStore(Paths.get(env.getProperty("callfans.home", System.getProperty("user.home") + "/.callfans"))), llm, platformAi);
     }
 
-    LiteAiSettingsController(AiModelStore store, LlmClient llm) { this.store = store; this.llm = llm; }
+    LiteAiSettingsController(AiModelStore store, LlmClient llm) { this(store, llm, null); }
+
+    LiteAiSettingsController(AiModelStore store, LlmClient llm, LitePlatformAi platformAi) {
+        this.store = store; this.llm = llm; this.platformAi = platformAi;
+    }
 
     @GetMapping
     public ResponseEntity<?> list(HttpServletRequest req) { return AiGuard.run(req, log, "读取模型配置", this::view); }
@@ -63,7 +69,8 @@ public class LiteAiSettingsController {
             if (body.has("sttModel")) m.sttModel = text(body, "sttModel").isEmpty() ? null : checkedModelName(text(body, "sttModel"));
             if (isNew) c.models.add(m);
             if (c.models.size() > 20) throw AiGuard.bad("最多保存 20 个模型");
-            if (c.activeId == null || c.find(c.activeId) == null || body.path("activate").asBoolean(false)) c.activeId = m.id;
+            boolean platformActive = c.activeId != null && c.activeId.startsWith(PLATFORM_MODEL_PREFIX);
+            if (c.activeId == null || (!platformActive && c.find(c.activeId) == null) || body.path("activate").asBoolean(false)) c.activeId = m.id;
             if (body.has("useForVoice")) {
                 if (body.path("useForVoice").asBoolean(false)) { if (m.sttModel == null) throw AiGuard.bad("先填写语音识别模型名（如 whisper-1）"); c.voiceId = m.id; }
                 else if (m.id.equals(c.voiceId)) c.voiceId = null;
@@ -79,7 +86,8 @@ public class LiteAiSettingsController {
         return AiGuard.run(req, log, "删除模型配置", () -> {
             AiModelStore.Config c = writable();
             if (!c.models.removeIf(m -> m.id.equals(id))) throw AiGuard.bad("模型不存在");
-            if (c.find(c.activeId) == null) c.activeId = c.models.isEmpty() ? null : c.models.get(0).id;
+            boolean platformActive = c.activeId != null && c.activeId.startsWith(PLATFORM_MODEL_PREFIX);
+            if (!platformActive && c.find(c.activeId) == null) c.activeId = c.models.isEmpty() ? null : c.models.get(0).id;
             persist(c);
             return view();
         });
@@ -89,7 +97,20 @@ public class LiteAiSettingsController {
     public ResponseEntity<?> activate(@RequestBody JsonNode body, HttpServletRequest req) {
         return AiGuard.run(req, log, "切换模型", () -> {
             AiModelStore.Config c = writable();
-            AiModelStore.Model m = c.find(text(body, "id"));
+            String id = text(body, "id");
+            if (id.startsWith(PLATFORM_MODEL_PREFIX)) {
+                String modelId = id.substring(PLATFORM_MODEL_PREFIX.length()).trim();
+                if (platformAi == null || !platformAi.available()) throw AiGuard.bad("当前账号没有可用的平台模型（请确认已登录平台账号）");
+                List<String> platformModels;
+                try { platformModels = platformAi.models(); }
+                catch (Exception e) { throw AiGuard.bad("获取平台模型失败，请稍后重试"); }
+                if (platformModels == null || !platformModels.contains(modelId)) throw AiGuard.bad("平台模型不可用：" + modelId);
+                c.activeId = PLATFORM_MODEL_PREFIX + modelId;
+                persist(c);
+                log.info("AI 当前模型已切换为平台模型：{}", modelId);
+                return view();
+            }
+            AiModelStore.Model m = c.find(id);
             if (m == null) throw AiGuard.bad("模型不存在");
             if (!CallFansAi.isBaseUrl(m.baseUrl)) throw AiGuard.bad("机器人只支持 CallFans AI 的模型服务，请在列表里删除这条旧配置");
             c.activeId = m.id;
@@ -149,6 +170,33 @@ public class LiteAiSettingsController {
         v.put("fileState", l.state().name());
         v.put("activeId", l.config().activeId);
         v.put("voiceId", l.config().voiceId);
+        List<String> platformModels = new ArrayList<>();
+        boolean platformAvailable = false;
+        if (platformAi != null) {
+            try {
+                platformAvailable = platformAi.available();
+                if (platformAvailable) {
+                    List<String> pm = platformAi.models();
+                    if (pm != null) platformModels.addAll(pm);
+                }
+            } catch (Exception ignored) { }
+        }
+        String activeKey = l.config().activeId;
+        if (activeKey != null && activeKey.startsWith(PLATFORM_MODEL_PREFIX)) {
+            String mid = activeKey.substring(PLATFORM_MODEL_PREFIX.length());
+            if (!platformModels.contains(mid)) activeKey = null;
+        } else if (activeKey == null || l.config().find(activeKey) == null) {
+            activeKey = null;
+            if (platformAvailable && !platformModels.isEmpty()) {
+                String pick = null;
+                try { pick = platformAi.pickModel(); } catch (Exception ignored) { }
+                if (pick == null || !platformModels.contains(pick)) pick = platformModels.get(0);
+                activeKey = PLATFORM_MODEL_PREFIX + pick;
+            }
+        }
+        v.put("activeModelKey", activeKey);
+        v.put("platformModels", platformModels);
+        v.put("platformAvailable", platformAvailable);
         List<Map<String, Object>> ms = new ArrayList<>();
         for (AiModelStore.Model m : l.config().models) {
             Map<String, Object> o = new LinkedHashMap<>();

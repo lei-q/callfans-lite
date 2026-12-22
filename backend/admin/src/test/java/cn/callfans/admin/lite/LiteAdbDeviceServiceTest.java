@@ -48,4 +48,30 @@ class LiteAdbDeviceServiceTest {
         assertEquals("HONOR 50", LiteAdbDeviceService.category(java.util.Map.of("brand", "honor", "model", "HONOR 50")));
         assertEquals("Pixel 7", LiteAdbDeviceService.category(java.util.Map.of("model", "Pixel 7")));
     }
+    @Test void parsesMdnsServices() {
+        String out = "List of discovered mdns services\n"
+                + "adb-R58M123-abc._adb-tls-connect._tcp.\t_adb-tls-connect._tcp\t192.168.1.20:37045\n"
+                + "adb-R58M123-abc._adb-tls-pairing._tcp.\t_adb-tls-pairing._tcp\t192.168.1.20:37123\n"
+                + "some-device\t_adb._tcp\t192.168.1.30:5555\n"
+                + "ignored\t_http._tcp\t192.168.1.40:80\n";
+        List<LiteAdbDeviceService.MdnsService> list = LiteAdbDeviceService.parseMdnsServices(out);
+        assertEquals(3, list.size());
+        assertEquals("adb-R58M123-abc", list.get(0).instance());
+        assertEquals("wireless", list.get(0).kind());
+        assertEquals("192.168.1.20", list.get(0).ip());
+        assertEquals(37045, list.get(0).port());
+        assertEquals("pairing", list.get(1).kind());
+        assertEquals("legacy", list.get(2).kind());
+    }
+
+    @Test void validatesLanAddress() {
+        assertTrue(LiteAdbDeviceService.isValidLanAddress("192.168.1.20:5555"));
+        assertTrue(LiteAdbDeviceService.isValidLanAddress("10.0.0.5:37123"));
+        assertTrue(LiteAdbDeviceService.isValidLanAddress("172.16.3.4:5555"));
+        for (String bad : new String[]{"", "8.8.8.8:5555", "192.168.1.20", "192.168.1.20:0", "192.168.1.20:70000", "192.168.1.20:5555;rm", "localhost:5555"}) {
+            assertFalse(LiteAdbDeviceService.isValidLanAddress(bad), bad);
+        }
+        assertEquals("192.168.1.20:5555", LiteAdbDeviceService.normalizeLanAddress(" 192.168.1.20:5555 "));
+    }
+
 }

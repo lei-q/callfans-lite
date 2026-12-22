@@ -19,10 +19,25 @@ public class ModelCatalog {
     private static final ObjectMapper JSON = new ObjectMapper();
     static final int MAX_MODELS = 500;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6)).followRedirects(HttpClient.Redirect.NORMAL).build();
+    private final String catalogUrl;
+    private final String accessibleUrl;
+    private volatile List<Map<String, Object>> cachedCatalog;
+    private volatile long cachedCatalogAt;
+    private volatile String accessKeyHash;
+    private volatile List<String> cachedAccessible = List.of();
+    private volatile long cachedAccessibleAt;
+
+    public ModelCatalog() { this(CallFansAi.MODELS_URL, CallFansAi.API_BASE + "/models"); }
+
+    /** 测试用：可替换模型目录 / 当前 key 可用模型列表地址。 */
+    ModelCatalog(String catalogUrl, String accessibleUrl) {
+        this.catalogUrl = catalogUrl;
+        this.accessibleUrl = accessibleUrl;
+    }
 
     public List<Map<String, Object>> fetch() {
         try {
-            HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(CallFansAi.MODELS_URL)).timeout(Duration.ofSeconds(10))
+            HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(catalogUrl)).timeout(Duration.ofSeconds(10))
                     .header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
             if (r.statusCode() != 200 || r.body().length > 4_000_000) throw new BusinessException("获取模型列表失败（HTTP " + r.statusCode() + "），请稍后重试");
             List<Map<String, Object>> out = parse(JSON.readTree(r.body()));
@@ -34,6 +49,64 @@ public class ModelCatalog {
             Thread.currentThread().interrupt();
             throw new BusinessException("请求被中断");
         }
+    }
+
+    /** 公开模型目录（缓存 10 分钟），返回 模型 id -> mode。 */
+    public Map<String, String> modelModes() {
+        long now = System.currentTimeMillis();
+        List<Map<String, Object>> list = cachedCatalog;
+        if (list == null || now - cachedCatalogAt > 10 * 60_000L) {
+            synchronized (this) {
+                list = cachedCatalog;
+                if (list == null || now - cachedCatalogAt > 10 * 60_000L) {
+                    try { list = fetch(); } catch (RuntimeException e) { list = List.of(); }
+                    cachedCatalog = list;
+                    cachedCatalogAt = now;
+                }
+            }
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map<String, Object> m : list) {
+            Object id = m.get("id"), mode = m.get("mode");
+            if (id != null && mode != null) out.put(String.valueOf(id), String.valueOf(mode));
+        }
+        return out;
+    }
+
+    /** 用当前 API key 查询它实际可用的模型 id（缓存 5 分钟）；查询失败返回空列表，由调用方决定是否回退。 */
+    public List<String> accessibleModels(String apiKey) {
+        if (apiKey == null || apiKey.isBlank()) return List.of();
+        String h = hash(apiKey);
+        long now = System.currentTimeMillis();
+        if (h.equals(accessKeyHash) && now - cachedAccessibleAt <= 5 * 60_000L) return cachedAccessible;
+        synchronized (this) {
+            if (h.equals(accessKeyHash) && now - cachedAccessibleAt <= 5 * 60_000L) return cachedAccessible;
+            List<String> out = new ArrayList<>();
+            try {
+                HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(accessibleUrl)).timeout(Duration.ofSeconds(10))
+                        .header("Authorization", "Bearer " + apiKey).header("Accept", "application/json").GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                if (r.statusCode() == 200 && r.body().length < 4_000_000) {
+                    JsonNode root = JSON.readTree(r.body());
+                    for (JsonNode m : root.path("data")) {
+                        String id = m.path("id").asText("");
+                        if (id.matches("[A-Za-z0-9._:/@+\\-]{1,100}")) out.add(id);
+                    }
+                }
+            } catch (Exception ignored) {
+                // 拿不到可用模型列表时不阻塞主流程，调用方会回退到已有配置或给出提示
+            }
+            cachedAccessible = List.copyOf(out);
+            accessKeyHash = h;
+            cachedAccessibleAt = now;
+            return cachedAccessible;
+        }
+    }
+
+    private static String hash(String s) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception e) { return Integer.toHexString(s.hashCode()); }
     }
 
     static List<Map<String, Object>> parse(JsonNode root) {

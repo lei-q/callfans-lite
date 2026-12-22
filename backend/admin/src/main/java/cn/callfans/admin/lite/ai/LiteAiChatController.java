@@ -19,6 +19,7 @@ public class LiteAiChatController {
     private final AiAgentService agent;
     private final AiModelStore store;
     private final VoiceTranscriber voice = new VoiceTranscriber();
+    private final ModelCatalog catalog = new ModelCatalog();
 
     @Autowired
     public LiteAiChatController(AiAgentService agent, org.springframework.core.env.Environment env) {
@@ -35,8 +36,7 @@ public class LiteAiChatController {
             byte[] audio;
             try { audio = java.util.Base64.getDecoder().decode(body.path("audio").asText("")); }
             catch (IllegalArgumentException e) { throw AiGuard.bad("录音数据不对"); }
-            AiModelStore.Model m = VoiceTranscriber.pick(store.load().config());
-            return java.util.Map.of("text", voice.transcribe(m, audio, text(body, "mime")));
+            return java.util.Map.of("text", voice.transcribeAuto(store.load().config(), audio, text(body, "mime"), catalog));
         });
     }
 

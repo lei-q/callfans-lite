@@ -30,7 +30,7 @@ const scrcpyStore = useAccountPromotionScrcpyStore();
 const floatStore = useMatrixScrcpyFloatStore();
 const deviceDetailRef = ref<InstanceType<typeof DeviceDetailPanel>>();
 const floatLayerRef = ref<InstanceType<typeof MatrixScrcpyFloatLayer>>();
-const { showDetailPanel, clearScrcpyFloats, scrcpyFloats } = matrixView;
+const { showDetailPanel, clearScrcpyFloats, scrcpyFloats, clearSelection } = matrixView;
 
 /**
  * 详情栏走 embeddedVisible*；浮窗走独立 matrixScrcpyFloatStore.visible*。
@@ -82,6 +82,7 @@ async function setScrcpyOp(params: Record<string, unknown>) {
 }
 
 onBeforeUnmount(() => {
+  clearSelection();
   scrcpyStore.dismissMatrixEmbeddedScrcpy();
   clearScrcpyFloats();
   floatStore.resetState();
@@ -89,6 +90,8 @@ onBeforeUnmount(() => {
 
 /** 切走时只清矩阵内嵌大屏，勿 dismiss 全量 store（会冲掉账号页刚打开的日程抽屉） */
 onDeactivated(() => {
+  // 详情弹窗 append-to-body：切走时关闭并清空选中，避免弹窗留在其它页面上
+  clearSelection();
   scrcpyStore.dismissMatrixEmbeddedScrcpy();
   clearScrcpyFloats();
   // 浮窗状态在独立 store 内，切页只清自己，不得触碰投屏矩阵（ProjectionMatrix）的选设备状态
@@ -114,25 +117,9 @@ onDeactivated(() => {
             <Toolbar />
 
             <div class="matrix-workspace">
-              <el-splitter lazy class="workspace-splitter">
-                <el-splitter-panel :resizable="false">
-                  <div class="grid-area">
-                    <ChipGrid />
-                  </div>
-                </el-splitter-panel>
-
-                <el-splitter-panel
-                  v-if="showDetailPanel"
-                  collapsible
-                  :resizable="false"
-                  size="400px"
-                  :min="280"
-                >
-                  <div class="detail-area">
-                    <DeviceDetailPanel ref="deviceDetailRef" />
-                  </div>
-                </el-splitter-panel>
-              </el-splitter>
+              <div class="grid-area">
+                <ChipGrid />
+              </div>
             </div>
           </div>
         </el-splitter-panel>
@@ -140,7 +127,25 @@ onDeactivated(() => {
 
       <ProjectGroupPanel />
 
-      <!-- 双击右侧投屏浮出的可拖动浮窗层（最多 3 个，互不重叠） -->
+      <!-- 设备详情/投屏：用独立弹窗展示，不再挤占右侧网格宽度，避免设备卡片被裁剪/遮挡 -->
+      <el-dialog
+        :model-value="showDetailPanel"
+        append-to-body
+        class="matrix-detail-dialog"
+        destroy-on-close
+        draggable
+        :close-on-click-modal="false"
+        title="设备详情"
+        top="4vh"
+        width="920px"
+        @update:model-value="(v: boolean) => { if (!v) clearSelection(); }"
+      >
+        <div class="matrix-detail-dialog__body">
+          <DeviceDetailPanel ref="deviceDetailRef" />
+        </div>
+      </el-dialog>
+
+      <!-- 双击详情投屏浮出的可拖动浮窗层（最多 3 个，互不重叠） -->
       <MatrixScrcpyFloatLayer ref="floatLayerRef" />
 
       <UploadApk
@@ -247,6 +252,23 @@ onDeactivated(() => {
   height: 100%;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+}
+</style>
+
+<style lang="scss">
+/* 设备详情/投屏弹窗（append-to-body，需非 scoped）：固定合理高度，内部滚动 */
+.matrix-detail-dialog {
+  max-width: 94vw;
+
+  .el-dialog__body {
+    padding: 0 12px 12px;
+  }
+}
+
+.matrix-detail-dialog__body {
+  height: min(78vh, 780px);
+  min-height: 420px;
   overflow: hidden;
 }
 </style>

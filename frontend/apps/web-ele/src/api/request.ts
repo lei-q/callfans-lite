@@ -6,9 +6,158 @@ import { resetAllStores, useAccessStore } from '@vben/stores';
 
 import { ElMessage } from 'element-plus';
 
+import {
+  emitErrorSolve,
+  hasErrorSolveHandler,
+  type ErrorSolveContext,
+} from '#/components/AiSolve/error-solve-bus';
+import {
+  recentClientLogs,
+  recordClientLog,
+} from '#/components/AiSolve/error-log-buffer';
+
+const SENSITIVE_KEY =
+  /(password|passwd|pwd|cookie|token|secret|api[-_]?key|authorization|credential|private[-_]?key|access[-_]?key|username)/i;
+
+function cleanContextString(v: string): string {
+  let s = v
+    .replace(/(:\/\/[^:/@\s]+):[^@/\s]+@/gi, '$1:***@')
+    .replace(
+      /((?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key)=)[^&\s"']+/gi,
+      '$1***',
+    );
+  if (s.length > 500) s = `${s.slice(0, 500)}…`;
+  return s;
+}
+
+function sanitizeForContext(value: any, depth = 0): any {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return cleanContextString(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= 3) return '…';
+  if (typeof FormData !== 'undefined' && value instanceof FormData)
+    return '[FormData]';
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return '[文件]';
+  if (Array.isArray(value))
+    return value.slice(0, 20).map((item) => sanitizeForContext(item, depth + 1));
+  if (typeof value === 'object') {
+    const out: Record<string, any> = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(value)) {
+      if (count++ >= 40) break;
+      out[k] = SENSITIVE_KEY.test(k) ? '***' : sanitizeForContext(v, depth + 1);
+    }
+    return out;
+  }
+  return String(value);
+}
+
+function getHeader(headers: any, name: string): string | undefined {
+  if (!headers) return undefined;
+  if (typeof headers.get === 'function') {
+    const v = headers.get(name);
+    if (v) return String(v);
+  }
+  const key = Object.keys(headers).find(
+    (k) => k.toLowerCase() === name.toLowerCase(),
+  );
+  const v = key ? headers[key] : undefined;
+  if (Array.isArray(v)) return v[0] ? String(v[0]) : undefined;
+  return v === undefined || v === null ? undefined : String(v);
+}
+
+function joinApiPath(config: any): string {
+  const base = String(config?.baseURL ?? '');
+  const url = String(config?.url ?? '');
+  if (!base) return url;
+  if (base.startsWith('http://') || base.startsWith('https://')) {
+    try {
+      const b = base.replace(/\/+$/, '');
+      if (/^https?:\/\//i.test(url)) return url;
+      return `${b}/${url.replace(/^\/+/, '')}`;
+    } catch {
+      return `${base}${url}`;
+    }
+  }
+  return `${base.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
+}
+
+function currentPagePath(): string {
+  try {
+    const hash = window.location.hash || '';
+    if (hash) {
+      const path = hash.replace(/^#/, '').split('?')[0];
+      return path || '/';
+    }
+    return window.location.pathname || '/';
+  } catch {
+    return '';
+  }
+}
+
+function buildErrorContext(
+  message: string,
+  config: any,
+  response: any,
+  responseData?: any,
+): ErrorSolveContext | undefined {
+  try {
+    const apiPath = joinApiPath(config || response?.config || {});
+    const requestId =
+      getHeader(response?.headers, 'x-request-id') ||
+      getHeader(response?.config?.headers, 'x-request-id');
+    const httpStatus = response?.status;
+    const bizCodeRaw =
+      responseData && typeof responseData === 'object'
+        ? responseData.code
+        : undefined;
+    const method = String(
+      config?.method || response?.config?.method || 'GET',
+    ).toUpperCase();
+    const rawParams = {
+      data: config?.data ?? response?.config?.data,
+      query: config?.params ?? response?.config?.params,
+    };
+    const params = sanitizeForContext(rawParams);
+    let paramsStr = JSON.stringify(params);
+    if (paramsStr && paramsStr.length > 2200)
+      paramsStr = JSON.stringify({ truncated: paramsStr.slice(0, 2200) });
+    return {
+      apiPath,
+      bizCode:
+        bizCodeRaw === undefined || bizCodeRaw === null
+          ? undefined
+          : String(bizCodeRaw),
+      httpStatus: typeof httpStatus === 'number' ? httpStatus : undefined,
+      message,
+      method,
+      pagePath: currentPagePath(),
+      pageTitle: typeof document === 'undefined' ? '' : document.title,
+      params: JSON.parse(paramsStr || '{}'),
+      requestId,
+      time: new Date().toISOString(),
+      clientLogs: recentClientLogs(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function shouldOfferAiSolve(ctx: ErrorSolveContext): boolean {
+  if (!ctx?.message) return false;
+  const status = ctx.httpStatus;
+  if (status === 401 || status === 403) return false;
+  const code = String(ctx.bizCode ?? '');
+  if (code === '401' || code === '403') return false;
+  if (/^unauthorized$/i.test(ctx.message.trim())) return false;
+  if (ctx.apiPath?.includes('/lite/ai/')) return false;
+  if (ctx.apiPath?.includes('/auth/')) return false;
+  return true;
+}
+
 /** 相同错误短时间只弹一次（例如主机不可达/证书校验失败时页面并发多个请求，避免刷屏）。 */
 const lastErrorToast = new Map<string, number>();
-function showErrorToast(msg: string) {
+function showErrorToast(msg: string, ctx?: ErrorSolveContext) {
   const now = Date.now();
   const last = lastErrorToast.get(msg) || 0;
   if (now - last < 1500) return;
@@ -17,6 +166,21 @@ function showErrorToast(msg: string) {
     for (const [key, at] of lastErrorToast) {
       if (now - at > 10_000) lastErrorToast.delete(key);
     }
+  }
+  if (ctx) {
+    recordClientLog(
+      'api',
+      `${ctx.method || ''} ${ctx.apiPath || ''} ${ctx.httpStatus || ''} ${ctx.bizCode || ''} ${ctx.message}`,
+    );
+    ctx.clientLogs = recentClientLogs();
+  }
+  if (
+    ctx &&
+    shouldOfferAiSolve(ctx) &&
+    hasErrorSolveHandler()
+  ) {
+    emitErrorSolve(ctx);
+    return;
   }
   ElMessage.error(msg);
 }
@@ -87,7 +251,7 @@ async function rejectBlobJsonBusinessError(blob: Blob, response: any) {
         );
       }
       if (msg) {
-        showErrorToast(msg);
+        showErrorToast(msg, buildErrorContext(msg, response?.config, response, json));
       }
       return Promise.reject(
         Object.assign(
@@ -268,7 +432,10 @@ async function responseInterceptorFulfilled(response: any) {
       // 非 200 业务错误：统一 reject
       const errMsg =
         typeof msg === 'string' && msg ? msg : `请求失败 (code: ${code})`;
-      showErrorToast(errMsg);
+      showErrorToast(
+        errMsg,
+        buildErrorContext(errMsg, response?.config, response, responseData),
+      );
       return Promise.reject(
         Object.assign(new Error(errMsg), {
           response,
@@ -296,7 +463,15 @@ function responseInterceptorRejected(error: any) {
   const data = error?.response?.data;
   const errorMessage =
     data?.msg || data?.message || error?.message || '网络请求失败';
-  showErrorToast(errorMessage);
+  showErrorToast(
+    errorMessage,
+    buildErrorContext(
+      errorMessage,
+      error?.config || error?.response?.config,
+      error?.response,
+      data,
+    ),
+  );
   return Promise.reject(error);
 }
 

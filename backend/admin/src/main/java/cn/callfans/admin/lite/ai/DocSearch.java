@@ -25,13 +25,26 @@ public class DocSearch {
 
     private final List<Path> roots;
     private final String manualHtml;
+    private final String playbook;
     private List<Chunk> chunks;
     private List<String> outline;
     private Map<String, Integer> df;
 
     /** @param manualHtml 用户手册 index.html 的内容（可为 null） */
-    public DocSearch(List<Path> roots, String manualHtml) { this.roots = roots; this.manualHtml = manualHtml; }
-    public DocSearch(List<Path> roots) { this(roots, null); }
+    public DocSearch(List<Path> roots, String manualHtml) { this(roots, manualHtml, null); }
+
+    public DocSearch(List<Path> roots, String manualHtml, String playbook) {
+        this.roots = roots;
+        this.manualHtml = manualHtml;
+        this.playbook = playbook;
+    }
+
+    public DocSearch(List<Path> roots) { this(roots, null, null); }
+
+    /** 读取随安装包发布的内置排查技能文本（合并为可检索的故障排查内容）。 */
+    public static String loadPlaybook() {
+        return AiSkillStore.loadBuiltinDocs();
+    }
 
     /** 从 classpath（安装包）或仓库目录读取用户手册。 */
     public static String loadManual(List<Path> fallbackDirs) {
@@ -53,6 +66,7 @@ public class DocSearch {
         List<Chunk> out = new ArrayList<>();
         outline = new ArrayList<>();
         if (manualHtml != null) parseManual(manualHtml, out, outline);
+        if (playbook != null) indexPlaybook(playbook, out);
         for (Path root : roots) {
             if (!Files.isDirectory(root)) continue;
             try (Stream<Path> s = Files.walk(root, 4)) {
@@ -70,6 +84,30 @@ public class DocSearch {
         return chunks;
     }
 
+    /** 把故障排查手册按二级标题分块索引，便于 search_docs 命中具体排查场景。 */
+    private static void indexPlaybook(String md, List<Chunk> out) {
+        String section = "";
+        StringBuilder cur = new StringBuilder();
+        for (String line : md.split("\\R")) {
+            if (line.startsWith("## ")) {
+                flushPlaybook(out, section, cur);
+                section = line.substring(3).strip();
+            } else if (!line.isBlank()) {
+                cur.append(line.strip()).append('\n');
+            }
+        }
+        flushPlaybook(out, section, cur);
+    }
+
+    private static void flushPlaybook(List<Chunk> out, String section, StringBuilder cur) {
+        String t = cur.toString().strip();
+        cur.setLength(0);
+        if (t.length() < 8) return;
+        String heading = "故障排查手册" + (section.isEmpty() ? "" : " · " + section);
+        out.add(new Chunk(heading, heading, t.length() > 1400 ? t.substring(0, 1400) + "…" : t, (heading + "\n" + t).toLowerCase()));
+    }
+
+    // ---------------- 用户手册解析 ----------------
     // ---------------- 用户手册解析 ----------------
 
     private static final String STR = "\"((?:[^\"\\\\]|\\\\.)*)\"";

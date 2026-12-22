@@ -58,7 +58,10 @@ function onMove(e: PointerEvent) {
 
 function onUp() {
   if (!drag) return;
-  if (drag.moved) {
+  const moved = drag.moved;
+  drag = null;
+  if (moved) {
+    avoidProjectionObstruction();
     try {
       localStorage.setItem(POS_KEY, JSON.stringify(pos.value));
     } catch {
@@ -67,11 +70,79 @@ function onUp() {
   } else {
     open.value = !open.value;
   }
-  drag = null;
 }
 
 function onResize() {
   pos.value = clamp(pos.value.x, pos.value.y);
+  avoidProjectionObstruction();
+}
+
+/** 投屏/设备画面所在容器：悬浮球不能压在这些区域上，避免遮挡设备画面 */
+const OBSTRUCTION_SELECTOR = [
+  '#matrix-detail-scrcpy-host',
+  '.lite-large',
+  '.gy-drag-modal',
+  '.scrcpy-overlay',
+].join(',');
+
+function obstructionRects(): DOMRect[] {
+  if (typeof document === 'undefined') return [];
+  const out: DOMRect[] = [];
+  document.querySelectorAll<HTMLElement>(OBSTRUCTION_SELECTOR).forEach((el) => {
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')
+      return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20) return;
+    if (r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) return;
+    out.push(r);
+  });
+  return out;
+}
+
+function hitObstruction(x: number, y: number, rects: DOMRect[]): DOMRect | null {
+  const box = { left: x, right: x + SIZE, top: y, bottom: y + SIZE };
+  for (const r of rects) {
+    if (
+      box.right <= r.left ||
+      box.left >= r.right ||
+      box.bottom <= r.top ||
+      box.top >= r.bottom
+    )
+      continue;
+    return r;
+  }
+  return null;
+}
+
+function avoidProjectionObstruction() {
+  if (drag || typeof window === 'undefined') return;
+  const rects = obstructionRects();
+  if (rects.length === 0) return;
+  const cur = clamp(pos.value.x, pos.value.y);
+  const blocker = hitObstruction(cur.x, cur.y, rects);
+  if (!blocker) {
+    if (cur.x !== pos.value.x || cur.y !== pos.value.y) pos.value = cur;
+    return;
+  }
+  const candidates = [
+    // 优先挪到遮挡物左侧（矩阵右侧详情栏/投屏面板时留在设备列表区域）
+    { x: blocker.left - SIZE - 12, y: cur.y },
+    { x: blocker.left - SIZE - 12, y: window.innerHeight - SIZE - 80 },
+    { x: 16, y: window.innerHeight - SIZE - 80 },
+    { x: 16, y: 72 },
+    { x: window.innerWidth - SIZE - 24, y: 72 },
+    { x: window.innerWidth - SIZE - 24, y: window.innerHeight - SIZE - 80 },
+    { x: cur.x, y: blocker.top - SIZE - 12 },
+    { x: cur.x, y: blocker.bottom + 12 },
+  ];
+  for (const c of candidates) {
+    const p = clamp(c.x, c.y);
+    if (!hitObstruction(p.x, p.y, rects)) {
+      pos.value = p;
+      return;
+    }
+  }
 }
 
 /** 页面入口（AI 诊断 / AI 问数）拿到打开通道：展开窗口，有 prompt 就直接发 */
@@ -81,6 +152,7 @@ function openWithPrompt(prompt?: string) {
 }
 
 let unregisterBus: (() => void) | null = null;
+let obstructionTimer: ReturnType<typeof setInterval> | null = null;
 
 onMounted(() => {
   let p = {
@@ -97,10 +169,14 @@ onMounted(() => {
   pos.value = clamp(p.x, p.y);
   window.addEventListener('resize', onResize);
   unregisterBus = registerAiBot(openWithPrompt);
+  // 详情栏/投屏面板打开后 DOM 变化不一定触发 resize，定时轻量检查是否压住设备画面
+  setTimeout(avoidProjectionObstruction, 300);
+  obstructionTimer = setInterval(avoidProjectionObstruction, 800);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize);
   unregisterBus?.();
+  if (obstructionTimer) clearInterval(obstructionTimer);
 });
 
 /** 直接在窗口里弹出模型配置（不跳转页面，没有菜单权限也能配） */

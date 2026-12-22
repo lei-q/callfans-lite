@@ -235,8 +235,11 @@ function syncScrcpy() {
   }
   const connIp = deviceDetail.value?.device?.connIp || slot.connIp;
   const runtime = getDeviceRuntime(slot);
+  const detailDevice = deviceDetail.value?.device as Record<string, any> | undefined;
   setEmbeddedScrcpyRow({
     deviceId: slot.id,
+    chipCode: slot.chipCode || detailDevice?.chipCode,
+    deviceType: (slot as any).deviceType || detailDevice?.deviceType,
     deviceIp: slot.deviceIp,
     deviceNum: slot.slotNumber,
     check: true,
@@ -361,7 +364,10 @@ function handleFloatRequest() {
   const runtime = getDeviceRuntime(slot);
   openScrcpyFloat({
     deviceId: slot.id,
-    chipCode: slot.chipCode,
+    chipCode: slot.chipCode || (deviceDetail.value?.device as any)?.chipCode,
+    deviceType:
+      (slot as any).deviceType ||
+      (deviceDetail.value?.device as any)?.deviceType,
     deviceIp: slot.deviceIp,
     deviceNum: slot.slotNumber,
     ...(connIp
@@ -723,7 +729,9 @@ defineExpose({ setScrcpyOp });
         v-if="resolveViewerKind(scrcpyStore.scrcpyRows[0] as any) !== 'vmaos'"
         :key="selectedDevice.id"
         :device="scrcpyStore.scrcpyRows[0]!"
+        embedded
         start-large
+        teleport-to="#matrix-detail-scrcpy-host"
         @large-close="scrcpyStore.dismissMatrixEmbeddedScrcpy()"
       />
       <ScrcpyAll

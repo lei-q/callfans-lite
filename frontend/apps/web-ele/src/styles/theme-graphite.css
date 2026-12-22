@@ -591,6 +591,24 @@ html[data-ui='graphite'] .el-table {
   border-radius: var(--radius-card);
 }
 
+/* 固定列必须是实底：否则横向滚动时下层列文字会透过操作列与按钮重叠 */
+html[data-ui='graphite'] .el-table td.el-table-fixed-column--right,
+html[data-ui='graphite'] .el-table td.el-table-fixed-column--left {
+  background-color: var(--el-bg-color) !important;
+}
+html[data-ui='graphite'] .el-table th.el-table-fixed-column--right,
+html[data-ui='graphite'] .el-table th.el-table-fixed-column--left {
+  background-color: var(--el-table-header-bg-color) !important;
+}
+html[data-ui='graphite'] .el-table .el-table__body tr:hover > td.el-table-fixed-column--right,
+html[data-ui='graphite'] .el-table .el-table__body tr:hover > td.el-table-fixed-column--left {
+  /* 悬停色可能是半透明（如 graphite 的 rgb(79 70 229 / 5%)），固定列必须有实底再叠色 */
+  background-color: var(--el-bg-color) !important;
+  background-image: linear-gradient(
+    var(--el-table-row-hover-bg-color),
+    var(--el-table-row-hover-bg-color)
+  ) !important;
+}
 html[data-ui='graphite'] .el-table th.el-table__cell {
   font-size: 12px;
   font-weight: 600;

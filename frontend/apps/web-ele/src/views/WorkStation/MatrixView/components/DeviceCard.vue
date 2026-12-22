@@ -46,6 +46,22 @@ const unavailable = computed(
   () => hasDevicePermission(props.device) && !isDeviceAvailable(props.device),
 );
 
+const UNAVAILABLE_REASON_LABEL: Record<string, string> = {
+  ADB_UNRESPONSIVE: 'ADB无响应',
+  MANUALLY_MARKED: '手动已禁用',
+  NO_PROXY: '未配置/未启用代理',
+  NOT_REFRESHED: '未执行一键新机',
+};
+const unavailableHint = computed(() => {
+  if (!unavailable.value) return '';
+  const reasons = (props.device.availability?.unavailableReasons ?? [])
+    .map((r) => UNAVAILABLE_REASON_LABEL[r] || r)
+    .filter(Boolean);
+  return reasons.length > 0
+    ? `不可用：${reasons.join('、')}（仍可点击查看详情）`
+    : '不可用（仍可点击查看详情）';
+});
+
 const isOperating = computed(() => ctx.isDeviceOperating(props.device));
 
 const cardClass = computed(() => {
@@ -252,6 +268,7 @@ function handleClick(e: MouseEvent) {
     class="device-card"
     :class="cardClass"
     :data-device-key="deviceKey"
+    :title="unavailableHint || undefined"
     @click="handleClick"
   >
     <div v-if="isOperating" class="card-op-loading" @click.stop>
@@ -655,7 +672,7 @@ function handleClick(e: MouseEvent) {
 
   /* 不可用：整卡弱化样式，不展示原因码 */
   &.unavailable {
-    cursor: not-allowed;
+    cursor: pointer;
     opacity: 0.55;
 
     .card-header {

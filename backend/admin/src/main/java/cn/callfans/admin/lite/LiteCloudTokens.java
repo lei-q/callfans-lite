@@ -92,7 +92,7 @@ public class LiteCloudTokens {
         log.info("平台令牌已更新：realm={}，access 有效期 {}s", realmId, expiresIn);
     }
 
-    /** 当前是不是企业账号登录（分配相关功能只对企业账号开放） */
+    /** 当前是不是企业账号登录 */
     public boolean isBusiness() {
         return "business".equals(realm);
     }

@@ -39,7 +39,7 @@ class SqliteDataSourceConfigTest {
             DataSource ds = ctx.getBean(DataSource.class);
             try (Connection c = ds.getConnection()) {
                 assertEquals(String.valueOf(latestMigrationVersion()), one(c, "PRAGMA user_version"));   // 随迁移文件自动变化，不再写死
-                assertEquals("158", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
+                assertEquals("160", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
                 assertEquals("63", one(c, "select count(*) from sqlite_master where type='trigger'"));
                 assertEquals("wal", one(c, "PRAGMA journal_mode"));
                 // 兼容函数在池里的连接上可用
@@ -51,7 +51,7 @@ class SqliteDataSourceConfigTest {
         try (ConfigurableApplicationContext ctx = start(db)) {
             try (Connection c = ctx.getBean(DataSource.class).getConnection()) {
                 assertEquals("1", one(c, "select count(*) from sys_config where config_key='v'"));
-                assertEquals("158", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
+                assertEquals("160", one(c, "select count(*) from sqlite_master where type='table' and name not like 'sqlite_%'"));
             }
         }
     }

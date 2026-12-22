@@ -37,6 +37,8 @@ import { WritableStream } from '@yume-chan/stream-extra';
 import axios from 'axios';
 import { ElMessage } from 'element-plus';
 
+import { openErrorSolve } from '#/components/AiSolve/error-solve-bus';
+
 import FileManagerDrawer from '#/components/WebAdb/FileManagerDrawer.vue';
 import RenderContainer from '#/components/WebAdb/RenderContainer/index.vue';
 import {
@@ -1836,6 +1838,51 @@ async function captureScreenshot() {
   return canvasToPngBlob(canvas);
 }
 
+/** 投屏/ADB/设备连接异常时打开的 AI 恢复入口 */
+function askAiRecoverProjection(extra) {
+  const d = props.device || {};
+  const reason =
+    extra ||
+    (adbConnectFailed.value
+      ? 'ADB 连接失败'
+      : statusFetchFailed.value
+        ? '设备状态获取失败/设备异常'
+        : powerUiState.value === 'OFFLINE'
+          ? '设备离线'
+          : connectionState.value === 'error'
+            ? '投屏连接错误'
+            : '投屏画面异常');
+  let pagePath = '';
+  try {
+    const hash = window.location.hash || '';
+    pagePath = hash
+      ? hash.replace(/^#/, '').split('?')[0] || '/'
+      : window.location.pathname || '/';
+  } catch {
+    pagePath = '';
+  }
+  const opened = openErrorSolve({
+    apiPath: `/device/${d.deviceId ?? ''}/projection`,
+    message: `投屏异常：${reason}`,
+    method: 'GET',
+    pagePath,
+    pageTitle: typeof document === 'undefined' ? '' : document.title,
+    params: {
+      adbConnectFailed: adbConnectFailed.value,
+      chipCode: d.chipCode,
+      connIp: d.connIp,
+      connectionState: connectionState.value,
+      deviceId: d.deviceId,
+      deviceIp: d.deviceIp,
+      powerState: powerUiState.value,
+      serial: d.serial,
+      statusFetchFailed: statusFetchFailed.value,
+    },
+    time: new Date().toISOString(),
+  });
+  if (!opened) ElMessage.warning('AI 异常处理入口尚未就绪，请稍后重试');
+}
+
 defineExpose({
   reconnect,
   switchToSnapshot,
@@ -1941,6 +1988,28 @@ defineExpose({
             {{ t('scrcpy.connectingDevice') }}
           </template>
         </div>
+        <button
+          v-if="
+            adbConnectFailed ||
+            statusFetchFailed ||
+            connectionState === 'error' ||
+            powerUiState === 'OFFLINE'
+          "
+          type="button"
+          style="
+            margin-top: 10px;
+            padding: 4px 12px;
+            border: 1px solid #409eff;
+            border-radius: 6px;
+            background: #fff;
+            color: #409eff;
+            font-size: 12px;
+            cursor: pointer;
+          "
+          @click.stop="askAiRecoverProjection()"
+        >
+          AI 帮助恢复
+        </button>
       </template>
     </div>
 

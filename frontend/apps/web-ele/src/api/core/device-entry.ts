@@ -67,6 +67,51 @@ export async function removeRealDevices(ids: Array<number | string>) {
   );
 }
 
+export interface RealLanDevice {
+  address: string;
+  ip: string;
+  /** wireless: 无线调试连接服务；pairing: 无线调试配对服务；legacy: 网络 ADB 5555 */
+  kind: 'legacy' | 'pairing' | 'wireless';
+  name?: string;
+  pending?: boolean;
+  port: number;
+  recorded?: boolean;
+  state: string;
+}
+
+export interface RealLanScanResult {
+  devices: RealLanDevice[];
+  interfaces: string[];
+  probed: number;
+}
+
+/** 扫描局域网真机：adb mDNS 无线调试服务 + 本机所在 /24 网段 5555 端口探测（只发现，不自动连接） */
+export async function scanLanRealDevices(): Promise<RealLanScanResult> {
+  return payload<RealLanScanResult>(
+    await client.post('/real/lan/scan', undefined, { timeout: 60_000 }),
+  );
+}
+
+export interface RealLanConnectResult {
+  address: string;
+  message?: string;
+  state: string;
+}
+
+/** 连接局域网真机（adb connect ip:port），成功后设备进入待确认录入列表 */
+export async function connectLanRealDevice(address: string) {
+  return payload<RealLanConnectResult>(
+    await client.post('/real/lan/connect', { address }, { timeout: 30_000 }),
+  );
+}
+
+/** 无线调试配对（Android 11+）：adb pair ip:pairPort code */
+export async function pairLanRealDevice(address: string, code: string) {
+  return payload<{ address: string; message?: string }>(
+    await client.post('/real/lan/pair', { address, code }, { timeout: 30_000 }),
+  );
+}
+
 // ------------------------------------------------------------------ 云机
 
 export interface CloudServerRow {

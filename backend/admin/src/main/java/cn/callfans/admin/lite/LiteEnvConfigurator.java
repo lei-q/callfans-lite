@@ -48,8 +48,10 @@ public final class LiteEnvConfigurator {
             Path bin = runtime.resolve("bin");
             if (Files.isDirectory(bin)) addDir(dirs, bin);
         }
-        Path nodeBin = runtime.resolve("node").resolve("bin");
+        Path nodeDir = runtime.resolve("node");
+        Path nodeBin = nodeDir.resolve("bin");
         if (Files.isDirectory(nodeBin)) addDir(dirs, nodeBin);
+        if (Files.isRegularFile(nodeDir.resolve(win ? "node.exe" : "node"))) addDir(dirs, nodeDir);
         Path appiumBin = runtime.resolve("appium").resolve("node_modules").resolve(".bin");
         if (Files.isExecutable(appiumBin.resolve(win ? "appium.cmd" : "appium")) || Files.isExecutable(appiumBin.resolve("appium"))) {
             addDir(dirs, appiumBin);

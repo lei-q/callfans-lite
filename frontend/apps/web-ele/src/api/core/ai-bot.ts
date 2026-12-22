@@ -24,9 +24,13 @@ export interface AiModel {
 
 export interface AiModelList {
   activeId: null | string;
+  /** 当前实际生效的模型值：本机模型 id 或 platform:<模型名> */
+  activeModelKey?: null | string;
   voiceId?: null | string;
   fileState: 'CORRUPT' | 'INSECURE' | 'MISSING' | 'OK';
   models: AiModel[];
+  platformAvailable?: boolean;
+  platformModels?: string[];
 }
 
 export interface AiModelInput {

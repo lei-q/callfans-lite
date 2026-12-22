@@ -33,7 +33,7 @@ export async function checkEnv(): Promise<EnvCheck> {
   return unwrap(await client.get('/check'));
 }
 
-/** source 仅对 python 生效：mirror（国内镜像）/ official（官方源）；下载过慢时可切换 */
+/** source 对 python / node 生效：mirror（国内镜像）/ official（官方源）；下载过慢时可切换 */
 export async function installEnv(
   key: string,
   source?: 'mirror' | 'official',

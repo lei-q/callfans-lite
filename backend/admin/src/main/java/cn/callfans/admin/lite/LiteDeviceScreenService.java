@@ -151,6 +151,25 @@ public class LiteDeviceScreenService {
         return a;
     }
 
+    /** 只读设备序列号（不检查在线、不发起 adb connect），用于诊断/恢复时定位设备。 */
+    public String serialRecord(long deviceId) {
+        try {
+            List<Map<String, Object>> r = jdbc.queryForList(
+                    "SELECT device_code FROM mobile_device WHERE id=? AND deleted=0", deviceId);
+            if (!r.isEmpty() && r.get(0).get("device_code") != null) return String.valueOf(r.get(0).get("device_code")).trim();
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    /** AI 恢复投屏时清理连接失败缓存与截图缓存，让下一次取流重新连接设备。 */
+    public void resetRuntimeCache(String serial) {
+        connectedAt.clear();
+        connectFailedAt.clear();
+        connectFailedMsg.clear();
+        if (serial == null || serial.isBlank()) last.clear();
+        else last.keySet().removeIf(k -> k.startsWith(serial + "|"));
+    }
+
     // ------------------------------------------------------------------ 画面
 
     /** 取一帧（JPEG，宽度缩放到 maxWidth，0 表示不缩放）。 */

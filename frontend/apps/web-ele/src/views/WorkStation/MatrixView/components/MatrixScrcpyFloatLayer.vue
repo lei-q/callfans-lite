@@ -166,6 +166,8 @@ watch(
   (list) => {
     const rows = list.map((f) => ({
       deviceId: f.deviceId,
+      chipCode: f.chipCode,
+      deviceType: f.deviceType,
       deviceIp: f.deviceIp,
       deviceNum: f.deviceNum,
       connIp: f.connIp,
@@ -221,6 +223,8 @@ function resolveDeviceIds() {
 const floatDevices = computed(() =>
   floats.value.map((f) => ({
     deviceId: f.deviceId,
+    chipCode: f.chipCode,
+    deviceType: f.deviceType,
     deviceIp: f.deviceIp,
     deviceNum: f.deviceNum,
     connIp: f.connIp,

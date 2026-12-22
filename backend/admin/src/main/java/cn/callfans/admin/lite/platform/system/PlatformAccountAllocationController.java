@@ -45,7 +45,7 @@ public class PlatformAccountAllocationController {
 
     /**
      * 分配弹窗右侧的用户目录：企业账号从 OneCloud（GET /api/v1/access/users）取，并映射成本机用户；
-     * 平台不可用时退回本机用户（页面不至于空着）。
+     * 个人账号直接使用本机 sys_user 用户目录。
      */
     @PostMapping("/users/page")
     public AjaxResult<?> userPage(@RequestBody UserPageDTO dto, HttpServletRequest request) {

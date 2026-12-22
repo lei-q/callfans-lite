@@ -312,6 +312,11 @@ public final class PythonRuntimeInstaller {
      * 归档顶层目录是 {@code python/}，解压时剥掉它，内容直接落到 dest 下；拒绝包含 .. 的条目和越界符号链接。
      */
     static void extractTarGz(Path archive, Path dest) throws IOException {
+        extractTarGz(archive, dest, "python");
+    }
+
+    /** 解压 tar.gz 并剥掉指定的顶层目录（如 python/ 或 node-v26.15.1-darwin-arm64/）。 */
+    static void extractTarGz(Path archive, Path dest, String topDir) throws IOException {
         Path base = dest.toAbsolutePath().normalize();
         Files.createDirectories(base);
         byte[] header = new byte[512];
@@ -338,7 +343,7 @@ public final class PythonRuntimeInstaller {
                 }
                 if (paxPath != null) { name = paxPath; paxPath = null; }
                 if (longName != null) { name = longName; longName = null; }
-                String rel = normalizeEntry(name);
+                String rel = normalizeEntry(name, topDir);
                 if (rel == null || rel.isEmpty()) {
                     skipExact(gz, padded);
                     continue;
@@ -381,15 +386,22 @@ public final class PythonRuntimeInstaller {
 
     /** 把归档条目名转换成目标相对路径：剥掉顶层 python/；其他顶层直接忽略（返回 null）；含 .. 或绝对路径抛异常。 */
     static String normalizeEntry(String name) throws IOException {
+        return normalizeEntry(name, "python");
+    }
+
+    static String normalizeEntry(String name, String topDir) throws IOException {
         String n = name.replace('\\', '/');
         while (n.startsWith("./")) n = n.substring(2);
         if (n.startsWith("/")) throw new IOException("非法的归档路径：" + name);
         for (String seg : n.split("/")) {
             if ("..".equals(seg)) throw new IOException("非法的归档路径：" + name);
         }
-        if (n.equals("python") || n.equals("python/")) return "";
-        if (!n.startsWith("python/")) return null;
-        return n.substring("python/".length());
+        String dir = topDir == null ? "" : topDir.replace('\\', '/');
+        while (dir.endsWith("/")) dir = dir.substring(0, dir.length() - 1);
+        if (dir.isEmpty()) return n;
+        if (n.equals(dir) || n.equals(dir + "/")) return "";
+        if (!n.startsWith(dir + "/")) return null;
+        return n.substring(dir.length() + 1);
     }
 
     private static String paxPath(byte[] data) {

@@ -16,6 +16,8 @@ const loaders: Record<number, () => Promise<any>> = {
   3031: () => import('./pages/system/ContainerResource.vue'),
   3060: () => import('./pages/system/Feishu.vue'),
   3072: () => import('./pages/system/HighPerformance.vue'),
+  3077: () => import('./pages/system/AiIncident.vue'),
+  3078: () => import('./pages/system/AiSkill.vue'),
   // 设备录入：真机（USB） / 云机（开放平台同步） / 盒子（原服务器管理；页面自带 Page 容器）
   3071: () => import('#/views/DeviceEntry/Real/index.vue'),
   3073: () => import('#/views/DeviceEntry/Cloud/index.vue'),

@@ -393,6 +393,7 @@ async function doImportScan() {
       </div>
       <el-table
         v-loading="loading"
+        class="box-table"
         :data="rows"
         row-key="armId"
         style="width: 100%"
@@ -441,19 +442,21 @@ async function doImportScan() {
         />
         <el-table-column
           :label="$t('deviceEntry.real.action')"
-          width="190"
+          width="230"
           fixed="right"
         >
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(String(row.armId))">
-              {{ $t('deviceEntry.box.edit') }}
-            </el-button>
-            <el-button link type="primary" @click="openNodes(row)">
-              {{ $t('deviceEntry.box.nodes') }}
-            </el-button>
-            <el-button link type="danger" @click="remove(row)">
-              {{ $t('deviceEntry.box.delete') }}
-            </el-button>
+            <div class="box-actions">
+              <el-button link type="primary" @click="openEdit(String(row.armId))">
+                {{ $t('deviceEntry.box.edit') }}
+              </el-button>
+              <el-button link type="primary" @click="openNodes(row)">
+                {{ $t('deviceEntry.box.nodes') }}
+              </el-button>
+              <el-button link type="danger" @click="remove(row)">
+                {{ $t('deviceEntry.box.delete') }}
+              </el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -725,6 +728,27 @@ async function doImportScan() {
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
+}
+.box-actions {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  white-space: nowrap;
+}
+.box-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.box-table :deep(.el-table__body-wrapper td.el-table-fixed-column--right),
+.box-table :deep(.el-table__header-wrapper th.el-table-fixed-column--right) {
+  background-color: var(--el-bg-color) !important;
+}
+.box-table :deep(.el-table__body tr:hover > td.el-table-fixed-column--right) {
+  /* 悬停色在极光主题里带透明度：先铺不透明底色，再叠加悬停色，避免下层列文字透出 */
+  background-color: var(--el-bg-color) !important;
+  background-image: linear-gradient(
+    var(--el-table-row-hover-bg-color),
+    var(--el-table-row-hover-bg-color)
+  ) !important;
 }
 .box-pager {
   justify-content: flex-end;

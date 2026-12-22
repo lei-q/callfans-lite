@@ -11,6 +11,7 @@ import { ElDrawer } from 'element-plus';
 
 import { getTaskLogPageApi } from '#/api';
 import { summarizeAiTask } from '#/api/core/ai-bot';
+import AiSolveButton from '#/components/AiSolve/AiSolveButton.vue';
 import {
   getRecordingSettings,
 } from '#/api/core/recording-settings';
@@ -1212,6 +1213,21 @@ onBeforeUnmount(stopAutoRefresh);
                 <span class="tdd-info-key">{{ $t('task.failReason') }}</span>
                 <span class="tdd-info-value">
                   {{ task.failReason || '-' }}
+                  <AiSolveButton
+                    v-if="task.failReason"
+                    :message="`任务执行失败：${task.failReason}`"
+                    :params="{
+                      taskId: task.id,
+                      title: task.title,
+                      failReason: task.failReason,
+                      taskStatus: task.taskStatus,
+                      deviceCount: stats.total,
+                    }"
+                    api-path="/social/task"
+                    label="AI 解决"
+                    module="任务执行"
+                    style="margin-left: 8px"
+                  />
                 </span>
               </div>
               <div class="tdd-info-row tdd-info-row--block">

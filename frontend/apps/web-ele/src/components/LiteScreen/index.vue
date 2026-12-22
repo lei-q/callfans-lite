@@ -10,8 +10,10 @@ import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, wat
 
 import { useAccessStore } from '@vben/stores';
 
-import { ElMessage } from 'element-plus';
+import { ElMessage, useZIndex } from 'element-plus';
+import ElFocusTrap from 'element-plus/es/components/focus-trap/index.mjs';
 
+import { emitErrorSolve, openErrorSolve } from '#/components/AiSolve/error-solve-bus';
 import SimulateCameraQrWithLogo from '#/components/Scrcpy/WebAdb/components/SimulateCameraQrWithLogo.vue';
 
 import DeviceFiles from './DeviceFiles.vue';
@@ -32,9 +34,13 @@ const props = withDefaults(
     autoUrl?: string;
     /** 一挂载就打开大窗，且不显示小卡片（给账号页、调度中心等「点设备弹出大屏」的入口用） */
     startLarge?: boolean;
+    /** 内嵌模式：大窗放进指定容器而不是 fixed 浮在页面右侧（矩阵总览详情栏用，避免遮挡设备卡片） */
+    embedded?: boolean;
+    teleportTo?: string;
   }>(),
-  { widthLarge: 360, widthSmall: 134, realtime: false, autoUrl: '', startLarge: false },
+  { widthLarge: 360, widthSmall: 134, realtime: false, autoUrl: '', startLarge: false, embedded: false, teleportTo: 'body' },
 );
+const largeTeleportTarget = computed(() => (props.embedded ? props.teleportTo || 'body' : 'body'));
 const emit = defineEmits<{ (e: 'large-close'): void }>();
 
 const accessStore = useAccessStore();
@@ -57,6 +63,10 @@ const online = computed(
 
 /** 大窗：浮在页面右侧的独立面板（不再把小窗在列表里拉长）；屏幕区域按可用高度自适应 */
 const large = ref(!!props.startLarge);
+// 大窗 Teleport 到 body：抽屉/对话框里点「放大」时抽屉层级在 2000+，固定 1990 会被抽屉盖住看不到。
+// 每次打开时取 Element Plus 的全局递增层级，既能盖住当前抽屉，后续打开的消息/对话框仍在它上方。
+const { nextZIndex } = useZIndex();
+const largeZ = ref(0);
 const hostRef = ref<HTMLElement | null>(null); // 大窗里放屏幕的位置
 const hostEl = ref<HTMLElement | null>(null); // 屏幕当前所在位置：null = 小窗里
 const width = computed(() => Number(props.widthSmall));
@@ -64,6 +74,7 @@ const imgSrc = ref('');
 const nativeW = ref(0);
 const nativeH = ref(0);
 const error = ref('');
+const streamIssue = ref('');
 const fps = ref(0);
 const imgRef = ref<HTMLImageElement | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
@@ -93,6 +104,7 @@ const streamProfile = computed(() => (large.value ? { fps: 30, size: (window.dev
 let client: LiteStreamClient | null = null;
 let streamGen = 0;
 let retry = 0;
+let lastProjectionNotify = '';
 
 async function startStream() {
   stopStream();
@@ -116,13 +128,18 @@ async function startStream() {
       if (state === 'live') {
         streamState.value = 'live';
         error.value = '';
+        streamIssue.value = '';
+        lastProjectionNotify = '';
         retry = 0;
       } else if (state === 'connecting') {
         streamState.value = 'connecting';
       } else if (state === 'failed') {
         streamState.value = 'off';
         streamFailed.value = true;
-        ElMessage.warning(`实时投屏不可用，已改用截图：${message || '未知原因'}`);
+        const reason = message || '未知原因';
+        streamIssue.value = `实时投屏失败：${reason}，已改用截图`;
+        ElMessage.warning(`实时投屏不可用，已改用截图：${reason}`);
+        notifyProjectionError(`实时投屏失败：${reason}`);
       } else {
         // 流被对端结束：还想看的话稍后自动重连几次
         streamState.value = 'off';
@@ -151,6 +168,7 @@ watch(large, async (v) => {
   if (!v && props.startLarge) emit('large-close');
   if (!v) { dragX.value = 0; dragY.value = 0; }
   if (v) {
+    largeZ.value = nextZIndex();
     streamFailed.value = false;
     await nextTick();                // 等大窗渲染出来，再把屏幕「搬」过去（画布不重建，画面不闪）
     hostEl.value = hostRef.value;
@@ -158,7 +176,7 @@ watch(large, async (v) => {
   } else {
     hostEl.value = null;
   }
-});
+}, { immediate: true });
 const overlayRef = ref<HTMLElement | null>(null);
 const filesOpen = ref(false);
 async function cardPower(op: PowerOp) {
@@ -336,6 +354,56 @@ function authHeaders(): Record<string, string> {
 
 const base = () => `/social/lite/device/${deviceId.value}`;
 
+function currentPagePath() {
+  try {
+    const hash = window.location.hash || '';
+    if (hash) return hash.replace(/^#/, '').split('?')[0] || '/';
+    return window.location.pathname || '/';
+  } catch {
+    return '';
+  }
+}
+
+function projectionContext(message: string) {
+  const d = props.device as Record<string, any>;
+  return {
+    apiPath: `${base()}/stream-ticket`,
+    message,
+    method: 'POST',
+    pagePath: currentPagePath(),
+    pageTitle: typeof document === 'undefined' ? '' : document.title,
+    params: {
+      deviceId: deviceId.value,
+      deviceIp: d.deviceIp || d.ip,
+      deviceName: String(title.value),
+      mode: large.value ? 'large' : 'small',
+      online: online.value,
+      serial: d.deviceCode || d.serial,
+      streamFailed: streamFailed.value,
+      streamState: streamState.value,
+    },
+    time: new Date().toISOString(),
+  };
+}
+
+function notifyProjectionError(message: string) {
+  if (!message || message === lastProjectionNotify) return;
+  lastProjectionNotify = message;
+  emitErrorSolve(projectionContext(message));
+}
+
+function askAiRecoverProjection(message?: string) {
+  const msg =
+    message ||
+    streamIssue.value ||
+    (error.value ? `画面获取失败：${error.value}` : '') ||
+    (online.value ? '投屏画面异常，需要恢复' : '设备离线，无法投屏');
+  lastProjectionNotify = msg;
+  if (!openErrorSolve(projectionContext(msg))) {
+    ElMessage.warning('AI 异常处理入口尚未就绪，请稍后重试');
+  }
+}
+
 async function loop() {
   let frames = 0;
   let windowStart = Date.now();
@@ -355,6 +423,7 @@ async function loop() {
         lastUrl = url;
         nativeW.value = Number(r.headers.get('x-screen-width')) || nativeW.value;
         nativeH.value = Number(r.headers.get('x-screen-height')) || nativeH.value;
+        if (error.value) lastProjectionNotify = '';
         error.value = '';
         frames += 1;
         const now = Date.now();
@@ -372,10 +441,12 @@ async function loop() {
           msg = j.msg || j.data || msg;
         } catch { /* 不是 JSON */ }
         error.value = String(msg);
+        notifyProjectionError(`截图获取失败：${String(msg)}`);
         await sleep(2000);
       }
     } catch (error_: any) {
       error.value = '连接本机服务失败';
+      notifyProjectionError('投屏画面获取失败：连接本机服务失败');
       await sleep(2000);
     }
   }
@@ -637,8 +708,29 @@ onBeforeUnmount(() => {
         >
           <canvas v-show="streaming" ref="canvasRef" />
           <img v-if="imgSrc" v-show="!streaming" ref="imgRef" :src="imgSrc" draggable="false" alt="" />
-          <div v-if="!online" class="lite-screen__msg">{{ validId ? '设备离线' : '未绑定设备' }}</div>
-          <div v-else-if="error && !streaming" class="lite-screen__msg">{{ error }}</div>
+          <div v-if="!online" class="lite-screen__msg">
+            <span>{{ validId ? '设备离线' : '未绑定设备' }}</span>
+            <button
+              v-if="validId"
+              class="lite-screen__ai"
+              type="button"
+              @pointerdown.stop
+              @click.stop="askAiRecoverProjection('设备离线，无法投屏')"
+            >
+              AI 帮助恢复
+            </button>
+          </div>
+          <div v-else-if="error && !streaming" class="lite-screen__msg">
+            <span>{{ error }}</span>
+            <button
+              class="lite-screen__ai"
+              type="button"
+              @pointerdown.stop
+              @click.stop="askAiRecoverProjection()"
+            >
+              AI 帮助恢复
+            </button>
+          </div>
           <div v-else-if="!imgSrc && !streaming" class="lite-screen__msg">
             {{ streamState === 'connecting' ? '正在建立实时画面…' : '正在获取画面…' }}
           </div>
@@ -664,14 +756,22 @@ onBeforeUnmount(() => {
   </div>
 
   <!-- 大窗：独立面板，不遮挡设备列表，不挡操作；Esc 或右上角关闭 -->
-  <Teleport to="body">
-    <section
+  <Teleport :to="largeTeleportTarget">
+    <ElFocusTrap
       v-if="large"
+      :trapped="large && !props.embedded"
+      :focus-trap-el="overlayRef ?? undefined"
+      :focus-start-el="captureRef ?? 'first'"
+      loop
+      @release-requested="large = false"
+    >
+    <section
       ref="overlayRef"
       class="lite-large"
+      :class="{ 'lite-large--embedded': props.embedded }"
       tabindex="-1"
       role="dialog"
-      :style="{ width: `${largeWidth}px`, transform: dragX || dragY ? `translate(${dragX}px, ${dragY}px)` : undefined }"
+      :style="{ width: `${largeWidth}px`, zIndex: largeZ || undefined, transform: dragX || dragY ? `translate(${dragX}px, ${dragY}px)` : undefined }"
       :aria-label="`${title} 大屏操作`"
       @keydown="onOverlayKeydown"
       @click="onOverlayClick"
@@ -696,6 +796,10 @@ onBeforeUnmount(() => {
       <p v-if="slowConnect && streamState === 'connecting'" class="lite-large__hint">
         首次使用实时画面需要下载并推送一个小组件（约 90KB），可能要等几十秒；期间先显示截图。
       </p>
+      <div v-if="streamIssue || error" class="lite-large__recover">
+        <span>{{ streamIssue || error }}</span>
+        <button type="button" @click="askAiRecoverProjection()">AI 帮助恢复</button>
+      </div>
 
       <!-- 键盘输入的接收口：点击屏幕后聚焦在这里，用户在电脑上敲的字（含输入法里的中文）由它收集后送进设备 -->
       <textarea
@@ -717,6 +821,15 @@ onBeforeUnmount(() => {
           :style="{ width: `${hostWidth}px` }"
         />
         <aside class="lite-large__side">
+          <div class="lite-large__group">
+            <button
+              type="button"
+              title="投屏黑屏/卡死/断开/失败时，让 CallFans AI 诊断并恢复投屏"
+              @click="askAiRecoverProjection()"
+            >
+              AI 帮助恢复投屏
+            </button>
+          </div>
           <div class="lite-large__group">
             <span class="lite-large__label">按键</span>
             <button type="button" title="电源键（亮屏/息屏）" @click="key('POWER')">电源</button>
@@ -757,6 +870,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
+    </ElFocusTrap>
   </Teleport>
   <DeviceFiles v-model="filesOpen" :device-id="deviceId" :title="`${title} · 文件管理`" />
 </template>
@@ -909,6 +1023,29 @@ onBeforeUnmount(() => {
   font-size: 12px;
   text-align: center;
   background: rgb(0 0 0 / 55%);
+}
+.lite-screen__msg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.lite-screen__ai {
+  border-color: #409eff !important;
+  color: #409eff !important;
+}
+.lite-large__recover {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgb(245 158 11 / 14%);
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .lite-screen__placeholder {
   display: flex;
@@ -1125,9 +1262,66 @@ onBeforeUnmount(() => {
 .lite-share code { max-width: 320px; font-size: 11px; word-break: break-all; color: var(--el-text-color-secondary, #909399); }
 .lite-share__btns { display: flex; gap: 8px; }
 .lite-share__opt { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+/* 内嵌模式：放在矩阵总览详情栏里，不再 fixed 浮层遮挡左侧设备卡片 */
+.lite-large--embedded {
+  position: relative !important;
+  inset: auto !important;
+  z-index: 1 !important;
+  width: 100% !important;
+  max-width: 100%;
+  max-height: none;
+  padding: 8px;
+  gap: 8px;
+  overflow: visible;
+  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border-radius: var(--el-border-radius-base, 8px);
+  background: var(--el-fill-color-lighter, #fafafa);
+  box-shadow: none;
+  animation: none;
+  user-select: auto;
+}
+.lite-large--embedded .lite-large__head {
+  cursor: default;
+}
+.lite-large--embedded .lite-large__body {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lite-large--embedded .lite-large__screen {
+  width: 100% !important;
+  max-width: 280px;
+  height: auto;
+}
+.lite-large--embedded .lite-phone.is-large {
+  width: 100%;
+  height: auto;
+}
+.lite-large--embedded .lite-screen__view.is-large {
+  flex: none;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 9 / 19.5;
+}
+.lite-large--embedded .lite-large__side {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  overflow: visible;
+}
+.lite-large--embedded .lite-large__group {
+  flex: 1 1 120px;
+}
+.lite-large--embedded .lite-large__tip {
+  flex-basis: 100%;
+}
 @media (max-width: 900px) {
   .lite-large__side {
     display: none;
+  }
+  .lite-large--embedded .lite-large__side {
+    display: flex;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

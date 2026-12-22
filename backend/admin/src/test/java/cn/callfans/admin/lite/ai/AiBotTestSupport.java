@@ -78,6 +78,10 @@ final class AiBotTestSupport {
     static final class FakePlatform implements PlatformApi {
         final List<String> calls = new ArrayList<>();
         final List<JsonNode> bodies = new ArrayList<>();
+        final java.util.Set<String> envInstalled = new java.util.HashSet<>();
+        int envConfigured = 0;
+        int adbRestarts = 0;
+        int projectionRecoveries = 0;
         String deviceName = "dev-a";
         static final String FORM = "[{\"prop\":\"seconds\",\"label\":\"养号时长(s)\",\"type\":\"inputNumber\",\"required\":true,\"min\":1,\"max\":99999,\"precision\":0,\"status\":\"enable\"},{\"prop\":\"like_prob\",\"label\":\"点赞概率(%)\",\"type\":\"inputNumber\",\"required\":false,\"min\":1,\"max\":100,\"precision\":0,\"defaultValue\":\"30\",\"status\":\"enable\"},{\"prop\":\"ai\",\"label\":\"是否AI模型\",\"type\":\"select\",\"required\":false,\"options\":[{\"name\":\"1\",\"content\":\"是\"},{\"name\":\"0\",\"content\":\"否\"}],\"status\":\"enable\"},{\"prop\":\"search_word\",\"label\":\"搜索关键词\",\"type\":\"textarea\",\"required\":false,\"maxLength\":100,\"status\":\"enable\"},{\"prop\":\"pic\",\"label\":\"图片\",\"type\":\"uploadFile\",\"required\":false,\"status\":\"enable\"}]";
 
@@ -115,6 +119,94 @@ final class AiBotTestSupport {
                 if (method.equals("GET") && path.startsWith("/cloud/rpa/v1/jobs/tasklog"))
                     return J.readTree("{\"log\":\"line1\\nline2\",\"finished\":true,\"found\":true}");
                 if (method.equals("POST") && path.equals("/social/task/perform")) return J.nullNode();
+                if (method.equals("POST") && path.equals("/platform/asset/proxy/page")) {
+                    String q = body == null ? "" : body.path("proxy").asText("");
+                    if (q.isEmpty() || "204.1.93.3".contains(q) || "proxy-us".contains(q) || "p1".equals(q)) {
+                        ObjectNode proxy = J.createObjectNode().put("proxyId", "501").put("ip", "204.1.93.3").put("proxyLinkIp", "204.1.93.3")
+                                .put("proxyLinkPort", "1080").put("area", "US").put("agreementName", "SOCKS5")
+                                .put("networkStatus", "LEISURE").put("networkStatusName", "空闲").put("operationStatus", false)
+                                .put("remark", "proxy-us").put("username", "proxyuser").put("password", "PROXYSECRET")
+                                .put("link", "socks5://proxyuser:PROXYSECRET@204.1.93.3:1080");
+                        proxy.putArray("deviceIp");
+                        return page(proxy.toString());
+                    }
+                    return page();
+                }
+                if (method.equals("POST") && path.equals("/platform/asset/enable")) return J.nullNode();
+                if (method.equals("PUT") && path.equals("/social/mobile-network/bind")) return J.nullNode();
+                if (method.equals("GET") && path.startsWith("/social/demo/"))
+                    return J.readTree("{\"ok\":\"yes\",\"password\":\"SECRETPW\",\"username\":\"proxyuser\","
+                            + "\"networkLink\":\"socks5://u:TOPSECRET@1.2.3.4:1080\",\"nested\":{\"apiKey\":\"SECRETKEY\"}}");
+                if (method.equals("POST") && path.equals("/social/demo/remark")) return J.readTree("{\"result\":\"remarked\"}");
+                if (method.equals("DELETE") && path.equals("/social/demo/remove")) return J.readTree("{\"deleted\":true}");
+                if (method.equals("GET") && path.equals("/lite/env/check")) {
+                    ArrayNode items = J.createArrayNode();
+                    for (String[] d : new String[][]{{"adb", "adb（Android 调试桥）", "连接真机需要"}, {"node", "Node.js", "安装 Appium 需要"},
+                            {"appium", "Appium", "执行脚本任务需要"}, {"python", "Python 脚本环境", "执行自动化脚本需要"}}) {
+                        ObjectNode o = items.addObject();
+                        boolean installed = envInstalled.contains(d[0]);
+                        o.put("key", d[0]).put("name", d[1]).put("required", true).put("installed", installed)
+                                .put("version", installed ? "1.0" : "").put("detail", installed ? "/fake/" + d[0] : d[2])
+                                .put("canInstall", true).put("guide", "点击安装 " + d[1]);
+                    }
+                    ObjectNode out = J.createObjectNode();
+                    ArrayNode missing = out.putArray("missingRequired");
+                    for (JsonNode it : items) if (!it.path("installed").asBoolean(false) && it.path("required").asBoolean(false)) missing.add(it.path("key").asText());
+                    out.set("items", items);
+                    return out;
+                }
+                if (path.startsWith("/lite/env/install/")) {
+                    String key = path.substring("/lite/env/install/".length());
+                    if (key.contains("?")) key = key.substring(0, key.indexOf('?'));
+                    if (method.equals("POST")) envInstalled.add(key);
+                    ObjectNode job = J.createObjectNode().put("state", "done")
+                            .put("message", key + " 安装完成，已自动配置环境变量，请重启应用后生效")
+                            .put("restartRequired", true);
+                    job.putArray("log").add("正在下载 " + key).add("安装完成");
+                    return job;
+                }
+                if (method.equals("POST") && path.equals("/lite/env/configure")) {
+                    envConfigured++;
+                    ObjectNode conf = J.createObjectNode().put("message", "环境变量已配置，请重启应用后生效").put("restartRequired", true);
+                    conf.putObject("vars").put("ANDROID_HOME", "/fake/sdk");
+                    conf.putArray("pathDirs").add("/fake/adb/bin");
+                    return conf;
+                }
+                if (method.equals("GET") && path.equals("/lite/diagnostics/system"))
+                    return J.readTree("{\"os\":\"Mac OS X\",\"arch\":\"aarch64\",\"backendPort\":13200,\"diskFreeMb\":2048,\"homeWritable\":true,\"processEnv\":{\"PATH\":\"/usr/bin\"},\"runtimeEnvPlan\":{\"vars\":{},\"pathDirs\":[]}}");
+                if (method.equals("GET") && path.startsWith("/lite/diagnostics/logs")) {
+                    ObjectNode o = J.createObjectNode().put("exists", true).put("lineCount", 2);
+                    o.put("text", "line1\nERROR password=SECRET log line");
+                    return o;
+                }
+                if (method.equals("GET") && path.equals("/lite/diagnostics/adb")) {
+                    if (!envInstalled.contains("adb")) return J.createObjectNode().put("adbInstalled", false);
+                    return J.createObjectNode().put("adbInstalled", true).put("adbPath", "/fake/adb/adb").put("dedicatedPort", 15037)
+                            .put("devicesOutput", "List of devices attached\nSER1 offline");
+                }
+                if (method.equals("POST") && path.equals("/lite/diagnostics/adb/restart")) {
+                    adbRestarts++;
+                    return J.createObjectNode().put("message", "adb 服务已重启").put("devicesOutput", "List of devices attached\nSER1 device");
+                }
+                if (method.equals("GET") && path.startsWith("/lite/diagnostics/projection")) {
+                    ObjectNode o = J.createObjectNode();
+                    o.putObject("adb").put("installed", true).put("adbPath", "/fake/adb/adb").put("devicesOutput", "List of devices attached\nSER1 offline");
+                    ObjectNode st = o.putObject("streams");
+                    st.put("activeSessions", 1).put("maxStreams", 8).putArray("sessions").addObject()
+                            .put("serial", "SER1").put("viewers", 1).put("closed", false).put("serverAlive", false);
+                    o.putObject("device").put("deviceId", 101).put("serial", "SER1").put("available", false).put("error", "设备离线");
+                    o.put("recentProjectionLogs", "实时投屏已停止：SER1\nscrcpy 服务端启动失败");
+                    return o;
+                }
+                if (method.equals("POST") && path.equals("/lite/diagnostics/projection/recover")) {
+                    projectionRecoveries++;
+                    ObjectNode o = J.createObjectNode();
+                    o.put("success", true).put("streamsClosed", 1).put("adbRestarted", true).put("screenshotOk", true)
+                            .put("failureReason", "").put("message", "投屏环境已重置，请重新打开投屏确认");
+                    o.putArray("actions").add("关闭了 1 路投屏会话").add("已重启 adb 服务").add("设备截图校验通过");
+                    o.putObject("device").put("deviceId", 101).put("serial", "SER1").put("available", true).put("screenshotOk", true);
+                    return o;
+                }
             } catch (IOException e) { throw new RuntimeException(e); }
             throw new ToolException("fake: unexpected " + method + " " + path);
         }

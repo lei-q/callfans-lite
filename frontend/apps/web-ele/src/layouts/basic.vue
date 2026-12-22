@@ -8,6 +8,7 @@ import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
 import AiBotFloat from '#/components/AiBot/AiBotFloat.vue';
+import ErrorSolveNotifier from '#/components/AiSolve/ErrorSolveNotifier.vue';
 import AppUpdateWatcher from '#/components/AppUpdate/AppUpdateWatcher.vue';
 import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
 import RealDeviceWatcher from '#/components/DeviceEntry/RealDeviceWatcher.vue';
@@ -77,6 +78,7 @@ watch(
     </template>
     <template #extra>
       <AiBotFloat />
+      <ErrorSolveNotifier />
       <AppUpdateWatcher />
       <EnvWatcher />
       <RealDeviceWatcher />

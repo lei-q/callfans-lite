@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-/** 运行环境面板：列出 adb / Node.js / Appium / Python 是否就绪；缺的给「下载安装」（adb、Appium、Python）或下载指引。 */
+/** 运行环境面板：列出 adb / Node.js / Appium / Python 是否就绪；缺的给「下载安装」（adb、Node.js、Appium、Python）或下载指引。 */
 import type { EnvCheck, EnvItem, EnvJob } from '#/api/core/env-check';
 
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
@@ -17,7 +17,7 @@ const data = ref<EnvCheck | null>(null);
 const jobs = reactive<Record<string, EnvJob>>({});
 const restartNeeded = ref(false);
 const timers: Record<string, ReturnType<typeof setInterval>> = {};
-/** Python 下载源：国内镜像（默认，npmmirror + 清华 PyPI）/ 官方源（GitHub + PyPI）；下载过慢可切换 */
+/** 下载源（Python / Node.js）：国内镜像（默认）/ 官方源；下载过慢可切换 */
 const pythonSource = ref<'mirror' | 'official'>('mirror');
 
 async function load() {
@@ -66,7 +66,7 @@ function poll(key: string) {
 async function install(it: EnvItem) {
   try {
     jobs[it.key] =
-      it.key === 'python'
+      it.key === 'python' || it.key === 'node'
         ? await installEnv(it.key, pythonSource.value)
         : await installEnv(it.key);
     poll(it.key);
@@ -106,7 +106,7 @@ defineExpose({ load });
       <template v-if="!it.installed">
         <div class="env-guide">{{ it.guide }}</div>
         <div
-          v-if="it.key === 'python' && it.canInstall"
+          v-if="(it.key === 'python' || it.key === 'node') && it.canInstall"
           class="env-source"
           data-testid="env-source"
         >

@@ -29,7 +29,7 @@ public class LiteEnvController {
         });
     }
 
-    /** key = adb / appium / python；source 仅对 python 生效：auto（默认）/ mirror（国内镜像）/ official（官方源） */
+    /** key = adb / appium / python / node；source 对 python/node 生效：auto（默认）/ mirror（国内镜像）/ official（官方源） */
     @PostMapping("/install/{key}")
     public ResponseEntity<?> install(@PathVariable String key, @RequestParam(value = "source", required = false) String source,
                                      HttpServletRequest req) {
@@ -39,6 +39,12 @@ public class LiteEnvController {
     @GetMapping("/install/{key}")
     public ResponseEntity<?> status(@PathVariable String key, HttpServletRequest req) {
         return guard(req, () -> view(env.job(key)));
+    }
+
+    /** 重新生成环境变量配置（已安装运行时但终端/子进程里环境变量未生效时使用）。 */
+    @PostMapping("/configure")
+    public ResponseEntity<?> configure(HttpServletRequest req) {
+        return guard(req, env::configureEnv);
     }
 
     private static Map<String, Object> view(LiteEnvService.Job j) {

@@ -167,6 +167,7 @@
                     <include>lite/scripts/**</include>
                     <include>lite/applogo/**</include>
                     <include>lite/functionlogo/**</include>
+                    <include>lite/**/*.md</include>
                 </includes>
                 <filtering>false</filtering>
             </resource>

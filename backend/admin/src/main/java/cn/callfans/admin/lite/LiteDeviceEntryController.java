@@ -148,6 +148,31 @@ public class LiteDeviceEntryController {
         });
     }
 
+    /** 局域网发现真机：adb mDNS（无线调试/配对服务）+ 当前 /24 网段 5555 端口探测，只发现不连接。 */
+    @PostMapping("/real/lan/scan")
+    public ResponseEntity<?> scanLanReal(HttpServletRequest req) {
+        return guard(req, () -> adb().discoverLanDevices());
+    }
+
+    /** 连接局域网真机（adb connect ip:port），连接成功后同步设备列表并进入待确认录入列表。 */
+    @PostMapping("/real/lan/connect")
+    public ResponseEntity<?> connectLanReal(@RequestBody JsonNode body, HttpServletRequest req) {
+        return guard(req, () -> {
+            String address = body == null ? "" : body.path("address").asText("");
+            return adb().connectLanDevice(address);
+        });
+    }
+
+    /** 无线调试配对（Android 11+）：adb pair ip:pairPort 六位配对码。 */
+    @PostMapping("/real/lan/pair")
+    public ResponseEntity<?> pairLanReal(@RequestBody JsonNode body, HttpServletRequest req) {
+        return guard(req, () -> {
+            String address = body == null ? "" : body.path("address").asText("");
+            String code = body == null ? "" : body.path("code").asText("");
+            return adb().pairLanDevice(address, code);
+        });
+    }
+
     // ------------------------------------------------------------------ 云机
 
     /** 云机：平台配置状态 + 已同步的云机服务器（节点数/设备数）。 */
@@ -269,6 +294,11 @@ public class LiteDeviceEntryController {
                             + "(SELECT COUNT(*) FROM mobile_device d WHERE d.arm_id=s.id AND d.deleted=0) AS deviceNum "
                             + "FROM mobile_arm_server s" + where + " ORDER BY s.id DESC LIMIT ? OFFSET ?",
                     pageArgs.toArray());
+            // 雪花 ID（19 位）超过 JS Number 安全整数范围，必须以字符串返回，否则前端删除/编辑/节点跳转会拿到四舍五入后的错误 ID
+            for (Map<String, Object> r : records) {
+                Object id = r.get("armId");
+                if (id != null) r.put("armId", String.valueOf(id));
+            }
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("records", records);
             m.put("total", total == null ? 0 : total);

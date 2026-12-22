@@ -15,21 +15,12 @@ import type {
 
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
-
 import { Refresh, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import { formatProcessUrl } from '#/utils/asset-url';
 
 const props = defineProps<{ config: AllocationConfig }>();
-
-// 分配只在企业账号下有意义（用户目录、分配关系都以 OneCloud 平台为准）；个人账号不显示
-const userStore = useUserStore();
-const isEnterprise = computed(() => {
-  const realm = (userStore.userInfo as any)?.realm;
-  return !realm || realm === 'business';
-});
 
 const PAGE_SIZES = [10, 20, 50, 100];
 
@@ -416,11 +407,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <el-empty
-    v-if="!isEnterprise"
-    description="分配功能仅企业账号可用：请用企业账号登录后再分配账号、代理与设备"
-  />
-  <div v-else class="alloc">
+  <div class="alloc">
     <div class="alloc-head">
       <el-tabs
         :model-value="mode"

@@ -18,8 +18,7 @@ import java.util.Set;
 public class LoopbackPlatformApi implements PlatformApi {
     private static final ObjectMapper JSON = new ObjectMapper();
     static final Set<String> ALLOWED_PREFIXES = Set.of(
-            "/social/device/page", "/social/account/list", "/social/account/bind",
-            "/social/application/management/page", "/social/dynamic/form/", "/social/task", "/social/system-plan/page",
+            "/social/", "/platform/", "/mcc/api/", "/lite/devices", "/lite/env", "/lite/diagnostics", "/lite/recording-settings", "/lite/task-recordings",
             "/cloud/rpa/v1/jobs/tasklog");
 
     private final String base;
@@ -48,7 +47,7 @@ public class LoopbackPlatformApi implements PlatformApi {
             if (r.statusCode() == 401 || r.statusCode() == 403) throw new ToolException("没有权限执行这个操作，或登录已过期");
             if (root == null || r.statusCode() / 100 != 2) throw new ToolException("平台接口返回 HTTP " + r.statusCode());
             int code = root.path("code").asInt(200);
-            if (code != 200) throw new ToolException("平台拒绝了这个操作：" + trim(root.path("msg").asText("未知原因")));
+            if (code != 200 && code != 100000) throw new ToolException("平台拒绝了这个操作：" + trim(root.path("msg").asText("未知原因")));
             return root.path("data");
         } catch (ToolException e) {
             throw e;

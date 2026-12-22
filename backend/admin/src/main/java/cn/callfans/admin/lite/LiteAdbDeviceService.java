@@ -9,12 +9,18 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,6 +43,9 @@ public class LiteAdbDeviceService {
     static final String SERVER_NAME = "本机";
 
     public record AdbDevice(String serial, String state, Map<String, String> attrs) { }
+
+    /** adb mdns services 解析出的无线调试/配对服务。 */
+    record MdnsService(String instance, String kind, String ip, int port) { }
 
     private final JdbcTemplate jdbc;
     private final String configuredAdb;
@@ -99,6 +108,313 @@ public class LiteAdbDeviceService {
     static Integer parseBattery(String out) {
         Matcher m = Pattern.compile("(?m)^\\s*level:\\s*(\\d+)").matcher(out);
         return m.find() ? Integer.valueOf(m.group(1)) : null;
+    }
+
+    // ------------------------------------------------------------------ 局域网发现
+
+    private static final Pattern IPV4 = Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$");
+    private static final Pattern ADDRESS_PORT = Pattern.compile("^(\\d{1,3}(?:\\.\\d{1,3}){3}):(\\d{1,5})$");
+
+    static boolean isPrivateIpv4(String ip) {
+        if (ip == null) return false;
+        Matcher m = IPV4.matcher(ip.trim());
+        if (!m.matches()) return false;
+        int a, b, c, d;
+        try {
+            a = Integer.parseInt(m.group(1));
+            b = Integer.parseInt(m.group(2));
+            c = Integer.parseInt(m.group(3));
+            d = Integer.parseInt(m.group(4));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+        if (a == 10) return true;
+        if (a == 172) return b >= 16 && b <= 31;
+        return a == 192 && b == 168;
+    }
+
+    /** 校验并规整局域网真机地址 ip:port（只允许内网 IPv4，避免误连公网地址）。 */
+    static String normalizeLanAddress(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        Matcher m = ADDRESS_PORT.matcher(value);
+        if (!m.matches() || !isPrivateIpv4(m.group(1))) {
+            throw new IllegalStateException("请输入局域网 IP:端口（例如 192.168.1.20:5555）");
+        }
+        int port;
+        try {
+            port = Integer.parseInt(m.group(2));
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("端口不合法");
+        }
+        if (port < 1 || port > 65535) throw new IllegalStateException("端口不合法");
+        return m.group(1) + ":" + port;
+    }
+
+    static boolean isValidLanAddress(String raw) {
+        try {
+            normalizeLanAddress(raw);
+            return true;
+        } catch (IllegalStateException e) {
+            return false;
+        }
+    }
+
+    /** 解析 adb mdns services 输出：无线调试连接服务 / 配对服务 / 旧版 _adb._tcp 服务。 */
+    static List<MdnsService> parseMdnsServices(String out) {
+        LinkedHashMap<String, MdnsService> result = new LinkedHashMap<>();
+        if (out == null) return List.of();
+        for (String line : out.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("List of") || trimmed.startsWith("*")) continue;
+            String[] tokens = trimmed.split("\\s+");
+            String kind = null;
+            for (String token : tokens) {
+                String lower = token.toLowerCase(Locale.ROOT);
+                if (lower.contains("_adb-tls-connect._tcp")) { kind = "wireless"; break; }
+                if (lower.contains("_adb-tls-pairing._tcp")) { kind = "pairing"; break; }
+                if (lower.contains("_adb._tcp")) { kind = "legacy"; }
+            }
+            if (kind == null) continue;
+            String ip = null;
+            int port = 0;
+            for (String token : tokens) {
+                Matcher m = ADDRESS_PORT.matcher(token);
+                if (m.matches() && isPrivateIpv4(m.group(1))) {
+                    ip = m.group(1);
+                    try { port = Integer.parseInt(m.group(2)); } catch (NumberFormatException ignore) { port = 0; }
+                    break;
+                }
+            }
+            if (ip == null || port < 1 || port > 65535) continue;
+            String instance = tokens[0];
+            int idx = instance.indexOf("._adb");
+            if (idx > 0) instance = instance.substring(0, idx);
+            if (instance.startsWith("_") || ADDRESS_PORT.matcher(instance).matches()) instance = "";
+            if (instance.isEmpty()) instance = "Android";
+            result.putIfAbsent(ip + ":" + port, new MdnsService(instance, kind, ip, port));
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    private static List<String> privateSubnets(List<String> localIps) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        if (localIps != null) {
+            for (String ip : localIps) {
+                if (!isPrivateIpv4(ip)) continue;
+                String[] p = ip.split("\\.");
+                out.add(p[0] + "." + p[1] + "." + p[2]);
+                if (out.size() >= 3) break;
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    private static boolean portOpen(String ip, int port, int timeoutMs) {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(ip, port), timeoutMs);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 探测本机所在 /24 网段里的旧版网络 ADB 端口（5555），只做 TCP 连接探测，不改设备配置。 */
+    private static List<String> scanLanPort5555(List<String> localIps, Set<String> skipHosts) {
+        List<String> subnets = privateSubnets(localIps);
+        if (subnets.isEmpty()) return List.of();
+        Set<String> own = new HashSet<>(localIps == null ? List.of() : localIps);
+        List<String> hosts = new ArrayList<>();
+        for (String prefix : subnets) {
+            for (int i = 1; i <= 254; i++) {
+                String ip = prefix + "." + i;
+                if (!own.contains(ip) && (skipHosts == null || !skipHosts.contains(ip))) hosts.add(ip);
+            }
+        }
+        if (hosts.isEmpty()) return List.of();
+        int workers = Math.min(64, Math.max(8, hosts.size()));
+        ExecutorService pool = Executors.newFixedThreadPool(workers, r -> {
+            Thread t = new Thread(r, "lan-adb-scan");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            List<Callable<String>> tasks = new ArrayList<>();
+            for (String host : hosts) {
+                tasks.add(() -> portOpen(host, 5555, 250) ? host : null);
+            }
+            List<Future<String>> futures = pool.invokeAll(tasks, 8, TimeUnit.SECONDS);
+            List<String> open = new ArrayList<>();
+            for (Future<String> f : futures) {
+                try {
+                    if (!f.isCancelled() && f.isDone()) {
+                        String host = f.get();
+                        if (host != null) open.add(host);
+                    }
+                } catch (Exception ignored) {
+                    // 单个地址失败不影响整体
+                }
+            }
+            open.sort(Comparator.comparingInt(LiteAdbDeviceService::ipv4SortKey));
+            return open;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static int ipv4SortKey(String ip) {
+        String[] p = ip.split("\\.");
+        int v = 0;
+        for (int i = 0; i < 4 && i < p.length; i++) {
+            try { v = (v << 8) | (Integer.parseInt(p[i]) & 0xFF); } catch (NumberFormatException ignore) { }
+        }
+        return v;
+    }
+
+    private static void mergeMdns(Map<String, MdnsService> target, List<MdnsService> services) {
+        for (MdnsService s : services) target.putIfAbsent(s.ip() + ":" + s.port(), s);
+    }
+
+    private static Map<String, Object> lanRow(String name, String address, String ip, int port, String kind,
+                                              String state, boolean recorded, boolean pending) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", name);
+        m.put("address", address);
+        m.put("ip", ip);
+        m.put("port", port);
+        m.put("kind", kind);
+        m.put("state", state);
+        m.put("recorded", recorded);
+        m.put("pending", pending);
+        return m;
+    }
+
+    private static String cleanAdbOutput(String output, String fallback) {
+        String text = output == null ? "" : output.replace("\r", " ").replace("\n", " ").trim();
+        if (text.isEmpty()) return fallback;
+        return text.length() <= 300 ? text : text.substring(0, 300);
+    }
+
+    /**
+     * 局域网发现：adb mDNS（Android 11+ 无线调试连接/配对服务）+ 当前 /24 网段的 5555 端口探测。
+     * 只做发现，不自动连接；用户点击设备后再调用 {@link #connectLanDevice(String)}。
+     */
+    public Map<String, Object> discoverLanDevices() {
+        String adb = locateAdb();
+        if (adb == null) throw new IllegalStateException("没有找到 adb，请先在「运行环境」中安装 adb");
+        List<String> interfaces = LiteLanShareService.lanAddresses();
+        LinkedHashMap<String, MdnsService> mdns = new LinkedHashMap<>();
+        mergeMdns(mdns, parseMdnsServices(run(6, adb, "mdns", "services")));
+        Set<String> mdnsHosts = new HashSet<>();
+        for (MdnsService s : mdns.values()) mdnsHosts.add(s.ip());
+        List<String> legacyHosts = scanLanPort5555(interfaces, mdnsHosts);
+        // 探测 5555 期间 mDNS 发现可能已经完成，再读一次合并
+        mergeMdns(mdns, parseMdnsServices(run(6, adb, "mdns", "services")));
+
+        String devOut = run(6, adb, "devices", "-l");
+        List<AdbDevice> adbDevices = parseDevices(devOut == null ? "" : devOut);
+        Map<String, String> states = new HashMap<>();
+        Map<String, String> modelNames = new HashMap<>();
+        for (AdbDevice d : adbDevices) {
+            states.put(d.serial(), d.state());
+            String model = d.attrs().get("model");
+            if (model != null && !model.isBlank()) modelNames.put(d.serial(), model);
+        }
+        Set<String> recorded = new HashSet<>(jdbc.queryForList(
+                "SELECT device_code FROM mobile_device WHERE is_real_phone='1' AND asset_source='LOCAL_LAN' AND deleted=0",
+                String.class));
+
+        List<Map<String, Object>> devices = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (MdnsService s : mdns.values()) {
+            String address = s.ip() + ":" + s.port();
+            if (!seen.add(address)) continue;
+            String state = "pairing".equals(s.kind()) ? "pairing" : states.getOrDefault(address, "discovered");
+            boolean pending;
+            synchronized (this) { pending = intake.contains(address); }
+            String name = modelNames.getOrDefault(address, s.instance());
+            devices.add(lanRow(name, address, s.ip(), s.port(), s.kind(), state, recorded.contains(address), pending));
+        }
+        for (String host : legacyHosts) {
+            String address = host + ":5555";
+            if (!seen.add(address)) continue;
+            String state = states.getOrDefault(address, "discovered");
+            boolean pending;
+            synchronized (this) { pending = intake.contains(address); }
+            devices.add(lanRow(modelNames.getOrDefault(address, "Android"), address, host, 5555,
+                    "legacy", state, recorded.contains(address), pending));
+        }
+        // 已经通过 adb connect 连上的局域网设备（即使 mDNS/5555 没再次发现）也列出来
+        for (AdbDevice d : adbDevices) {
+            Matcher m = ADDRESS_PORT.matcher(d.serial());
+            if (!m.matches() || !isPrivateIpv4(m.group(1))) continue;
+            if (!seen.add(d.serial())) continue;
+            boolean pending;
+            synchronized (this) { pending = intake.contains(d.serial()); }
+            devices.add(lanRow(modelNames.getOrDefault(d.serial(), "Android"), d.serial(), m.group(1),
+                    Integer.parseInt(m.group(2)), "wireless", d.state(), recorded.contains(d.serial()), pending));
+        }
+        devices.sort(Comparator.comparing(m -> String.valueOf(m.get("address")), Comparator.naturalOrder()));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("interfaces", interfaces);
+        out.put("probed", legacyHosts.size());
+        out.put("devices", devices);
+        log.info("局域网发现完成：网卡 " + interfaces.size() + " 个，mDNS " + mdns.size() + " 项，5555 开放 " + legacyHosts.size() + " 个，共 " + devices.size() + " 台");
+        return out;
+    }
+
+    /** 连接局域网真机（adb connect ip:port），成功后立即同步设备列表，新设备会进入待确认列表。 */
+    public Map<String, Object> connectLanDevice(String rawAddress) {
+        String address = normalizeLanAddress(rawAddress);
+        String adb = locateAdb();
+        if (adb == null) throw new IllegalStateException("没有找到 adb，请先在「运行环境」中安装 adb");
+        String out = run(10, adb, "connect", address);
+        if (out == null) throw new IllegalStateException("adb connect 执行超时或失败");
+        String lower = out.toLowerCase(Locale.ROOT);
+        if (!lower.contains("connected to") || lower.contains("failed") || lower.contains("cannot") || lower.contains("unable")) {
+            throw new IllegalStateException(cleanAdbOutput(out,
+                    "连接失败，请确认手机已开启无线调试/网络 ADB，且与电脑在同一局域网"));
+        }
+        String state = "discovered";
+        String devOut = run(6, adb, "devices", "-l");
+        if (devOut != null) {
+            List<AdbDevice> list = parseDevices(devOut);
+            for (AdbDevice d : list) {
+                if (address.equals(d.serial())) { state = d.state(); break; }
+            }
+            sync(adb, list);
+        }
+        log.info("局域网真机连接请求完成：" + address + "，状态=" + state);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("address", address);
+        result.put("state", state);
+        result.put("message", "unauthorized".equals(state)
+                ? "设备未授权：请在手机上确认调试授权"
+                : "connected".equals(state) || "device".equals(state) ? "连接成功" : "已发送连接请求");
+        return result;
+    }
+
+    /** 无线调试配对（Android 11+）：adb pair ip:pairPort 六位配对码。 */
+    public Map<String, Object> pairLanDevice(String rawAddress, String rawCode) {
+        String address = normalizeLanAddress(rawAddress);
+        String code = rawCode == null ? "" : rawCode.trim();
+        if (!code.matches("\\d{6}")) throw new IllegalStateException("配对码必须是 6 位数字");
+        String adb = locateAdb();
+        if (adb == null) throw new IllegalStateException("没有找到 adb，请先在「运行环境」中安装 adb");
+        String out = run(20, adb, "pair", address, code);
+        if (out == null) throw new IllegalStateException("adb pair 执行超时或失败");
+        String lower = out.toLowerCase(Locale.ROOT);
+        boolean ok = lower.contains("successfully paired")
+                || (lower.contains("paired") && !lower.contains("failed") && !lower.contains("wrong") && !lower.contains("error"));
+        if (!ok) throw new IllegalStateException(cleanAdbOutput(out, "配对失败，请检查配对码和地址"));
+        log.info("无线调试配对成功：" + address);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("address", address);
+        result.put("message", "配对成功，请重新扫描局域网并连接");
+        return result;
     }
 
     // ------------------------------------------------------------------ adb

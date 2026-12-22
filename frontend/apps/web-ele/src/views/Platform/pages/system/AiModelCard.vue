@@ -415,7 +415,7 @@ onMounted(load);
           clearable
           style="width: 100%"
           data-testid="ai-stt-select"
-          placeholder="whisper-1"
+          placeholder="qwen-audio-3.0-asr-flash"
         >
           <el-option-group
             v-if="groups.transcription.length > 0"

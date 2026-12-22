@@ -65,8 +65,14 @@ public class LiteEnvService {
         // node
         String node = findExe("node");
         String nodeV = node == null ? "" : firstLine(exec(8, node, "-v"), "");
-        out.add(new Item("node", "Node.js", false, node != null, nodeV, node == null ? "安装 Appium 需要（版本 18 以上）" : node, false,
-                "请到官网下载安装 LTS 版本（macOS 也可用 brew install node），装好后点「重新检测」。", "https://nodejs.org/zh-cn/download"));
+        boolean canInstallNode = node == null && NodeRuntimeInstaller.supported();
+        out.add(new Item("node", "Node.js", false, node != null, nodeV,
+                node == null ? "安装 Appium 需要（使用 Node.js " + NodeRuntimeInstaller.NODE_VERSION + " 或系统已安装的 LTS 版本）" : node,
+                canInstallNode,
+                canInstallNode
+                        ? "点「下载安装」自动下载 Node.js " + NodeRuntimeInstaller.NODE_VERSION + " 免安装版（约 30MB，国内镜像 + 官方源校验哈希），安装到 ~/.callfans/runtime/node 并自动加入 PATH；也可自己安装 LTS 版本（macOS 也可用 brew install node）。"
+                        : "请到官网下载安装 LTS 版本（macOS 也可用 brew install node），装好后点「重新检测」。",
+                "https://nodejs.org/zh-cn/download"));
         // appium
         Path bin = home.resolve("runtime/appium/node_modules/.bin/appium");
         boolean local = Files.isExecutable(bin);
@@ -89,6 +95,17 @@ public class LiteEnvService {
         return out;
     }
 
+    /** 根据已安装的运行时重新生成环境变量配置（env.json / env.sh / shell 配置 / Windows 用户环境变量）。 */
+    public Map<String, Object> configureEnv() {
+        LiteEnvConfigurator.Plan plan = LiteEnvConfigurator.configure(home);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("vars", plan.vars());
+        out.put("pathDirs", plan.pathDirs());
+        out.put("restartRequired", true);
+        out.put("message", "环境变量已配置，请重启应用后生效");
+        return out;
+    }
+
     // ---------------- 一键安装 ----------------
 
     public Job job(String key) { return jobs.computeIfAbsent(key, k -> new Job()); }
@@ -103,8 +120,8 @@ public class LiteEnvService {
      * 选定的源失败时会自动换另一个。
      */
     public Job install(String key, String source) {
-        if (!key.equals("adb") && !key.equals("appium") && !key.equals("python")) throw new IllegalArgumentException("不支持一键安装：" + key);
-        String src = key.equals("python") ? PythonRuntimeInstaller.normalizeSource(source) : "auto";
+        if (!key.equals("adb") && !key.equals("appium") && !key.equals("python") && !key.equals("node")) throw new IllegalArgumentException("不支持一键安装：" + key);
+        String src = (key.equals("python") || key.equals("node")) ? PythonRuntimeInstaller.normalizeSource(source) : "auto";
         Job j = job(key);
         synchronized (j) {
             if ("running".equals(j.state)) return j;
@@ -114,6 +131,7 @@ public class LiteEnvService {
             try {
                 if (key.equals("adb")) installAdb(j);
                 else if (key.equals("appium")) installAppium(j);
+                else if (key.equals("node")) installNode(j, src);
                 else installPython(j, src);
                 LiteEnvConfigurator.Plan plan = LiteEnvConfigurator.configure(home);
                 j.add("已自动配置环境变量" + (plan.empty() ? "" : "：" + String.join("、", plan.vars().keySet())
@@ -156,6 +174,14 @@ public class LiteEnvService {
         j.add("安装 UiAutomator2 驱动…");
         if (run(j, 900, prefix, bin.toString(), "driver", "install", "uiautomator2") != 0)
             throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");
+    }
+
+    private void installNode(Job j, String source) throws Exception {
+        Path runtime = home.resolve("runtime");
+        Files.createDirectories(runtime);
+        j.add("正在安装 Node.js " + NodeRuntimeInstaller.NODE_VERSION + "（" + source + "）…");
+        Path dir = NodeRuntimeInstaller.ensureNode(runtime, source, j::add);
+        j.add("Node.js 已安装到 " + dir);
     }
 
     private void installPython(Job j, String source) throws Exception {
@@ -234,7 +260,8 @@ public class LiteEnvService {
     // ---------------- 工具 ----------------
 
     private List<String> searchDirs() {
-        List<String> d = new ArrayList<>(List.of(home.resolve("runtime/node/bin").toString(), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"));
+        List<String> d = new ArrayList<>(List.of(home.resolve("runtime/node/bin").toString(), home.resolve("runtime/node").toString(),
+                "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"));
         Path nvm = Path.of(System.getProperty("user.home"), ".nvm/versions/node");
         if (Files.isDirectory(nvm)) {
             try (var s = Files.list(nvm)) { s.sorted(Comparator.reverseOrder()).forEach(v -> d.add(v.resolve("bin").toString())); } catch (java.io.IOException ignored) { }

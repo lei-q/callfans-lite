@@ -16,6 +16,12 @@ public class LiteMenuAccess {
     private static final ObjectMapper JSON = new ObjectMapper();
     /** 「集群共享」菜单（多机集群，随包新增、与 OneCloud 无关）：所有登录用户都能看到，不区分个人 / 企业账号。 */
     public static final long CLUSTER_MENU_ID = 3076L;
+    /** 「AI 异常处理」菜单（后台 / Platform 独立入口）：有 Platform 菜单权限的账号自动可见。 */
+    public static final long AI_INCIDENT_MENU_ID = 3077L;
+    /** 「AI 异常处理」菜单（前台 / 社媒独立入口，与后台页面共用同一份数据）：有社媒菜单权限的账号自动可见。 */
+    public static final long AI_INCIDENT_SOCIAL_MENU_ID = 3079L;
+    /** 「AI 技能」菜单：随 Lite 新增，有 Platform 菜单权限的账号自动可见。 */
+    public static final long AI_SKILL_MENU_ID = 3078L;
     private final JdbcTemplate jdbc;
     private final cn.callfans.framework.local.LocalMenuService catalog;
 
@@ -44,6 +50,8 @@ public class LiteMenuAccess {
             ids.addAll(catalog.idsOfApp(4));
             ids.addAll(catalog.idsOfApp(15));
         }
+        // 前台独立入口：有社媒菜单权限即可看到 AI 异常处理
+        if (ids.stream().anyMatch(catalog.idsOfApp(4)::contains)) ids.add(AI_INCIDENT_SOCIAL_MENU_ID);
         // Platform 里新增的应用（不在随包菜单目录里）：个人账号读不到权限快照，由管理员在 OneCloud 启用后打开的开关决定
         if (ids.stream().anyMatch(catalog.idsOfApp(4)::contains)) {
             for (var d : catalog.dynamicApps()) if (d.onecloudEnabled()) ids.add(d.menuId());
@@ -71,7 +79,16 @@ public class LiteMenuAccess {
             if (row.get("menu_ids") == null) return Collections.emptySet();
             Set<Long> out = new HashSet<>();
             for (long id : JSON.readValue(String.valueOf(row.get("menu_ids")), long[].class)) out.add(id);
-            if (!out.isEmpty()) out.add(CLUSTER_MENU_ID);
+            if (!out.isEmpty()) {
+                out.add(CLUSTER_MENU_ID);
+                Set<Long> socialIds = catalog.idsOfApp(4);
+                if (out.stream().anyMatch(socialIds::contains)) out.add(AI_INCIDENT_SOCIAL_MENU_ID);
+                Set<Long> platformIds = catalog.idsOfApp(15);
+                if (out.stream().anyMatch(platformIds::contains)) {
+                    out.add(AI_INCIDENT_MENU_ID);
+                    out.add(AI_SKILL_MENU_ID);
+                }
+            }
             return out;
         } catch (Exception e) {
             return Collections.emptySet();   // 快照损坏：宁可什么都不给，也不要放开

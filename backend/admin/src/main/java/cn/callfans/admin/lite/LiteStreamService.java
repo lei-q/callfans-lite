@@ -221,6 +221,45 @@ public class LiteStreamService {
         }
     }
 
+    /** 当前实时投屏会话统计（AI 诊断/恢复用）。 */
+    public Map<String, Object> stats() {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Session s : sessions.values()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("serial", s.srv.serial);
+            m.put("key", s.key);
+            m.put("width", s.width);
+            m.put("height", s.height);
+            m.put("viewers", s.viewers.size());
+            m.put("closed", s.closed);
+            m.put("serverAlive", s.srv.isAlive());
+            m.put("dedicated", s.srv.dedicated);
+            list.add(m);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("maxStreams", maxStreams);
+        out.put("activeSessions", list.size());
+        out.put("sessions", list);
+        out.put("pendingTickets", (int) tickets.values().stream().filter(t -> t.expiresAt() >= System.currentTimeMillis()).count());
+        return out;
+    }
+
+    /**
+     * 重置投屏会话：关闭匹配设备（serial 为空则关闭全部）的实时流、设备端 scrcpy 服务并清理 adb forward，
+     * 下次打开投屏时会重新启动设备端服务。返回关闭的会话数量。
+     */
+    public int resetSessions(String serial) {
+        int closed = 0;
+        boolean all = serial == null || serial.isBlank();
+        for (Session s : new ArrayList<>(sessions.values())) {
+            if (all || serial.equals(s.srv.serial)) {
+                s.shutdown("AI 恢复投屏：重置实时投屏会话");
+                closed++;
+            }
+        }
+        return closed;
+    }
+
     /** 浏览器发来的操作。非法操作只丢弃，不断开连接。 */
     public void onClientMessage(WebSocketSession wsSession, byte[] data) {
         Session s = (Session) wsSession.getAttributes().get("session");

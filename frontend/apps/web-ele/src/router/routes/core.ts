@@ -95,6 +95,8 @@ const coreRoutes: RouteRecordRaw[] = [
     component: () => import('#/views/VmaosGroupDemo/index.vue'),
     meta: { title: 'VMAOS WebRTC 群控验证', hideInMenu: true },
   },
+  // AI 异常处理已独立为后台顶级菜单（/platform/aiIncident），旧地址保留跳转。
+  { path: '/platform/applicationSystem/aiIncident', redirect: '/platform/aiIncident' },
   // 云手机已并入 platform（现为「设备录入 → 真机 / 云机 / 盒子」）。旧地址保留跳转，避免书签失效。
   { path: '/cloud-phone/arm', redirect: '/platform/deviceEntry/box' },
   { path: '/platform/cloudPhone/arm', redirect: '/platform/deviceEntry/box' },

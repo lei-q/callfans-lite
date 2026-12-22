@@ -235,6 +235,8 @@ export function useMatrixView() {
       deviceId: string;
       /** 云机识别：芯片编码（CLOUD_PHONE 等），从矩阵槽位透传 */
       chipCode?: string;
+      /** 云机识别：设备类型（CLOUD 等） */
+      deviceType?: string;
       deviceIp?: string;
       deviceNum?: number | string;
       connIp?: string;
@@ -248,6 +250,7 @@ export function useMatrixView() {
   function openScrcpyFloat(row: {
     deviceId: string;
     chipCode?: string;
+    deviceType?: string;
     deviceIp?: string;
     deviceNum?: number | string;
     connIp?: string;
@@ -814,11 +817,28 @@ export function useMatrixView() {
     device: DeviceSlot,
     options: { shift?: boolean; ctrl?: boolean } | boolean = {},
   ) {
-    if (!isDeviceSelectable(device)) return;
-
     const opts =
       typeof options === 'boolean' ? { shift: false, ctrl: false } : options;
     const key = deviceKey(device);
+    // 不可用但真实存在且有权限的设备也允许单击打开右侧详情/投屏（用于查看原因、恢复或操作），
+    // 但不参与 Ctrl/Shift 多选和批量操作，避免把不可用设备混进批量队列。
+    if (!isDeviceSelectable(device)) {
+      if (!hasDevicePermission(device) || !device.id) return;
+      if (opts.shift || opts.ctrl) return;
+      const onlySame =
+        selectedDeviceIds.value.size === 1 && selectedDeviceIds.value.has(key);
+      if (onlySame) {
+        selectedDeviceIds.value = new Set();
+        selectionAnchorKey.value = null;
+        syncSelectionPanel();
+        return;
+      }
+      selectedDeviceIds.value = new Set([key]);
+      selectionAnchorKey.value = key;
+      syncSelectionPanel();
+      return;
+    }
+
     const ordered = getOrderedSelectableDevices();
     const curIndex = ordered.findIndex((d) => deviceKey(d) === key);
     if (curIndex < 0) return;
