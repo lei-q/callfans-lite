@@ -336,21 +336,20 @@ public class LiteScriptRunner {
 
     /** 确保本机 Appium 在跑（没有就用 ~/.callfans/runtime/appium 里装好的启动）；返回 null=就绪，否则是可读的原因 */
     String ensureAppium() {
-        if (appiumReady() && AppiumRuntime.driverCompatible(home)) return null;
+        if (appiumReady() && AppiumRuntime.driverCompatible(home) && !appiumServerStartedBeforeDriver()) return null;
         synchronized (appiumLock) {
             // Appium 只安装服务端时无法创建 Android 会话，必须先确保 UiAutomator2 驱动在当前 APPIUM_HOME 中
+            boolean installedDriver = false;
             if (!AppiumRuntime.driverCompatible(home)) {
                 String err = ensureAppiumDriver();
                 if (err != null) return err;
-                // 如果 Appium 是本进程之前启动的，重启以加载新安装的驱动
-                if (appium != null && appium.isAlive()) {
-                    appium.descendants().forEach(ProcessHandle::destroy);
-                    appium.destroy();
-                    appium = null;
-                    for (int i = 0; i < 10 && appiumReady(); i++) {
-                        try { Thread.sleep(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
-                    }
-                }
+                installedDriver = true;
+            }
+            // 驱动刚装上/刚替换，或者当前 4723 上的服务是在驱动安装之前启动的（可能是旧版遗留进程，内存里没有加载新驱动），
+            // 都必须重启 Appium 才能识别
+            if (appiumReady() && (installedDriver || appiumServerStartedBeforeDriver())) {
+                log.info("重启 Appium 以加载 UiAutomator2 驱动…");
+                stopAppiumServers();
             }
             if (appiumReady()) return null;
             List<String> appiumCmd = AppiumRuntime.commandWith(home, "--address", "127.0.0.1",
@@ -376,10 +375,85 @@ public class LiteScriptRunner {
                 e.put("ANDROID_HOME", home.resolve("runtime/sdk").toString()); e.put("ANDROID_SDK_ROOT", home.resolve("runtime/sdk").toString());
                 e.put("ANDROID_ADB_SERVER_PORT", String.valueOf(adbPort()));
                 appium = pb.start();
+                try { Files.writeString(home.resolve("runtime/appium/appium.pid"), String.valueOf(appium.pid())); } catch (Exception ignored) { }
                 for (int i = 0; i < 60; i++) { if (appiumReady()) { log.info("Appium 已启动（{}）", appiumUrl); return null; } if (!appium.isAlive()) break; Thread.sleep(1000); }
                 return "Appium 启动失败，见 " + home.resolve("logs/appium.log");
             } catch (Exception ex) { return "Appium 启动异常：" + ex.getMessage(); }
         }
+    }
+
+    /** 找到属于本应用运行目录的 Appium 服务进程（包括旧版本遗留、当前进程未记录的进程）。 */
+    private List<ProcessHandle> appiumProcesses() {
+        List<ProcessHandle> out = new ArrayList<>();
+        if (appium != null && appium.isAlive()) out.add(appium.toHandle());
+        long self = ProcessHandle.current().pid();
+        Path entry = AppiumRuntime.entry(home);
+        String needle = entry == null ? null : entry.toString();
+        boolean win = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        String cmpNeedle = needle == null ? null : (win ? needle.toLowerCase(Locale.ROOT) : needle);
+        if (cmpNeedle != null) {
+            ProcessHandle.allProcesses().forEach(ph -> {
+                if (ph.pid() == self) return;
+                try {
+                    String cmd = ph.info().commandLine().orElse("");
+                    if (cmd.isEmpty()) return;
+                    String cmp = win ? cmd.toLowerCase(Locale.ROOT) : cmd;
+                    if (cmp.contains(cmpNeedle) && !out.contains(ph)) out.add(ph);
+                } catch (Exception ignored) { }
+            });
+        }
+        try {
+            Path pf = home.resolve("runtime/appium/appium.pid");
+            if (Files.isRegularFile(pf)) {
+                long pid = Long.parseLong(Files.readString(pf).trim());
+                if (pid != self) {
+                    ProcessHandle.of(pid).filter(ProcessHandle::isAlive).ifPresent(ph -> {
+                        if (out.contains(ph)) return;
+                        try {
+                            String cmd = ph.info().commandLine().orElse("");
+                            if (cmd.isEmpty() || (cmpNeedle != null && (win ? cmd.toLowerCase(Locale.ROOT) : cmd).contains(cmpNeedle))) out.add(ph);
+                        } catch (Exception ignored) { }
+                    });
+                }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** 当前在跑的 Appium 服务是否早于驱动安装时间启动（启动时没有加载驱动，需要重启）。 */
+    private boolean appiumServerStartedBeforeDriver() {
+        try {
+            Path driverPkg = AppiumRuntime.driverDir(home).resolve("package.json");
+            if (!Files.isRegularFile(driverPkg)) return false;
+            java.time.Instant installed = Files.getLastModifiedTime(driverPkg).toInstant();
+            List<ProcessHandle> procs = appium != null && appium.isAlive() ? List.of(appium.toHandle()) : appiumProcesses();
+            for (ProcessHandle ph : procs) {
+                var started = ph.info().startInstant();
+                if (started.isPresent() && started.get().isBefore(installed)) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    /** 停掉本应用运行目录对应的所有 Appium 服务进程，等待端口释放。 */
+    private void stopAppiumServers() {
+        List<ProcessHandle> procs = appiumProcesses();
+        for (ProcessHandle ph : procs) {
+            try { ph.descendants().forEach(ProcessHandle::destroy); ph.destroy(); } catch (Exception ignored) { }
+        }
+        appium = null;
+        try { Files.deleteIfExists(home.resolve("runtime/appium/appium.pid")); } catch (Exception ignored) { }
+        for (int i = 0; i < 30 && appiumReady(); i++) sleepQuiet(250);
+        for (ProcessHandle ph : procs) {
+            if (ph.isAlive()) {
+                try { ph.descendants().forEach(ProcessHandle::destroyForcibly); ph.destroyForcibly(); } catch (Exception ignored) { }
+            }
+        }
+        for (int i = 0; i < 30 && appiumReady(); i++) sleepQuiet(250);
+    }
+
+    private static void sleepQuiet(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
     }
 
     /** 缺少 UiAutomator2 驱动时自动补装（已有旧版本运行目录升级上来时常见）；返回 null=成功。 */
@@ -706,6 +780,7 @@ public class LiteScriptRunner {
     @PreDestroy
     void shutdown() {
         if (appium != null) { appium.descendants().forEach(ProcessHandle::destroy); appium.destroy(); }
+        try { Files.deleteIfExists(home.resolve("runtime/appium/appium.pid")); } catch (Exception ignored) { }
         jobs.values().forEach(j -> j.tasks.forEach(t -> { t.cancelRequested = true; Process p = t.process; if (p != null) { p.descendants().forEach(ProcessHandle::destroyForcibly); p.destroyForcibly(); } }));
         pool.shutdownNow();
     }
