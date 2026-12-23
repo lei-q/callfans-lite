@@ -5,7 +5,7 @@
 #   CallFans-Lite-<版本>-mac-x64.dmg   CallFans-Lite-<版本>-mac-arm64.dmg
 #
 # 触发：push 到 main / pull_request / 手动（可填版本号）/ 推送 v* tag（创建 GitHub Release）。
-# 流程：version -> core（前端+后端，只构建一次）-> package（四个平台各打包一次）-> release（仅 tag）。
+# 流程：version -> uiauto-wheel（四个平台原生编译 sma_autoui 加固 wheel）-> core（合并 wheel + 前端 + 后端，只构建一次）-> package（四个平台各打包一次）-> release（仅 tag）。
 #
 # Runner 说明：
 #  - mac-arm64：macos-26（Apple 芯片；macos-15 队列长期紧张，曾多次排队十几分钟后被取消；macos-26 是当前 GitHub 托管 Arm64 标准标签）。
@@ -28,6 +28,11 @@ on:
       version:
         description: '安装包版本号（如 1.2.3）；留空则用 0.0.0-ci.<run_number>'
         required: false
+        type: string
+      uiauto_ref:
+        description: 'sma_autoui Gitee 分支/提交（默认 master）'
+        required: false
+        default: 'master'
         type: string
 
 permissions:
@@ -73,8 +78,95 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "版本：$v"
 
+  # ------------------------------------------------------------------ 在目标平台原生编译 sma_autoui 加固 wheel
+  # Nuitka 产出的是本机原生扩展（Windows .pyd / macOS .so），不能跨平台复用，所以每个平台用自己的 runner 编译。
+  # 需要仓库 Secrets：GITEE_USER、GITEE_TOKEN（Gitee 私有仓库只读令牌）。
+  uiauto-wheel:
+    name: uiauto wheel (${{ matrix.id }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: win-x64,   family: win, runner: windows-latest }
+          - { id: win-arm64, family: win, runner: windows-11-arm }
+          - { id: mac-arm64, family: mac, runner: macos-26 }
+          - { id: mac-x64,   family: mac, runner: macos-15-intel }
+    env:
+      GITEE_USER: ${{ secrets.GITEE_USER }}
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+      UIAUTO_REF: ${{ inputs.uiauto_ref || 'master' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 拉取 sma_autoui（Gitee）
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_USER:-}" ] || [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "缺少仓库 Secrets：GITEE_USER / GITEE_TOKEN（Gitee 私有仓库只读令牌）"; exit 1
+          fi
+          ok=0
+          for i in 1 2 3; do
+            rm -rf sma_autoui
+            if git clone --depth 1 --branch "$UIAUTO_REF" "https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/callfans/sma_autoui.git" sma_autoui; then ok=1; break; fi
+            echo "clone 第 $i 次失败，稍后重试…"; sleep $((i * 10))
+          done
+          [ "$ok" = "1" ] || { echo "无法从 Gitee 拉取 sma_autoui（$UIAUTO_REF）"; exit 1; }
+          version=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' sma_autoui/setup.cfg | head -n1 | tr -d '\r')
+          echo "sma_autoui version=${version} commit=$(git -C sma_autoui rev-parse HEAD)"
+          [ "$version" = "1.5.0" ] || { echo "sma_autoui 版本 ${version} 与 Lite 期望的 1.5.0 不一致"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装框架打包依赖
+        run: |
+          set -euo pipefail
+          python --version
+          python -m pip install --disable-pip-version-check --upgrade build nuitka
+
+      - name: 编译 sma_autoui 加固 wheel
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          set -euo pipefail
+          cd sma_autoui
+          # 清掉可能存在的旧 build/dist，避免旧的 .py（如旧 artifact.py）混进新 wheel
+          rm -rf build dist
+          if [ "${{ matrix.family }}" = "win" ]; then
+            python tools/desktop/build/step_framework.py --jobs 4 --compiler msvc
+          else
+            python tools/desktop/build/step_framework.py --jobs 4
+          fi
+
+      - name: 检查生成的 wheel
+        run: |
+          set -euo pipefail
+          case "${{ matrix.id }}" in
+            win-x64)   pat='sma_autoui-1.5.0-cp312-cp312-win_amd64.whl' ;;
+            win-arm64) pat='sma_autoui-1.5.0-cp312-cp312-win_arm64.whl' ;;
+            mac-arm64) pat='sma_autoui-1.5.0-cp312-cp312-macosx_*_arm64.whl' ;;
+            mac-x64)   pat='sma_autoui-1.5.0-cp312-cp312-macosx_*_x86_64.whl' ;;
+          esac
+          ls -lh sma_autoui/dist
+          compgen -G "sma_autoui/dist/$pat" >/dev/null || { echo "没有生成预期 wheel：$pat"; exit 1; }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: uiauto-wheel-${{ matrix.id }}
+          path: |
+            sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-win_*.whl
+            sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-macosx_*.whl
+          retention-days: 1
+          if-no-files-found: error
+
   # ------------------------------------------------------------------ 前端 + 后端（平台无关，只构建一次）
   core:
+    needs: [uiauto-wheel]
     runs-on: ubuntu-latest
     steps:
       # 本仓库是 SHA-256 对象格式，actions/checkout 按 SHA-1 初始化，会报 "couldn't find remote ref"，所以手动拉取
@@ -112,6 +204,36 @@ jobs:
           GY_TOOLS_TOKEN: ${{ secrets.GY_TOOLS_TOKEN }}
         run: scripts/ci/fetch-private-deps.sh
 
+      # 下载四个平台原生编译的 uiauto wheel，覆盖/补齐 resources/lite/python 中的内置 wheel
+      - name: 下载 uiauto wheel
+        id: download_uiauto
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          pattern: uiauto-wheel-*
+          merge-multiple: true
+          path: /tmp/uiauto-wheels
+
+      - name: 等待后重试下载 uiauto wheel
+        if: steps.download_uiauto.outcome == 'failure'
+        shell: bash
+        run: sleep 15
+
+      - name: 下载 uiauto wheel（重试）
+        if: steps.download_uiauto.outcome == 'failure'
+        uses: actions/download-artifact@v7
+        with:
+          pattern: uiauto-wheel-*
+          merge-multiple: true
+          path: /tmp/uiauto-wheels
+
+      - name: 放入自动编译的 uiauto wheel
+        run: |
+          set -euo pipefail
+          ls -lh /tmp/uiauto-wheels
+          cp -f /tmp/uiauto-wheels/sma_autoui-1.5.0-cp312-cp312-*.whl backend/admin/src/main/resources/lite/python/
+          ls -lh backend/admin/src/main/resources/lite/python/
+
       - name: 构建后端（跳过测试）
         working-directory: backend
         run: mvn -B -ntp -T 1C -s ../.github/maven-settings.xml -DskipTests -pl admin -am package
@@ -125,7 +247,13 @@ jobs:
           grep -q 'BOOT-INF/classes/static/index.html' /tmp/jar.txt || { echo "jar 里没有前端 index.html"; exit 1; }
           if grep -E 'tools-oss|credentials\.json' /tmp/jar.txt; then echo "jar 里不应包含 tools-oss / credentials.json"; exit 1; fi
           # adb / Appium / scrcpy-server 等运行环境不随包发布（装好后由应用检测并引导下载，见 docs/ENV-CHECK.md）
-          grep -qE 'BOOT-INF/classes/lite/python/sma_autoui-1\.5\.0-.*\.whl' /tmp/jar.txt || { echo "jar 里没有内置 sma-autoui wheel"; exit 1; }
+          for pat in \
+            'sma_autoui-1\.5\.0-cp312-cp312-win_amd64\.whl' \
+            'sma_autoui-1\.5\.0-cp312-cp312-win_arm64\.whl' \
+            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_arm64\.whl' \
+            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_x86_64\.whl'; do
+            grep -qE "BOOT-INF/classes/lite/python/${pat}" /tmp/jar.txt || { echo "jar 里缺少内置 uiauto wheel：${pat}"; exit 1; }
+          done
           if grep -E '(^|/)(adb|adb\.exe|appium)$|platform-tools|node_modules/appium' /tmp/jar.txt; then echo "jar 里不应包含 adb / Appium"; exit 1; fi
 
       - uses: actions/upload-artifact@v6
