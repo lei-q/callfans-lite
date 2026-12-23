@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { createUpdater } = require('../updater');
+const { createUpdater, withCacheBust } = require('../updater');
 
 const NAME = 'CallFans-Lite-1.0.99-mac-arm64.dmg';
 const BODY = Buffer.alloc(300000, 7);
@@ -122,4 +122,13 @@ test('检测失败：自动检测静默，手动检测报错', async () => {
   const mk = () => createUpdater({ currentVersion: '1.0.33', platform: 'darwin', arch: 'arm64', home, feedUrl: `http://127.0.0.1:${port}/feed`, getPort: () => port, notify() {}, askInstall: async () => false, install: async () => {} });
   assert.equal((await mk().check()).status, 'idle');
   assert.equal((await mk().check({ manual: true })).status, 'error');
+});
+
+test('GitHub 更新源加缓存破坏参数，避免刚发布时读到旧版本', () => {
+  const api = new URL(withCacheBust('https://api.github.com/repos/lei-q/callfans-lite/releases/latest'));
+  assert.equal(api.hostname, 'api.github.com');
+  assert.ok(api.searchParams.get('_'));
+  const html = new URL(withCacheBust('https://github.com/lei-q/callfans-lite/releases/latest'));
+  assert.ok(html.searchParams.get('_'));
+  assert.equal(withCacheBust('http://127.0.0.1:123/feed'), 'http://127.0.0.1:123/feed');
 });

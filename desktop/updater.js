@@ -22,6 +22,17 @@ function githubRepoFromApi(url) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
+/** GitHub API / releases 页面有 CDN 缓存：刚发布新版本后立即点「检查更新」可能读到旧结果，加时间戳绕过缓存。 */
+function withCacheBust(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'api.github.com' || u.hostname === 'github.com' || u.hostname === 'www.github.com') {
+      u.searchParams.set('_', String(Date.now()));
+    }
+    return u.toString();
+  } catch { return url; }
+}
+
 /** API 限流时按 releases/latest 的 tag 与 CI 固定命名拼出安装包 / SHA256SUMS.txt 地址。 */
 function fallbackRelease(repo, tag, platform, arch) {
   const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : null;
@@ -81,15 +92,16 @@ function createUpdater(o) {
     set({ status: 'checking', error: '' });
     try {
       const url = feedUrl();
+      const noCache = { 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
       let rel;
       try {
-        rel = JSON.parse(await dl.getText(url, { headers: { Accept: 'application/vnd.github+json' } }));
+        rel = JSON.parse(await dl.getText(withCacheBust(url), { headers: { Accept: 'application/vnd.github+json', ...noCache } }));
       } catch (apiErr) {
         const repo = githubRepoFromApi(url);
         if (!repo) throw apiErr;
         // 未登录 GitHub API 容易 403 限流：回退到 releases/latest 页面解析最新 tag
-        const html = await dl.getText(`https://github.com/${repo}/releases/latest`, {
-          headers: { Accept: 'text/html' }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
+        const html = await dl.getText(withCacheBust(`https://github.com/${repo}/releases/latest`), {
+          headers: { Accept: 'text/html', ...noCache }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
         });
         const m = /\/releases\/tag\/([^"'?#\s<>]+)/.exec(html);
         rel = m ? fallbackRelease(repo, decodeURIComponent(m[1]), o.platform, o.arch) : null;
@@ -242,4 +254,4 @@ function createUpdater(o) {
   return { check, download, getState: () => ({ ...state }), installNow, skip, start, stop, _isIdle: isIdle, _internals: { watchIdle } };
 }
 
-module.exports = { createUpdater, DEFAULT_FEED, githubRepoFromApi, fallbackRelease };
+module.exports = { createUpdater, DEFAULT_FEED, githubRepoFromApi, fallbackRelease, withCacheBust };
