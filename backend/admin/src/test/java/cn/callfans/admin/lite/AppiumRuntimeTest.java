@@ -61,5 +61,21 @@ class AppiumRuntimeTest {
         Files.createDirectories(driver.getParent());
         Files.writeString(driver, "{\"name\":\"appium-uiautomator2-driver\"}", StandardCharsets.UTF_8);
         assertTrue(AppiumRuntime.driverInstalled(home));
+        assertTrue(AppiumRuntime.driverCompatible(home), "无版本信息时按兼容处理");
+    }
+
+    @Test
+    void checksDriverCompatibilityWithAppiumMajor(@TempDir Path home) throws Exception {
+        Path appium = AppiumRuntime.appiumDir(home).resolve("node_modules/appium");
+        Path driver = AppiumRuntime.driverDir(home);
+        Files.createDirectories(appium);
+        Files.createDirectories(driver);
+        Files.writeString(driver.resolve("package.json"), "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"8.7.0\"}", StandardCharsets.UTF_8);
+        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.19.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.driverCompatible(home), "Appium 2 不能配需要 Appium 3 的驱动 8.x");
+        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.8.0\"}", StandardCharsets.UTF_8);
+        assertTrue(AppiumRuntime.driverCompatible(home));
+        Files.writeString(driver.resolve("package.json"), "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"4.2.9\"}", StandardCharsets.UTF_8);
+        assertTrue(AppiumRuntime.driverCompatible(home), "4.2.9 同时兼容 Appium 2/3");
     }
 }

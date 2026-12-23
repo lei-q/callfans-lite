@@ -76,13 +76,14 @@ public class LiteEnvService {
         // appium
         Path entry = AppiumRuntime.entry(home);
         boolean localPkg = AppiumRuntime.installed(home);
-        boolean driver = AppiumRuntime.driverInstalled(home);
+        boolean driver = AppiumRuntime.driverCompatible(home);
         boolean local = localPkg && driver;
-        boolean running = !local && appiumRunning();
+        // 本地已装 Appium 包但缺驱动/驱动不兼容时，即使 4723 上还挂着旧服务进程也不能算就绪
+        boolean running = !localPkg && appiumRunning();
         String av = entry == null ? "" : pkgVersion(home.resolve("runtime/appium/node_modules/appium/package.json"));
         String appiumDetail;
         if (local) appiumDetail = entry.toString();
-        else if (localPkg) appiumDetail = "Appium 已安装，但缺少 UiAutomator2 驱动，请重新安装或执行任务时自动补装";
+        else if (localPkg) appiumDetail = "缺少兼容的 UiAutomator2 驱动（执行任务会失败），请点「下载安装」自动补装";
         else if (running) appiumDetail = "检测到已在 " + appiumUrl + " 运行的 Appium";
         else appiumDetail = "执行脚本任务需要";
         out.add(new Item("appium", "Appium", true, local || running, av,
@@ -183,7 +184,7 @@ public class LiteEnvService {
         for (String reg : registries) {
             j.add("安装 UiAutomator2 驱动（源：" + reg + "）…");
             if (run(j, 900, prefix, Map.of("npm_config_registry", reg), appiumCmd.toArray(new String[0])) == 0
-                    && AppiumRuntime.driverInstalled(home)) { driverOk = true; break; }
+                    && AppiumRuntime.driverCompatible(home)) { driverOk = true; break; }
             j.add("这个源失败了，换下一个…");
         }
         if (!driverOk) throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");

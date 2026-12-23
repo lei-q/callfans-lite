@@ -37,10 +37,43 @@ final class AppiumRuntime {
         return appiumDir(home).resolve("home");
     }
 
-    /** UiAutomator2 驱动是否已装到当前 APPIUM_HOME（Appium 2 驱动包名固定为 appium-uiautomator2-driver）。 */
+    /** UiAutomator2 驱动是否已装到当前 APPIUM_HOME（Appium 驱动包名固定为 appium-uiautomator2-driver）。 */
+    static Path driverDir(Path home) {
+        return appiumHome(home).resolve("node_modules").resolve("appium-uiautomator2-driver");
+    }
+
     static boolean driverInstalled(Path home) {
-        return Files.isRegularFile(appiumHome(home)
-                .resolve("node_modules").resolve("appium-uiautomator2-driver").resolve("package.json"));
+        return Files.isRegularFile(driverDir(home).resolve("package.json"));
+    }
+
+    /** 驱动与当前 Appium 服务端大版本是否兼容（防止装到要求 Appium 4 的新版驱动而服务端仍是 Appium 2/3）。 */
+    static boolean driverCompatible(Path home) {
+        if (!driverInstalled(home)) return false;
+        String appium = packageVersion(appiumDir(home).resolve("node_modules").resolve("appium"));
+        String driver = packageVersion(driverDir(home));
+        if (appium == null || driver == null) return true; // 版本读不到时不阻断，交给 Appium 自己加载
+        int a = major(appium), d = major(driver);
+        if (a == 2) return d >= 2 && d <= 4;
+        if (a == 3) return d >= 4 && d <= 9;
+        if (a >= 4) return d >= 10;
+        return false;
+    }
+
+    private static String packageVersion(Path pkgDir) {
+        try {
+            JsonNode root = JSON.readTree(Files.readString(pkgDir.resolve("package.json"), StandardCharsets.UTF_8));
+            String v = root.path("version").asText("");
+            return v.isBlank() ? null : v;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static int major(String version) {
+        int i = 0;
+        while (i < version.length() && Character.isDigit(version.charAt(i))) i++;
+        try { return i == 0 ? -1 : Integer.parseInt(version.substring(0, i)); }
+        catch (Exception ignored) { return -1; }
     }
 
     static Path node(Path home) {

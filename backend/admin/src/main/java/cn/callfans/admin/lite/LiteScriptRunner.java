@@ -336,10 +336,10 @@ public class LiteScriptRunner {
 
     /** 确保本机 Appium 在跑（没有就用 ~/.callfans/runtime/appium 里装好的启动）；返回 null=就绪，否则是可读的原因 */
     String ensureAppium() {
-        if (appiumReady() && AppiumRuntime.driverInstalled(home)) return null;
+        if (appiumReady() && AppiumRuntime.driverCompatible(home)) return null;
         synchronized (appiumLock) {
-            // Appium 2 只安装服务端时无法创建 Android 会话，必须先确保 UiAutomator2 驱动在当前 APPIUM_HOME 中
-            if (!AppiumRuntime.driverInstalled(home)) {
+            // Appium 只安装服务端时无法创建 Android 会话，必须先确保 UiAutomator2 驱动在当前 APPIUM_HOME 中
+            if (!AppiumRuntime.driverCompatible(home)) {
                 String err = ensureAppiumDriver();
                 if (err != null) return err;
                 // 如果 Appium 是本进程之前启动的，重启以加载新安装的驱动
@@ -384,7 +384,7 @@ public class LiteScriptRunner {
 
     /** 缺少 UiAutomator2 驱动时自动补装（已有旧版本运行目录升级上来时常见）；返回 null=成功。 */
     String ensureAppiumDriver() {
-        if (AppiumRuntime.driverInstalled(home)) return null;
+        if (AppiumRuntime.driverCompatible(home)) return null;
         List<String> base = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
         if (base == null) return "Appium 缺少 UiAutomator2 驱动，且找不到 Appium 可执行入口";
         try {
@@ -412,7 +412,7 @@ public class LiteScriptRunner {
                 if (!done) {
                     p.descendants().forEach(ProcessHandle::destroy);
                     p.destroyForcibly();
-                } else if (p.exitValue() == 0 && AppiumRuntime.driverInstalled(home)) {
+                } else if (p.exitValue() == 0 && AppiumRuntime.driverCompatible(home)) {
                     log.info("UiAutomator2 驱动自动安装完成（源：{}）", reg);
                     return null;
                 }
