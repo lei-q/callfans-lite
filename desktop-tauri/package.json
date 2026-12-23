@@ -1,7 +1,7 @@
 {
   "name": "callfans-lite-desktop-tauri",
   "private": true,
-  "version": "1.0.93",
+  "version": "1.0.94",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
