@@ -51,6 +51,6 @@ class LiteScriptRunnerTest {
         assertFalse(AppiumRuntime.driverInstalled(home));
         assertNull(r.ensureAppiumDriver());
         assertTrue(AppiumRuntime.driverInstalled(home), "应自动安装到 runtime/appium/home 下");
-        assertTrue(Files.readString(home.resolve("logs/appium.log")).contains("driver install uiautomator2"));
+        assertTrue(Files.readString(home.resolve("logs/appium.log")).contains("driver install uiautomator2@4.2.9"));
     }
 }

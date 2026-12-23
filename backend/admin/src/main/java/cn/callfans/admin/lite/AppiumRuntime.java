@@ -19,6 +19,12 @@ import java.util.Locale;
  */
 final class AppiumRuntime {
     private static final ObjectMapper JSON = new ObjectMapper();
+    /**
+     * 固定 Appium 服务端与驱动版本：Appium 2.19.0 对应 UiAutomator2 驱动 4.2.9。
+     * 不能装最新的 uiautomator2（5+ 要求 Appium 3/4，Appium 2 安装会直接报版本不兼容）。
+     */
+    static final String APPIUM_PACKAGE = "appium@2.19.0";
+    static final String UIAUTOMATOR2_DRIVER = "uiautomator2@4.2.9";
 
     private AppiumRuntime() { }
 

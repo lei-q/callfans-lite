@@ -385,7 +385,7 @@ public class LiteScriptRunner {
     /** 缺少 UiAutomator2 驱动时自动补装（已有旧版本运行目录升级上来时常见）；返回 null=成功。 */
     String ensureAppiumDriver() {
         if (AppiumRuntime.driverInstalled(home)) return null;
-        List<String> base = AppiumRuntime.commandWith(home, "driver", "install", "uiautomator2");
+        List<String> base = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
         if (base == null) return "Appium 缺少 UiAutomator2 驱动，且找不到 Appium 可执行入口";
         try {
             Files.createDirectories(home.resolve("logs"));

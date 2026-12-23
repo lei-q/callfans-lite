@@ -172,11 +172,11 @@ public class LiteEnvService {
         boolean ok = false;
         for (String reg : registries) {
             j.add("安装 Appium（源：" + reg + "）…");
-            if (run(j, 900, prefix, npm, "install", "--prefix", prefix.toString(), "appium@2", "--no-audit", "--no-fund", "--registry", reg) == 0) { ok = true; break; }
+            if (run(j, 900, prefix, npm, "install", "--prefix", prefix.toString(), AppiumRuntime.APPIUM_PACKAGE, "--no-audit", "--no-fund", "--registry", reg) == 0) { ok = true; break; }
             j.add("这个源失败了，换下一个…");
         }
         if (!ok) throw new IllegalStateException("npm 安装 Appium 失败（网络或权限问题，详见日志）");
-        List<String> appiumCmd = AppiumRuntime.commandWith(home, "driver", "install", "uiautomator2");
+        List<String> appiumCmd = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
         if (appiumCmd == null) throw new IllegalStateException("安装后没有找到 appium 可执行入口（node_modules/appium/package.json 或 .bin）");
         Files.createDirectories(AppiumRuntime.appiumHome(home));
         boolean driverOk = false;
