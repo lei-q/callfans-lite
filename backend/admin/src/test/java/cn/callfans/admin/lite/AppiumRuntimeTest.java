@@ -1,0 +1,56 @@
+package cn.callfans.admin.lite;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AppiumRuntimeTest {
+    @Test
+    void resolvesNodeAndPackageBinEntryInsteadOfUnixShellShim(@TempDir Path home) throws Exception {
+        Path node = home.resolve("runtime/node/bin/node");
+        Files.createDirectories(node.getParent());
+        Files.writeString(node, "#!/bin/sh\n", StandardCharsets.UTF_8);
+        Path pkg = home.resolve("runtime/appium/node_modules/appium");
+        Files.createDirectories(pkg);
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.0.0\",\"bin\":{\"appium\":\"index.js\"}}", StandardCharsets.UTF_8);
+        Files.writeString(pkg.resolve("index.js"), "console.log('appium')\n", StandardCharsets.UTF_8);
+        // Windows 上 npm 的 .bin/appium 是 shell 脚本，这里放一个同名文件确保不会优先选它
+        Path binDir = home.resolve("runtime/appium/node_modules/.bin");
+        Files.createDirectories(binDir);
+        Files.writeString(binDir.resolve("appium"), "#!/bin/sh\n", StandardCharsets.UTF_8);
+
+        assertTrue(AppiumRuntime.installed(home));
+        List<String> cmd = AppiumRuntime.commandWith(home, "--address", "127.0.0.1", "--port", "4723", "--base-path", "/wd/hub");
+        assertNotNull(cmd);
+        assertEquals(node.toString(), cmd.get(0));
+        assertEquals(pkg.resolve("index.js").toString(), cmd.get(1));
+        assertTrue(cmd.contains("--port"));
+        assertFalse(cmd.get(1).contains(".bin"), "不能再用 .bin/appium 包装脚本启动");
+    }
+
+    @Test
+    void supportsStringBinAndFallsBackToCommonEntry(@TempDir Path home) throws Exception {
+        Path node = home.resolve("runtime/node/node.exe");
+        Files.createDirectories(node.getParent());
+        Files.writeString(node, "", StandardCharsets.UTF_8);
+        Path pkg = home.resolve("runtime/appium/node_modules/appium");
+        Files.createDirectories(pkg.resolve("build/lib"));
+        Files.writeString(pkg.resolve("build/lib/main.js"), "// entry\n", StandardCharsets.UTF_8);
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.0.0\",\"bin\":\"build/lib/main.js\"}", StandardCharsets.UTF_8);
+        assertEquals(pkg.resolve("build/lib/main.js"), AppiumRuntime.entry(home));
+        assertEquals(node.toString(), AppiumRuntime.command(home).get(0));
+    }
+
+    @Test
+    void missingPackageReturnsNullCommand(@TempDir Path home) {
+        assertFalse(AppiumRuntime.installed(home));
+        assertNull(AppiumRuntime.command(home));
+        assertNull(AppiumRuntime.entry(home));
+    }
+}

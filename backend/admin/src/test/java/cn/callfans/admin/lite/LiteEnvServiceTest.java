@@ -55,7 +55,12 @@ class LiteEnvServiceTest {
         Files.writeString(bin, "#!/bin/sh\n");
         bin.toFile().setExecutable(true);
         Files.createDirectories(home.resolve("runtime/appium/node_modules/appium"));
-        Files.writeString(home.resolve("runtime/appium/node_modules/appium/package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\"}");
+        Files.writeString(home.resolve("runtime/appium/node_modules/appium/package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(home.resolve("runtime/appium/node_modules/appium/index.js"), "console.log('appium');\n");
+        Path node = home.resolve("runtime/node/bin/node");
+        Files.createDirectories(node.getParent());
+        Files.writeString(node, "#!/bin/sh\n");
+        node.toFile().setExecutable(true);
         Path fakeAdb = home.resolve("adb");
         Files.writeString(fakeAdb, "#!/bin/sh\necho 'Android Debug Bridge version 1.0.41'\n");
         fakeAdb.toFile().setExecutable(true);

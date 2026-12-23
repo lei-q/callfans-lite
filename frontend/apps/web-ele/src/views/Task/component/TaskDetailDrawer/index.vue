@@ -27,11 +27,15 @@ import {
 } from '../../task-log-nav';
 import FilePreview from './FilePreview.vue';
 
-const props = defineProps<{
-  /** 抽屉模式传 true/false；任务详情页内嵌时不传 */
-  modelValue?: boolean;
-  task: null | TaskRow;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** 抽屉模式传 true/false；任务详情页内嵌时不传 */
+    modelValue?: boolean;
+    task: null | TaskRow;
+  }>(),
+  // 关键：Boolean prop 缺省时 Vue 会默认成 false；显式 undefined 才能区分「未传 = 页面内嵌」和「传了 false = 关闭抽屉」
+  { modelValue: undefined },
+);
 
 const emit = defineEmits<{
   editSchedule: [row: TaskLogRow];

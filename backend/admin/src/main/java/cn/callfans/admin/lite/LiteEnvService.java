@@ -74,12 +74,12 @@ public class LiteEnvService {
                         : "请到官网下载安装 LTS 版本（macOS 也可用 brew install node），装好后点「重新检测」。",
                 "https://nodejs.org/zh-cn/download"));
         // appium
-        Path bin = home.resolve("runtime/appium/node_modules/.bin/appium");
-        boolean local = Files.isExecutable(bin);
+        Path entry = AppiumRuntime.entry(home);
+        boolean local = AppiumRuntime.installed(home);
         boolean running = !local && appiumRunning();
-        String av = local ? pkgVersion(home.resolve("runtime/appium/node_modules/appium/package.json")) : "";
+        String av = entry == null ? "" : pkgVersion(home.resolve("runtime/appium/node_modules/appium/package.json"));
         out.add(new Item("appium", "Appium", true, local || running, av,
-                local ? bin.toString() : running ? "检测到已在 " + appiumUrl + " 运行的 Appium" : "执行脚本任务需要",
+                local ? entry.toString() : running ? "检测到已在 " + appiumUrl + " 运行的 Appium" : "执行脚本任务需要",
                 !(local || running) && node != null,
                 node == null ? "先安装 Node.js，再回来点「下载安装」。" : "点「下载安装」自动安装 Appium 2 和 UiAutomator2 驱动（约 100MB，需要联网，几分钟）。",
                 "https://appium.io/docs/zh/latest/quickstart/install/"));
@@ -169,10 +169,10 @@ public class LiteEnvService {
             j.add("这个源失败了，换下一个…");
         }
         if (!ok) throw new IllegalStateException("npm 安装 Appium 失败（网络或权限问题，详见日志）");
-        Path bin = prefix.resolve("node_modules/.bin/appium");
-        if (!Files.isExecutable(bin)) throw new IllegalStateException("安装后没有找到 appium 可执行文件");
+        List<String> appiumCmd = AppiumRuntime.commandWith(home, "driver", "install", "uiautomator2");
+        if (appiumCmd == null) throw new IllegalStateException("安装后没有找到 appium 可执行入口（node_modules/appium/package.json 或 .bin）");
         j.add("安装 UiAutomator2 驱动…");
-        if (run(j, 900, prefix, bin.toString(), "driver", "install", "uiautomator2") != 0)
+        if (run(j, 900, prefix, appiumCmd.toArray(new String[0])) != 0)
             throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");
     }
 

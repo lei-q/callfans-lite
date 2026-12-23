@@ -314,6 +314,12 @@ public class LiteScriptRunner {
     private String childPath() {
         List<String> p = new ArrayList<>();
         String adb = adbExe(); if (adb != null) p.add(Path.of(adb).getParent().toString());
+        Path node = AppiumRuntime.node(home);
+        if (node != null && node.getParent() != null) p.add(node.getParent().toString());
+        Path appiumBin = AppiumRuntime.appiumDir(home).resolve("node_modules").resolve(".bin");
+        if (Files.isDirectory(appiumBin)) p.add(appiumBin.toString());
+        String runtimeNode = home.resolve("runtime/node").toString();
+        if (!p.contains(runtimeNode)) p.add(runtimeNode);
         p.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"));
         String old = System.getenv("PATH"); if (old != null) p.add(old);
         return String.join(File.pathSeparator, p);
@@ -333,8 +339,12 @@ public class LiteScriptRunner {
         if (appiumReady()) return null;
         synchronized (appiumLock) {
             if (appiumReady()) return null;
-            Path bin = home.resolve("runtime/appium/node_modules/.bin/appium");
-            if (!Files.isExecutable(bin)) return "Appium 没有安装（" + bin + "），也没有在 " + appiumUrl + " 运行的实例";
+            List<String> appiumCmd = AppiumRuntime.commandWith(home, "--address", "127.0.0.1",
+                    "--port", String.valueOf(java.net.URI.create(appiumUrl).getPort()), "--base-path", "/wd/hub");
+            if (appiumCmd == null || appiumCmd.isEmpty()) {
+                Path appiumPkg = AppiumRuntime.appiumDir(home).resolve("node_modules").resolve("appium");
+                return "Appium 没有安装（" + appiumPkg + "），也没有在 " + appiumUrl + " 运行的实例";
+            }
             String adb = adbExe();
             if (adb == null) return "找不到 adb";
             try {
@@ -342,8 +352,7 @@ public class LiteScriptRunner {
                 Path link = sdk.resolve(Path.of(adb).getFileName());
                 if (!Files.exists(link)) Files.createSymbolicLink(link, Path.of(adb));
                 Files.createDirectories(home.resolve("logs"));
-                java.net.URI u = java.net.URI.create(appiumUrl);
-                ProcessBuilder pb = new ProcessBuilder(bin.toString(), "--address", "127.0.0.1", "--port", String.valueOf(u.getPort()), "--base-path", "/wd/hub")
+                ProcessBuilder pb = new ProcessBuilder(appiumCmd)
                         .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("logs/appium.log").toFile()));
                 Map<String, String> e = pb.environment();
                 e.put("APPIUM_HOME", home.resolve("runtime/appium/home").toString());
