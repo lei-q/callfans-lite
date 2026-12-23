@@ -101,16 +101,35 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: 拉取 sma_autoui（Gitee）
+      - name: 解析 sma_autoui 提交
+        id: rev
         run: |
           set -euo pipefail
           if [ -z "${GITEE_USER:-}" ] || [ -z "${GITEE_TOKEN:-}" ]; then
             echo "缺少仓库 Secrets：GITEE_USER / GITEE_TOKEN（Gitee 私有仓库只读令牌）"; exit 1
           fi
+          url="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/callfans/sma_autoui.git"
+          sha=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$url" "refs/heads/${UIAUTO_REF}" "refs/tags/${UIAUTO_REF}" 2>/dev/null | head -n1 | cut -f1 || true)
+          if [ -z "$sha" ] && [[ "$UIAUTO_REF" =~ ^[0-9a-fA-F]{7,40}$ ]]; then sha="$UIAUTO_REF"; fi
+          [ -n "$sha" ] || { echo "无法解析 uiauto ref：$UIAUTO_REF"; exit 1; }
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+          echo "uiauto ref=${UIAUTO_REF} commit=${sha}"
+
+      - name: 缓存已编译的 uiauto wheel
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: sma_autoui/dist
+          key: uiauto-wheel-${{ matrix.id }}-1.5.0-${{ steps.rev.outputs.commit }}-v1
+
+      - name: 拉取 sma_autoui（Gitee）
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
           ok=0
           for i in 1 2 3; do
             rm -rf sma_autoui
-            if git clone --depth 1 --branch "$UIAUTO_REF" "https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/callfans/sma_autoui.git" sma_autoui; then ok=1; break; fi
+            if GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "$UIAUTO_REF" "https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/callfans/sma_autoui.git" sma_autoui; then ok=1; break; fi
             echo "clone 第 $i 次失败，稍后重试…"; sleep $((i * 10))
           done
           [ "$ok" = "1" ] || { echo "无法从 Gitee 拉取 sma_autoui（$UIAUTO_REF）"; exit 1; }
@@ -119,16 +138,19 @@ jobs:
           [ "$version" = "1.5.0" ] || { echo "sma_autoui 版本 ${version} 与 Lite 期望的 1.5.0 不一致"; exit 1; }
 
       - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           python-version: '3.12'
 
       - name: 安装框架打包依赖
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python --version
           python -m pip install --disable-pip-version-check --upgrade build nuitka
 
       - name: 编译 sma_autoui 加固 wheel
+        if: steps.cache.outputs.cache-hit != 'true'
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: "utf-8"
@@ -137,10 +159,11 @@ jobs:
           cd sma_autoui
           # 清掉可能存在的旧 build/dist，避免旧的 .py（如旧 artifact.py）混进新 wheel
           rm -rf build dist
+          # 同一 uiauto 提交有缓存就跳过编译；并发提高到 8 减少 Nuitka 单模块编译等待
           if [ "${{ matrix.family }}" = "win" ]; then
-            python tools/desktop/build/step_framework.py --jobs 4 --compiler msvc
+            python tools/desktop/build/step_framework.py --jobs 8 --compiler msvc
           else
-            python tools/desktop/build/step_framework.py --jobs 4
+            python tools/desktop/build/step_framework.py --jobs 8
           fi
 
       - name: 检查生成的 wheel
@@ -153,7 +176,7 @@ jobs:
             mac-x64)   pat='sma_autoui-1.5.0-cp312-cp312-macosx_*_x86_64.whl' ;;
           esac
           ls -lh sma_autoui/dist
-          compgen -G "sma_autoui/dist/$pat" >/dev/null || { echo "没有生成预期 wheel：$pat"; exit 1; }
+          compgen -G "sma_autoui/dist/$pat" >/dev/null || { echo "没有缓存或生成预期 wheel：$pat"; exit 1; }
 
       - uses: actions/upload-artifact@v6
         with:
