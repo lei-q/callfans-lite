@@ -45,8 +45,8 @@ class CloseApp:
         #   3) 按 HOME 返回桌面
         #   4) APP_SWITCH + UP swipe 关闭最近任务（即当前应用）
         #   5) disconnect Appium（quit 销毁会话）
-        self.driver.record("关闭应用", result="开始执行收尾")
-        self.driver.record("清理后台", result="返回桌面、清理最近任务并断开连接")
+        self.driver.record(("关闭应用", "close app"), result="开始执行收尾")
+        self.driver.record(("清理后台", "clean background apps"), result="返回桌面、清理最近任务并断开连接")
 
 
 # ==============================================================

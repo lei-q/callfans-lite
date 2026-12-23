@@ -135,12 +135,12 @@ class TikTokLiveLike:
                 #     next_pause_threshold = self._get_next_pause_threshold()
                 #     continue  # 暂停后不需要再等待
 
-            self.driver.record("直播间点赞", subject=self.anchor_name or self.target_url,
+            self.driver.record(("直播间点赞", "like in live room"), subject=self.anchor_name or self.target_url,
                               result=f"已完成 {like_count} 次点赞")
 
     def run_flow(self):
         """Main business flow"""
-        self.driver.record("直播间点赞", subject=self.anchor_name or self.target_url,
+        self.driver.record(("直播间点赞", "like in live room"), subject=self.anchor_name or self.target_url,
                           result=f"准备点赞 {self.like_count} 次")
         with self.driver.step("验证参数", "Validate Parameters"):
             logger.info("项目ID: {}, 事件模式: {}, 进入模式: {}, 点赞次数: {}",

@@ -140,8 +140,15 @@ public class LiteScriptRunner {
     /** 环境是否就绪：返回缺什么（空串 = 就绪） */
     public String problem() {
         if (scriptHome != null && !Files.isDirectory(scriptHome.resolve("sma_autoui"))) return "脚本目录里没有 sma_autoui/ 包：" + scriptHome;
-        if (scriptHome == null && isDefaultPython(pythonConfig) && PythonRuntimeInstaller.venvPython(home) == null)
-            return "Python 运行环境没有安装（" + home.resolve("runtime/py") + "：需要 Python 3.12 与 sma-autoui 依赖）";
+        if (scriptHome == null && isDefaultPython(pythonConfig)) {
+            Path py = PythonRuntimeInstaller.venvPython(home);
+            if (py == null)
+                return "Python 运行环境没有安装（" + home.resolve("runtime/py") + "：需要 Python 3.12 与 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "）";
+            String current = PythonRuntimeInstaller.installedSmaAutouiVersion(home);
+            if (!PythonRuntimeInstaller.SMA_AUTOUI_VERSION.equals(current))
+                return "Python 运行环境框架版本不匹配（当前 " + (current == null ? "未安装" : current)
+                        + "，需要 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "），请重新安装运行环境";
+        }
         return "";
     }
 

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -49,6 +51,12 @@ class PythonRuntimeInstallerTest {
     }
 
     private String base() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
+
+    private static Resource named(String filename, byte content) {
+        return new ByteArrayResource(new byte[]{content}) {
+            @Override public String getFilename() { return filename; }
+        };
+    }
 
     @Test
     void manifestPinsVersionHashAndSwitchesSources() {
@@ -106,6 +114,52 @@ class PythonRuntimeInstallerTest {
         Path winBase = Files.createTempDirectory(home, "base");
         Files.writeString(winBase.resolve("python.exe"), "MZ");
         assertEquals(winBase.resolve("python.exe"), PythonRuntimeInstaller.basePython(winBase));
+    }
+
+    @Test
+    void readsInstalledSmaAutouiVersionFromDistInfo(@TempDir Path home) throws Exception {
+        assertNull(PythonRuntimeInstaller.installedSmaAutouiVersion(home));
+        Path info = home.resolve("runtime/py/lib/python3.12/site-packages/sma_autoui-1.5.0.dist-info");
+        Files.createDirectories(info);
+        Files.writeString(info.resolve("METADATA"), "Metadata-Version: 2.4\nName: sma-autoui\nVersion: 1.5.0\n");
+        assertEquals("1.5.0", PythonRuntimeInstaller.installedSmaAutouiVersion(home));
+
+        Path win = Files.createTempDirectory(home, "win");
+        Path winInfo = win.resolve("runtime/py/Lib/site-packages/sma_autoui-1.3.2.dist-info");
+        Files.createDirectories(winInfo);
+        Files.writeString(winInfo.resolve("METADATA"), "Name: sma-autoui\nVersion: 1.3.2\n");
+        assertEquals("1.3.2", PythonRuntimeInstaller.installedSmaAutouiVersion(win));
+    }
+
+    @Test
+    void picksBundledWheelForCurrentPlatform() {
+        PythonRuntimeInstaller.Target win = PythonRuntimeInstaller.target("Windows 11", "amd64");
+        PythonRuntimeInstaller.Target mac = PythonRuntimeInstaller.target("Mac OS X", "aarch64");
+        Resource winWheel = named("sma_autoui-1.5.0-cp312-cp312-win_amd64.whl", (byte) 1);
+        Resource macWheel = named("sma_autoui-1.5.0-cp312-cp312-macosx_11_0_arm64.whl", (byte) 2);
+        Resource any = named("sma_autoui-1.5.0-py3-none-any.whl", (byte) 3);
+        Resource old = named("sma_autoui-1.4.0-cp312-cp312-win_amd64.whl", (byte) 4);
+        Resource[] all = {old, macWheel, any, winWheel};
+
+        assertTrue(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-win_amd64.whl", win));
+        assertFalse(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-macosx_11_0_arm64.whl", win));
+        assertEquals(winWheel, PythonRuntimeInstaller.pickBundledWheel(all, win), "优先平台专用 wheel");
+        assertEquals(macWheel, PythonRuntimeInstaller.pickBundledWheel(all, mac));
+        assertEquals(winWheel, PythonRuntimeInstaller.pickBundledWheel(new Resource[]{any, winWheel}, win));
+        assertEquals(any, PythonRuntimeInstaller.pickBundledWheel(new Resource[]{any}, win), "没有平台 wheel 时退回纯 Python wheel");
+        assertNull(PythonRuntimeInstaller.pickBundledWheel(new Resource[]{macWheel}, win));
+    }
+
+    @Test
+    void discoversBundledWheelsFromResources() throws Exception {
+        PythonRuntimeInstaller.Target win = PythonRuntimeInstaller.target("Windows 11", "amd64");
+        PythonRuntimeInstaller.Target mac = PythonRuntimeInstaller.target("Mac OS X", "aarch64");
+        Resource w = PythonRuntimeInstaller.bundledWheel(win);
+        Resource m = PythonRuntimeInstaller.bundledWheel(mac);
+        assertNotNull(w, "应能发现 Windows 加固 wheel");
+        assertNotNull(m, "应能发现 macOS 加固 wheel");
+        assertEquals("sma_autoui-1.5.0-cp312-cp312-win_amd64.whl", w.getFilename());
+        assertEquals("sma_autoui-1.5.0-cp312-cp312-macosx_11_0_arm64.whl", m.getFilename());
     }
 
     // ───────────────────────── tar.gz ─────────────────────────

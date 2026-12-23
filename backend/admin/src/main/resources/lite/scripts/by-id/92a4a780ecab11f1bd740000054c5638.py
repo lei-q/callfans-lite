@@ -224,10 +224,10 @@ class XHSPublicOpinion:
             self.driver.smart_swipe(direction='UP', degree='MIDDLE')
             self.driver.random_wait(1, 3)
 
-        self.driver.record(("下滑10次都未匹配到目标笔记",
-                            "scrolled 10 times but target note not found"),
+        self.driver.record(("下滑查找目标笔记", "scroll to find target note"),
                            subject=self.article_title,
-                           result=("未打开文章", "Note not opened"),
+                           result=("下滑 10 次未匹配到目标笔记",
+                                   "not found after 10 scrolls"),
                            count=False)
         return False
 
@@ -248,7 +248,17 @@ class XHSPublicOpinion:
 
         with self.driver.step("获取文章截图及正文", "get article screenshot and content"):
             title_and_content = []
-            screenshot_b64 = self.driver.take_screenshot()
+            screenshots = []
+            first_shot = self.driver.take_screenshot()
+            if first_shot:
+                screenshots.append(first_shot)
+            if is_video:
+                # 视频按间隔补 2 帧：一次请求送 3 帧，模型能串联画面变化
+                for _ in range(2):
+                    self.driver.random_wait(1, 2)
+                    shot = self.driver.take_screenshot()
+                    if shot:
+                        screenshots.append(shot)
             if is_video:
                 video_note_content = self.driver.find_element(
                     locators=[(AppiumBy.XPATH,
@@ -289,7 +299,7 @@ class XHSPublicOpinion:
             "title": (title_and_content[0] if title_and_content else "").strip(),
             "content": "\n".join(t for t in title_and_content[1:] if t).strip(),
             "comments": comments,
-            "screenshot_b64": screenshot_b64,
+            "screenshots": screenshots,
             "is_video": is_video,
         }
 
@@ -398,7 +408,7 @@ class XHSPublicOpinion:
                         title=article.get("title", ""),
                         content=article.get("content", ""),
                         comments=article.get("comments") or [],
-                        image_b64=article.get("screenshot_b64", ""),
+                        image_b64=article.get("screenshots") or [],
                         requirement=self.sentiment_requirement,
                     ) or ""
                 except Exception as exc:
@@ -415,8 +425,7 @@ class XHSPublicOpinion:
                 self.driver.record(("舆情分析", "sentiment analysis"),
                                    subject=article.get("title") or "-",
                                    result=("未生成（模型不可用或调用失败）",
-                                           "Not generated (model unavailable or failed)"),
-                                   count=False)
+                                           "Not generated (model unavailable or failed)"))
             return analysis
 
     def _write_key_result(self, analysis: str) -> None:
@@ -442,8 +451,7 @@ class XHSPublicOpinion:
             logger.error("未配置目标文章", "No target article configured")
             self.driver.record(("舆情分析", "opinion analysis"),
                                result=("未配置目标文章（需要文章链接，或小红书号 + 标题）",
-                                       "No target article (need URL, or user id + title)"),
-                               count=False)
+                                       "No target article (need URL, or user id + title)"))
             return
 
         self.driver.record(("开始文章舆情分析", "start article opinion analysis"),
@@ -470,8 +478,7 @@ class XHSPublicOpinion:
 
         if not opened:
             self.driver.record(("文章舆情分析", "article opinion analysis"),
-                               result=("文章未打开，任务结束", "Article not opened, task ends"),
-                               count=False)
+                               result=("文章未打开，任务结束", "Article not opened, task ends"))
             return
 
         try:
@@ -482,8 +489,7 @@ class XHSPublicOpinion:
 
         if article is None:
             self.driver.record(("文章舆情分析", "article opinion analysis"),
-                               result=("采集失败，任务结束", "Collection failed, task ends"),
-                               count=False)
+                               result=("采集失败，任务结束", "Collection failed, task ends"))
             return
 
         analysis = self._analyze(article)

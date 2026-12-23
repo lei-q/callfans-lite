@@ -37,6 +37,20 @@ class LiteScriptRunnerTest {
     }
 
     @Test
+    void problemReportsSmaAutouiVersionMismatch(@TempDir Path home) throws Exception {
+        Path py = home.resolve("runtime/py/bin/python");
+        Files.createDirectories(py.getParent());
+        Files.writeString(py, "#!/bin/sh\n");
+        Path info = home.resolve("runtime/py/lib/python3.12/site-packages/sma_autoui-1.3.2.dist-info");
+        Files.createDirectories(info);
+        Files.writeString(info.resolve("METADATA"), "Name: sma-autoui\nVersion: 1.3.2\n");
+        String why = runner(home).problem();
+        assertTrue(why.contains("1.3.2") && why.contains("1.5.0"), why);
+        Files.writeString(info.resolve("METADATA"), "Name: sma-autoui\nVersion: 1.5.0\n");
+        assertEquals("", runner(home).problem());
+    }
+
+    @Test
     void autoInstallsMissingUiautomator2Driver(@TempDir Path home) throws Exception {
         Path node = home.resolve("runtime/node/bin/node");
         Files.createDirectories(node.getParent());

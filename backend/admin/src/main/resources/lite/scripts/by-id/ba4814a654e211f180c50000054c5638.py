@@ -120,7 +120,7 @@ class TikTokLiveOnlineUserLeads:
         self.reporter.report_list(self.redis_key, lead_data)
         self.lead_count += 1
         logger.info("上报线索 #{}: @{}", "Lead reported #{}: @{}", self.lead_count, unique_id)
-        self.driver.record("上报线索", subject=f"@{unique_id}",
+        self.driver.record(("上报线索", "report lead"), subject=f"@{unique_id}",
                           result=f"已上报第 {self.lead_count} 条在线用户线索")
         try:
             kr = self.driver.key_result
@@ -301,7 +301,7 @@ class TikTokLiveOnlineUserLeads:
             logger.info("在线用户线索采集完成，共上报{}条",
                         "Online user lead collection done, {} leads reported",
                         self.lead_count)
-            self.driver.record("采集在线用户", result=f"共上报 {self.lead_count} 条线索")
+            self.driver.record(("采集在线用户", "collect online users"), result=f"共上报 {self.lead_count} 条线索")
 
     # ================================================================
     #  主流程
@@ -325,7 +325,7 @@ class TikTokLiveOnlineUserLeads:
                             "No project_id, scraping only without Redis reporting")
             logger.info("渠道: online_user", "Channel: online_user")
 
-        self.driver.record("采集在线用户", subject=self.anchor_name or self.target_url,
+        self.driver.record(("采集在线用户", "collect online users"), subject=self.anchor_name or self.target_url,
                           result="开始采集直播间在线用户")
 
         # 检查当前是否已经在目标直播间，如果在则不需要进入直播间，直接进行评论

@@ -95,9 +95,9 @@ public class LiteEnvService {
         LiteScriptRunner r = runner.getIfAvailable();
         String problem = r == null ? "脚本执行器未启用" : r.problem();
         boolean canInstallPython = r != null && r.canInstallRuntime();
-        out.add(new Item("python", "Python 脚本环境", true, problem.isEmpty(), "", problem.isEmpty() ? "已就绪" : problem, canInstallPython,
+        out.add(new Item("python", "Python 脚本环境", true, problem.isEmpty(), "", problem.isEmpty() ? "已就绪（sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "）" : problem, canInstallPython,
                 canInstallPython
-                        ? "点「下载安装」自动下载 Python 3.12（免安装版），创建运行环境并把 sma-autoui 依赖装到 ~/.callfans/runtime/py（约 300MB，需要联网，几分钟）；下载慢可切换下载源（国内镜像 / 官方源）。"
+                        ? "点「下载安装」自动下载 Python 3.12（免安装版），创建运行环境并安装内置的 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + " 加固包及依赖到 ~/.callfans/runtime/py（约 300MB，需要联网，几分钟）；下载慢可切换下载源（国内镜像 / 官方源）。"
                         : "需要 Python 3.12 与 sma-autoui 依赖和脚本目录，放到 ~/.callfans/runtime/py 与 ~/.callfans/runtime/scripts（或联系管理员提供环境包）。",
                 "https://www.python.org/downloads/"));
         return out;
@@ -237,26 +237,35 @@ public class LiteEnvService {
         } else {
             j.add("检测到已有运行时目录 " + venv + "，直接安装 / 修复依赖…");
         }
-        // 3) pip 安装 sma-autoui 及依赖（按下载源切换国内 / 官方 PyPI 镜像，失败自动换下一个）
+        // 3) 安装随包内置的 sma-autoui 加固 wheel（不联网下载框架本体），再用 pip 补齐第三方依赖
+        Path wheel = PythonRuntimeInstaller.releaseBundledWheel(home, PythonRuntimeInstaller.target());
+        if (wheel == null) {
+            if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
+            throw new IllegalStateException("安装包里没有当前平台的内置 sma-autoui wheel（需要 " +
+                    PythonRuntimeInstaller.WHEEL_RESOURCE_PATTERN + " 对应平台文件）");
+        }
+        j.add("安装内置框架 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "（" + wheel.getFileName() + "）及依赖…");
         boolean ok = false;
         for (String index : PythonRuntimeInstaller.pipIndexes(source)) {
-            j.add("安装 " + PythonRuntimeInstaller.SMA_AUTOUI_SPEC + " 及依赖（pip 源：" + index + "）…");
+            j.add("pip 安装内置 wheel 及依赖（pip 源：" + index + "）…");
             int rc = run(j, 2400, runtime, py.toString(), "-m", "pip", "install", "--disable-pip-version-check",
-                    "--no-input", "--progress-bar", "off", "-i", index, PythonRuntimeInstaller.SMA_AUTOUI_SPEC);
+                    "--no-input", "--progress-bar", "off", "--upgrade", "-i", index, wheel.toString());
             if (rc == 0) { ok = true; break; }
             j.add("这个 pip 源失败了，换下一个…");
         }
         if (!ok) {
             if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
-            throw new IllegalStateException("pip 安装 sma-autoui 依赖失败（网络或权限问题，详见日志）");
+            throw new IllegalStateException("pip 安装内置 sma-autoui wheel 及依赖失败（网络或权限问题，详见日志）");
         }
+        String want = PythonRuntimeInstaller.SMA_AUTOUI_VERSION;
         int check = run(j, 120, runtime, py.toString(), "-c",
-                "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('sma_autoui') else 1)");
+                "import importlib.metadata as m, importlib.util, sys; sys.exit(0 if importlib.util.find_spec('sma_autoui') is not None and m.version('sma-autoui') == '"
+                        + want + "' else 1)");
         if (check != 0) {
             if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
-            throw new IllegalStateException("依赖安装完成但无法导入 sma_autoui（详见日志）");
+            throw new IllegalStateException("安装完成但无法导入 sma_autoui " + want + "（详见日志）");
         }
-        j.add("Python 脚本环境已安装：" + py);
+        j.add("Python 脚本环境已安装（sma-autoui " + want + "）：" + py);
     }
 
     private int run(Job j, int timeoutSec, Path dir, String... cmd) throws Exception {

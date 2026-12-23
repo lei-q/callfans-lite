@@ -14,9 +14,9 @@ CI 里新增了守卫（`.github/workflows/build.yml` 检查 jar 步骤）：jar
 | 项 | 必需 | 缺失时 |
 |---|---|---|
 | adb | 是 | **一键下载**（`POST /lite/env/install/adb`：国内镜像 + 官方源各下一次，哈希一致才安装，到 `~/.callfans/runtime/adb`） |
-| Appium | 是 | 有 Node.js 时**一键安装**（`npm install appium@2` 到 `~/.callfans/runtime/appium`，先国内 npm 镜像再官方源；再装 UiAutomator2 驱动）；没有 Node 先引导装 Node |
+| Appium | 是 | 有 Node.js 时**一键安装**（`npm install appium@2.19.0` 到 `~/.callfans/runtime/appium`，先国内 npm 镜像再官方源；再装兼容的 UiAutomator2 驱动 `uiautomator2@4.2.9`，已装不兼容驱动会先卸载再装）；没有 Node 先引导装 Node |
 | Node.js | 否（装 Appium 需要） | 只给指引与官网链接（体积大、各平台装法不同） |
-| Python 脚本环境 | 是 | **一键安装**（`POST /lite/env/install/python?source=mirror|official`：下载 python-build-standalone CPython 3.12 免安装包（固定版本 3.12.16+20261215，sha256 写死）解压到 `~/.callfans/runtime/python` → 创建虚拟环境 `~/.callfans/runtime/py` → pip 安装 `sma-autoui==1.3.0` 及依赖；国内镜像优先（npmmirror 的 Python 构建 + 清华 / 阿里 PyPI），可选官方源（GitHub + PyPI），失败自动换另一个源）；脚本目录 `~/.callfans/runtime/scripts/by-id` 随包释放 |
+| Python 脚本环境 | 是 | **一键安装**（`POST /lite/env/install/python?source=mirror|official`：下载 python-build-standalone CPython 3.12 免安装包（固定版本 3.12.16+20261215，sha256 写死）解压到 `~/.callfans/runtime/python` → 创建虚拟环境 `~/.callfans/runtime/py` → 安装随包内置的 `sma-autoui 1.5.0` 加固 wheel（`lite/python/sma_autoui-1.5.0-*.whl`）并用 pip 补齐其第三方依赖；国内镜像优先（npmmirror 的 Python 构建 + 清华 / 阿里 PyPI），可选官方源（GitHub + PyPI），失败自动换另一个源；已装旧框架版本（如 1.3.x）会提示未就绪并升级）；脚本目录 `~/.callfans/runtime/scripts/by-id` 随包释放 |
 
 ## 行为变化
 

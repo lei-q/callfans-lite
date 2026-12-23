@@ -2,6 +2,8 @@ package cn.callfans.admin.lite;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -35,7 +37,8 @@ import java.util.zip.GZIPInputStream;
  * <ol>
  *   <li>下载 python-build-standalone 的 CPython 3.12 免安装包（固定版本 + SHA-256 写死），解压到 {@code runtime/python}；</li>
  *   <li>用它创建虚拟环境 {@code runtime/py}；</li>
- *   <li>用 pip 在国内镜像 / 官方 PyPI 源安装 {@code sma-autoui} 及其依赖。</li>
+ *   <li>安装随包内置的 {@code sma-autoui} 加固 wheel（classpath:lite/python/），并用 pip 从国内镜像 / 官方 PyPI
+ *       补齐它的第三方依赖。</li>
  * </ol>
  * 下载源可选：国内镜像（npmmirror 的 python-build-standalone 镜像 + 清华 / 阿里 PyPI 镜像，默认）或官方源
  * （GitHub Release + PyPI 官方）；一个源失败会自动换另一个。
@@ -46,7 +49,9 @@ public final class PythonRuntimeInstaller {
     public static final String RELEASE = "20261215";
     public static final String PY_VERSION = "3.12.16";
     public static final String ASSET_VERSION = PY_VERSION + "+" + RELEASE;
-    public static final String SMA_AUTOUI_SPEC = "sma-autoui==1.3.0";
+    /** 随包内置的 sma-autoui 版本（与 uiauto master 的 setup.cfg 保持一致）。 */
+    public static final String SMA_AUTOUI_VERSION = "1.5.0";
+    static final String WHEEL_RESOURCE_PATTERN = "classpath*:lite/python/sma_autoui-" + SMA_AUTOUI_VERSION + "-*.whl";
 
     static final String MIRROR_BASE = "https://registry.npmmirror.com/-/binary/python-build-standalone/" + RELEASE + "/";
     static final String OFFICIAL_BASE = "https://github.com/astral-sh/python-build-standalone/releases/download/" + RELEASE + "/";
@@ -154,6 +159,98 @@ public final class PythonRuntimeInstaller {
             if (Files.isRegularFile(p)) return p;
         }
         return null;
+    }
+
+    /** 当前虚拟环境里已安装的 sma-autoui 版本（读 dist-info/METADATA；没装返回 null）。 */
+    public static String installedSmaAutouiVersion(Path home) {
+        Path venv = home.resolve("runtime").resolve("py");
+        List<Path> siteDirs = new ArrayList<>();
+        siteDirs.add(venv.resolve("Lib").resolve("site-packages"));
+        Path lib = venv.resolve("lib");
+        if (Files.isDirectory(lib)) {
+            try (Stream<Path> s = Files.list(lib)) {
+                s.filter(Files::isDirectory).forEach(p -> siteDirs.add(p.resolve("site-packages")));
+            } catch (IOException ignored) { }
+        }
+        for (Path site : siteDirs) {
+            if (!Files.isDirectory(site)) continue;
+            try (Stream<Path> s = Files.list(site)) {
+                List<Path> infos = s.filter(p -> p.getFileName().toString().startsWith("sma_autoui-")
+                                && p.getFileName().toString().endsWith(".dist-info"))
+                        .sorted().toList();
+                for (Path info : infos) {
+                    Path metadata = info.resolve("METADATA");
+                    if (!Files.isRegularFile(metadata)) continue;
+                    for (String line : Files.readAllLines(metadata, StandardCharsets.UTF_8)) {
+                        if (line.startsWith("Version:")) return line.substring("Version:".length()).trim();
+                    }
+                }
+            } catch (IOException ignored) { }
+        }
+        return null;
+    }
+
+    /** 内置 wheel 与目标平台是否匹配。 */
+    static boolean wheelMatchesTarget(String name, Target target) {
+        return wheelScore(name, target) >= 0;
+    }
+
+    /** 平台专用 wheel 记 1，py3-none-any 记 0，不匹配返回 -1。 */
+    static int wheelScore(String name, Target target) {
+        if (name == null) return -1;
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("sma_autoui-" + SMA_AUTOUI_VERSION + "-") || !lower.endsWith(".whl")) return -1;
+        if (!lower.contains("-cp312-") && !lower.endsWith("-py3-none-any.whl")) return -1;
+        String rt = target.rustTarget().toLowerCase(Locale.ROOT);
+        if (lower.endsWith("-py3-none-any.whl")) return 0;
+        if (rt.contains("windows-msvc")) {
+            if (rt.startsWith("x86_64")) return lower.contains("-win_amd64.whl") ? 1 : -1;
+            if (rt.startsWith("aarch64")) return lower.contains("-win_arm64.whl") ? 1 : -1;
+            return -1;
+        }
+        if (rt.contains("apple-darwin")) {
+            boolean macWheel = lower.contains("-macosx_");
+            if (!macWheel) return -1;
+            if (lower.contains("_universal2.whl")) return 1;
+            if (rt.startsWith("aarch64")) return lower.contains("_arm64.whl") ? 1 : -1;
+            if (rt.startsWith("x86_64")) return lower.contains("_x86_64.whl") ? 1 : -1;
+        }
+        return -1;
+    }
+
+    /** 在候选资源里选当前平台最匹配的内置 wheel（没有返回 null）。 */
+    static Resource pickBundledWheel(Resource[] resources, Target target) {
+        Resource picked = null;
+        int best = -1;
+        if (resources == null) return null;
+        for (Resource r : resources) {
+            int score = wheelScore(r.getFilename(), target);
+            if (score > best) { best = score; picked = r; }
+        }
+        return picked;
+    }
+
+    /** 找到当前平台的内置 sma-autoui wheel；没有对应平台的 wheel 时返回 null。 */
+    public static Resource bundledWheel(Target target) throws IOException {
+        Resource[] resources = new PathMatchingResourcePatternResolver().getResources(WHEEL_RESOURCE_PATTERN);
+        return pickBundledWheel(resources, target);
+    }
+
+    /** 把内置 wheel 释放到 {@code runtime/wheels/} 供 pip 安装，返回本地文件。 */
+    public static Path releaseBundledWheel(Path home, Target target) throws IOException {
+        Resource r = bundledWheel(target);
+        if (r == null) return null;
+        String name = r.getFilename();
+        if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".whl")) throw new IOException("内置 wheel 文件名不合法");
+        Path dir = home.resolve("runtime").resolve("wheels");
+        Files.createDirectories(dir);
+        Path out = dir.resolve(name);
+        Path tmp = dir.resolve(name + ".tmp");
+        try (InputStream in = r.getInputStream()) {
+            Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING);
+        return out;
     }
 
     // ───────────────────────── 基础 Python 下载与解压 ─────────────────────────

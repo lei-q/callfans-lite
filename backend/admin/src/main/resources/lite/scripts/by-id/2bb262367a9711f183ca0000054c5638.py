@@ -118,7 +118,7 @@ class TikTokLiveCommentLeads:
         logger.info("上报线索 #{}: @{} - {}...",
                     "Lead reported #{}: @{} - {}...",
                     self.lead_count, unique_id, comment[:30])
-        self.driver.record("上报线索", subject=f"@{unique_id}",
+        self.driver.record(("上报线索", "report lead"), subject=f"@{unique_id}",
                           result=f"已上报第 {self.lead_count} 条评论线索")
         try:
             kr = self.driver.key_result
@@ -283,7 +283,7 @@ class TikTokLiveCommentLeads:
         logger.info("评论线索采集完成，共上报{}条，运行{}轮",
                     "Done, {} leads in {} rounds",
                     self.lead_count, round_num)
-        self.driver.record("采集评论线索", result=f"共上报 {self.lead_count} 条线索，运行 {round_num} 轮")
+        self.driver.record(("采集评论线索", "collect comment leads"), result=f"共上报 {self.lead_count} 条线索，运行 {round_num} 轮")
 
     # ================================================================
     #  主流程
@@ -310,7 +310,7 @@ class TikTokLiveCommentLeads:
                         "Scan interval: {}s, duration: {}s",
                         self.scan_interval, self.duration)
 
-        self.driver.record("采集评论线索", subject=self.anchor_name or self.target_url,
+        self.driver.record(("采集评论线索", "collect comment leads"), subject=self.anchor_name or self.target_url,
                           result="开始扫描直播间评论")
 
         # 检查当前是否已经在目标直播间，如果在则不需要进入直播间，直接进行评论

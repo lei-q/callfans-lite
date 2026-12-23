@@ -24,7 +24,6 @@ from sma_autoui.platform.tiktok import TikTokLoginChecker
 
 from sma_autoui.common import register_task_name, task_display_name
 from sma_autoui.base import BaseNurturingParams, NurturingBase
-from sma_autoui.ai.agents import ScreenAgent, method_name
 
 
 @dataclass
@@ -240,7 +239,7 @@ class TikTokNurturing(NurturingBase):
             screenshot_b64 = self.driver.take_screenshot()
             if not screenshot_b64:
                 logger.warning("截图失败，跳过 AI 识别", "Screenshot failed, skip AI recognition")
-                self.driver.record(method_name(ScreenAgent, "locate"), subject=intent,
+                self.driver.record(("识别屏幕内容", "Locate on screen"), subject=intent,
                                         result=("截图失败，跳过本轮",
                                                 "Screenshot failed, skipped this round"))
                 return
@@ -255,7 +254,7 @@ class TikTokNurturing(NurturingBase):
             if not result.targets:
                 logger.info("未识别到可定位的 {} 内容：{}",
                             "No locatable {} content: {}", keyword, result.reason)
-                self.driver.record(method_name(ScreenAgent, "locate"), subject=intent,
+                self.driver.record(("识别屏幕内容", "Locate on screen"), subject=intent,
                                    result=("无可定位内容：%s" % (result.reason or "-"),
                                            "No locatable content: %s" % (result.reason or "-")))
                 return
@@ -277,13 +276,13 @@ class TikTokNurturing(NurturingBase):
             if not plans:
                 logger.info("本屏内容与已看过内容重复，跳过本轮",
                             "All posts on this screen were already viewed, skip round")
-                self.driver.record(method_name(ScreenAgent, "locate"), subject=intent,
+                self.driver.record(("识别屏幕内容", "Locate on screen"), subject=intent,
                                         result=("本屏内容均已看过",
                                                 "All posts on this screen already viewed"))
                 return
             logger.info("AI 指认并定位 {} 篇与 {} 相关的内容",
                         "AI located {} posts related to {}", len(plans), keyword)
-            self.driver.record(method_name(ScreenAgent, "locate"), subject=intent,
+            self.driver.record(("识别屏幕内容", "Locate on screen"), subject=intent,
                                result=("定位 %d 篇可互动内容" % len(plans),
                                        "Located %d interactive posts" % len(plans)))
 

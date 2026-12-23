@@ -73,7 +73,7 @@ class TikTokJoinLive:
     # ================================================================
     def run_flow(self):
         """Main business flow"""
-        self.driver.record("进入直播间", subject=self.anchor_name or self.target_url,
+        self.driver.record(("进入直播间", "enter live room"), subject=self.anchor_name or self.target_url,
                           result=f"以 {self.entry_mode} 模式开始进入")
         with self.driver.step("验证参数", "Validate Parameters"):
             logger.info("项目ID: {}, 事件模式: {}, 进入模式: {}",
@@ -94,11 +94,11 @@ class TikTokJoinLive:
                 anchor_name=self.anchor_name,
             )
             if not success:
-                self.driver.record("进入直播间", subject=self.anchor_name or self.target_url,
+                self.driver.record(("进入直播间", "enter live room"), subject=self.anchor_name or self.target_url,
                               result="进入失败，未匹配到目标直播间")
                 raise Exception("无法进入直播间 / Failed to enter live stream")
 
-        self.driver.record("进入直播间", subject=self.anchor_name or self.target_url,
+        self.driver.record(("进入直播间", "enter live room"), subject=self.anchor_name or self.target_url,
                       result="已进入目标直播间")
 
 

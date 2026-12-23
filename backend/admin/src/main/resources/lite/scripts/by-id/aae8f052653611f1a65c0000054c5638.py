@@ -201,11 +201,10 @@ class CoolapkImagePublisher:
             self._submit()
 
         with self.driver.step("记录发布结果", "Capture publish result"):
-            self.driver.record(("记录发布结果", "capturing publish result"),
+            self.driver.record(("发布酷图", "publish image post"),
                                subject=self.text[:20],
                                result=("已提交发布", "Submitted"),
-                               evidence=("发布酷图完成", self.driver.take_screenshot()),
-                               count=False)
+                               evidence=("发布酷图完成", self.driver.take_screenshot()))
 
         # 清理素材文件
         cleanup_media_files(self.driver, folder_name=self.folder_name)

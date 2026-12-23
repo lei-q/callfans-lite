@@ -247,19 +247,19 @@ class TikTokLiveComment:
                     raise Exception("无法进入直播间 / Failed to enter live stream")
 
         # 逐条发送评论，条之间按间隔等待
-        self.driver.record("发送直播评论", subject=self.anchor_name or self.target_url,
+        self.driver.record(("发送直播评论", "send live comment"), subject=self.anchor_name or self.target_url,
                           result=f"准备发送 {len(comments)} 条评论")
         for idx, comment in enumerate(comments, 1):
             logger.info("准备发送第 {}/{} 条评论", "Preparing to send comment {}/{}", idx, len(comments))
             self._pre_comment_interaction()
             self._send_comment(comment)
-            self.driver.record("发送直播评论", subject=comment, result="已提交")
+            self.driver.record(("发送直播评论", "send live comment"), subject=comment, result="已提交")
             if idx < len(comments):
                 logger.info("等待 {}s 后发送下一条评论", "Waiting {}s before next comment", self.dispatch_interval)
                 time.sleep(self.dispatch_interval)
             self.driver.random_wait(20)
 
-        self.driver.record("完成直播评论", result=f"共发送 {len(comments)} 条评论")
+        self.driver.record(("完成直播评论", "live comment finished"), result=f"共发送 {len(comments)} 条评论")
 
         logger.info("=" * 60)
         logger.info("直播间评论完成，共 {} 条", "Live room comments completed, total {}", len(comments))

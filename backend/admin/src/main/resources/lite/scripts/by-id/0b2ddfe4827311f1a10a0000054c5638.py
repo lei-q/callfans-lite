@@ -147,7 +147,7 @@ class TikTokRealtimeViewerMonitor:
                                                                                    report=True)
 
                 if not verify_result:
-                    self.driver.record("监控在线人数", subject=self.anchor_name or self.target_url,
+                    self.driver.record(("监控在线人数", "monitor viewer count"), subject=self.anchor_name or self.target_url,
                                       result="直播间校验失败，提前结束监控")
                     break
 
@@ -167,7 +167,7 @@ class TikTokRealtimeViewerMonitor:
                 time.sleep(self.REPORT_INTERVAL)
 
             logger.info("共上报 {} 次在线人数", "Total {} reports sent", report_count)
-            self.driver.record("上报在线人数", result=f"共上报 {report_count} 次")
+            self.driver.record(("上报在线人数", "report viewer count"), result=f"共上报 {report_count} 次")
 
     def run_flow(self):
         """Main business flow"""
@@ -187,7 +187,7 @@ class TikTokRealtimeViewerMonitor:
                 logger.info("未提供 project_id，仅监控不上报 Redis",
                             "No project_id, monitoring only without Redis reporting")
 
-        self.driver.record("监控在线人数", subject=self.anchor_name or self.target_url,
+        self.driver.record(("监控在线人数", "monitor viewer count"), subject=self.anchor_name or self.target_url,
                           result=f"开始监控 {self.duration} 秒")
 
         # 检查当前是否已经在目标直播间，如果在则不需要进入直播间，直接进行评论

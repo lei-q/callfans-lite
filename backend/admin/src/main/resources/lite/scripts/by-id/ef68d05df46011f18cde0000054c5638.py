@@ -7,8 +7,12 @@
 - ``feed``：首页自然流 → 复用养号的内容识别 Agent 判断是否与关键词相关，再采集。
 
 两种方式都只读，不点赞、不收藏、不评论；页面出现「直播」即视为直播间并跳过。
-采集标题、正文和首屏截图，过程写入框架任务报告，结构化数据写入关键结果。
+采集标题、正文和首屏截图（可开关的作品链接），过程写入框架任务报告；
+关键结果只保留 4 列以内，完整字段（链接、媒体解析、截图路径）落 CSV。
+``deep_parse`` 开启时额外输出 AI 内容摘要与画面文字。
 """
+import csv
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Optional
@@ -17,9 +21,9 @@ from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.extensions.android.nativekey import AndroidKey
 from sma_autoui.engine import TaskRunner
 from sma_autoui.driver import Driver, Device
-from sma_autoui.common import logger, register_task_name, task_display_name
-from sma_autoui.common.report import TaskReport
-from sma_autoui.platform import Platform
+from sma_autoui.common import logger, now_str, register_task_name, task_display_name
+from sma_autoui.common.report import TaskReport, register_document
+from sma_autoui.platform import Platform, extract_short_url, resolve_unique_url
 from sma_autoui.platform.xhs import XHSLoginChecker
 from sma_autoui.config.script_args import (
     BaseScriptArgs, add_dataclass_arguments, build_params, parse_multiline,
@@ -60,6 +64,14 @@ class XHSContentCollectParams(BaseScriptArgs):
         "step": 1,
         "unit": "屏",
     })
+    collect_link: int = field(default=1, metadata={
+        "help": "是否获取作品链接（分享→复制链接）；关闭可减少弹窗操作、提速",
+        "choices": {1: "开启", 0: "关闭"},
+    })
+    deep_parse: int = field(default=0, metadata={
+        "help": "是否对图片/视频画面做 AI 深度解析（摘要+画面文字）；默认关闭",
+        "choices": {1: "开启", 0: "关闭"},
+    })
 
     def __post_init__(self):
         mode = str(self.mode or "keyword").strip().lower()
@@ -74,12 +86,15 @@ class XHSContentCollectParams(BaseScriptArgs):
 class XHSContentCollect:
     """小红书内容采集：关键词搜索与自然流首页共用一套采集动作。"""
 
+    # 关键结果业务列：控制在 4 列以内，完整字段放 CSV
     KEY_RESULT_FIELDS = [
-        {"key": "source", "label": "来源", "type": "text"},
         {"key": "title", "label": "标题", "type": "text"},
         {"key": "content", "label": "正文", "type": "text"},
         {"key": "screenshot", "label": "内容截图", "type": "attachment"},
     ]
+
+    CSV_HEADER = ["source", "title", "content", "link", "short_link", "media_kind",
+                  "media_summary", "media_texts", "screenshot", "collected_at"]
 
     # 笔记详情页里不属于正文的常见控件文案
     _CHROME_TEXTS = {
@@ -97,11 +112,47 @@ class XHSContentCollect:
         self.days = max(1, self.params.days)
         self.max_notes = max(1, self.params.max_notes)
         self.max_scrolls = max(1, self.params.max_scrolls)
+        self.collect_link = bool(self.params.collect_link)
+        # AI 深度解析（默认关）：开启后才截图送视觉模型，输出摘要/画面文字
+        self.deep_parse = bool(self.params.deep_parse)
         self._key_result_registered = False
         # 任务过程报告：脚本只调 record，收尾由 bind(runner) 统一落 Markdown 并上传
         self.report = TaskReport(task_display_name(self.driver.task_name),
                                  job_id=self.job_id, scope=self.account_id)
         self.login_checker = XHSLoginChecker(driver, account_id=self.account_id)
+
+        # 产出文件：关键结果只留 4 列以内，完整字段（链接/媒体解析）落 CSV
+        self.csv_path = register_document(
+            "xhs_content_collect.csv", self.job_id, "小红书内容采集")
+        self._init_csv()
+
+    # ------------------------------------------------------------------
+    #  CSV 产出
+    # ------------------------------------------------------------------
+    def _init_csv(self):
+        """建表：文件不存在或为空时写 BOM + 表头（Excel 打开中文不乱码）。"""
+        if not self.csv_path:
+            logger.warning("产出文件未登记，CSV 只落本地", "CSV not registered, local only")
+            return
+        try:
+            need_header = (not os.path.exists(self.csv_path)
+                           or os.path.getsize(self.csv_path) == 0)
+            with open(self.csv_path, "a", newline="", encoding="utf-8") as fp:
+                if need_header:
+                    fp.write("\ufeff")
+                    csv.writer(fp).writerow(self.CSV_HEADER)
+        except Exception as exc:
+            logger.warning("初始化 CSV 失败: {}", "Init CSV failed: {}", exc)
+
+    def _append_csv(self, row: dict):
+        """追加一行完整内容数据（关键结果里放不下的字段都在这里）。"""
+        if not self.csv_path:
+            return
+        try:
+            with open(self.csv_path, "a", newline="", encoding="utf-8") as fp:
+                csv.writer(fp).writerow([row.get(key, "") for key in self.CSV_HEADER])
+        except Exception as exc:
+            logger.warning("写入 CSV 失败: {}", "Append CSV failed: {}", exc)
 
     # ------------------------------------------------------------------
     #  页面导航
@@ -329,7 +380,8 @@ class XHSContentCollect:
                     notes.append(((center_x, center_y), title))
                 except Exception:
                     continue
-            logger.info("扫描到 %d 个可见笔记卡片", len(notes))
+            logger.info("扫描到 %d 个可见笔记卡片" % len(notes),
+                        "Scanned %d visible note cards" % len(notes))
             self.report.record(("扫描可见笔记卡片", "Scan visible notes on screen"),
                                result=len(notes))
             return notes
@@ -339,11 +391,17 @@ class XHSContentCollect:
     # ------------------------------------------------------------------
     def is_video_note(self) -> bool:
         try:
-            return bool(self.driver.find_element(
+            is_video = self.driver.find_element(
                 locators=[(AppiumBy.XPATH, '//android.view.ViewGroup[@content-desc="暂停"]')],
-                timeout=3,
+                timeout=1,
                 intent=("识别视频笔记", "Detect video note"),
-            ).element)
+            ).element
+            if is_video:
+                logger.info("识别到视频笔记", "Detected video note")
+                return True
+            else:
+                logger.info("未识别到视频笔记", "Not detected video note")
+                return False
         except Exception:
             return False
 
@@ -367,6 +425,64 @@ class XHSContentCollect:
                 continue
         return False
 
+    def _try_copy_link(self, is_video: bool) -> tuple:
+        """尽力取作品链接：分享/更多 → 复制链接 → 剪贴板。
+
+        Returns:
+            ``(分享短链, 唯一长链)``；没有则对应位置为空串，失败只记 debug 日志，不打断采集。
+        """
+        try:
+            if is_video:
+                share_locators = [
+                    (AppiumBy.XPATH, '//android.widget.ImageView[@content-desc="分享"]'),
+                    (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().textContains("分享")'),
+                ]
+            else:
+                share_locators = [
+                    (AppiumBy.ANDROID_UIAUTOMATOR,
+                     'new UiSelector().resourceId("com.xingin.xhs:id/moreOperateIV")'),
+                ]
+            share_btn = self.driver.find_element(
+                locators=share_locators,
+                timeout=2,
+                intent=("点击分享入口", "Click share entry"),
+            ).element
+            if not share_btn:
+                return "", ""
+            share_btn.click()
+            self.driver.random_wait(2, 3)
+
+            copy_link = self.driver.find_element(
+                locators=[(AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("复制链接")')],
+                timeout=3,
+                intent=("点击复制链接", "Click copy link"),
+            ).element
+            if not copy_link:
+                # 关掉分享面板，避免影响后续返回
+                self.driver.press_keycode(AndroidKey.BACK)
+                self.driver.random_wait(1, 2)
+                return "", ""
+            copy_link.click()
+            self.driver.random_wait(2, 3)
+            clipboard = self.driver.get_clipboard_by_scrcpy()
+            # 剪贴板分享文案里同时含分享短链；短链无法由长链反推，只能在复制时留存
+            return (extract_short_url(clipboard, platform=Platform.XHS),
+                    resolve_unique_url(clipboard, platform=Platform.XHS))
+        except Exception as exc:
+            logger.debug("获取作品链接失败，忽略: {}", "Get note link failed, ignored: {}", exc)
+            return "", ""
+
+    def _parse_media(self, is_video: bool, first_shot: str = ""):
+        """可选：调用框架媒体解析，返回本次内容的 AI 摘要与画面文字。
+
+        只认「有暂停控件」为明确的视频；其余交给框架用前后两帧画面差异自动判断，
+        图文只取一帧，视频再多抽几帧，避免把图文误判成视频。
+        """
+        if not self.deep_parse:
+            return None
+        return self.driver.media.analyze(kind="video" if is_video else "auto",
+                                         first_shot=first_shot)
+
     def collect_current_note(self, fallback_title: str = "") -> Optional[dict]:
         """采集当前笔记的标题、正文与首屏截图；直播间返回 None。"""
         with self.driver.step('检测当前是否是直播页面', 'Detect if current page is live room'):
@@ -377,7 +493,9 @@ class XHSContentCollect:
 
         with self.driver.step("采集笔记正文与截图", "Collect note text and screenshot"):
             is_video = self.is_video_note()
-            screenshot = self.driver.take_screenshot()
+            screenshot = self.driver.take_screenshot(
+                purpose=("采集首屏画面", "capture first screen"))
+            insight = self._parse_media(is_video, screenshot)
             texts = []
 
             if is_video:
@@ -398,7 +516,7 @@ class XHSContentCollect:
                     locators=[(AppiumBy.XPATH,
                                '//android.widget.TextView[@resource-id="com.xingin.xhs:id/noteContentText"]')],
                     timeout=5,
-                    intent=("读取视频笔记文案", "Read video note caption"),
+                    intent=("读取图文笔记文案", "Read image note caption"),
                 ).element
                 if mutil_images_note:
                     text = (mutil_images_note.get_attribute("content-desc") or "").strip()
@@ -430,12 +548,21 @@ class XHSContentCollect:
 
             title = (texts[0] if texts else fallback_title).strip()
             content = "\n".join(t for t in texts[1:] if t).strip()
-            return {
+            if self.collect_link:
+                short_link, link = self._try_copy_link(is_video)
+            else:
+                short_link, link = "", ""
+            note = {
                 "title": title or fallback_title,
                 "content": content,
+                "link": link,
+                "short_link": short_link,
                 "screenshot": screenshot,
                 "is_video": is_video,
             }
+            if insight is not None and insight.available:
+                note.update(insight.key_result_values())
+            return note
 
     # ------------------------------------------------------------------
     #  结果落库
@@ -444,7 +571,11 @@ class XHSContentCollect:
         if self._key_result_registered:
             return
         kr = self.driver.key_result
-        kr.register_fields(self.KEY_RESULT_FIELDS)
+        fields = list(self.KEY_RESULT_FIELDS)
+        if self.deep_parse:
+            # 深度解析只增加「AI 内容摘要」一列，画面文字/链接留在 CSV
+            fields.append({"key": "media_summary", "label": "AI 内容摘要", "type": "text"})
+        kr.register_fields(fields)
         kr.configure(account_id=self.account_id)
         self._key_result_registered = True
 
@@ -477,15 +608,30 @@ class XHSContentCollect:
         )
 
         row = {
-            "source": source,
             "title": note["title"],
             "content": note["content"],
             "screenshot": staged,
         }
+        if self.deep_parse and note.get("media_summary"):
+            row["media_summary"] = note["media_summary"]
         try:
             self.driver.key_result.add(**row)
         except Exception as exc:
             logger.warning("写入关键结果失败: {}", "Write key result failed: {}", exc)
+
+        # 完整字段落 CSV（关键结果只展示 4 列以内）
+        self._append_csv({
+            "source": source,
+            "title": note["title"],
+            "content": note["content"],
+            "link": note.get("link", ""),
+            "short_link": note.get("short_link", ""),
+            "media_kind": note.get("media_kind", ""),
+            "media_summary": note.get("media_summary", ""),
+            "media_texts": note.get("media_texts", ""),
+            "screenshot": staged.get("file", "") if isinstance(staged, dict) else "",
+            "collected_at": now_str(),
+        })
 
         return True
 
@@ -504,7 +650,7 @@ class XHSContentCollect:
             if self.driver.expired:
                 break
             cards_now = [c for c in cards() if c[1] not in seen]
-            if not cards_now:
+            if not cards_now and source != "HomePage":
                 empty_rounds += 1
                 if empty_rounds >= empty_limit:
                     logger.info("连续无新内容，结束采集", "No new notes, stop")
@@ -610,7 +756,7 @@ class XHSContentCollect:
 
     def collect_by_feed(self) -> int:
         """采集首页信息流（养号式内容识别）。"""
-        return self.collect_notes("首页", self.relevant_feed_cards, empty_limit=3)
+        return self.collect_notes("HomePage", self.relevant_feed_cards, empty_limit=3)
 
     # ------------------------------------------------------------------
     #  主流程
@@ -629,8 +775,7 @@ class XHSContentCollect:
         if not self.search_keywords:
             logger.error("未配置搜索关键词", "No keywords configured")
             self.report.record(("关键词搜索采集", "keyword search collection"),
-                               result=("未配置关键词，任务结束", "No keywords, task ends"),
-                               count=False)
+                               result=("未配置关键词，任务结束", "No keywords, task ends"))
             return
 
         self.report.record(
@@ -649,7 +794,7 @@ class XHSContentCollect:
             except Exception as exc:
                 logger.error("关键词「{}」采集失败: {}", "Keyword '{}' failed: {}", keyword, exc)
                 self.report.record(("关键词采集失败", "keyword collection failed"), subject=keyword,
-                                   result=(str(exc)[:80], str(exc)[:80]), count=False)
+                                   result=(str(exc)[:80], str(exc)[:80]))
 
         self.report.record(("完成关键词搜索采集", "finish keyword search collection"),
                            result=("共采集 %d 篇" % total, "%d notes collected" % total),
@@ -659,7 +804,6 @@ class XHSContentCollect:
     def _run_feed(self):
         self.report.record(
             ("开始自然流采集", "start feed collection"),
-            subject="首页",
             result=("关键词：%s；内容识别后最多 %d 篇"
                     % ("、".join(self.search_keywords) or "不限", self.max_notes),
                     "keywords: %s; up to %d notes after content recognition"
@@ -673,10 +817,9 @@ class XHSContentCollect:
         except Exception as exc:
             logger.error("自然流采集失败: {}", "Feed collection failed: {}", exc)
             self.report.record(("自然流采集失败", "feed collection failed"),
-                               result=(str(exc)[:80], str(exc)[:80]), count=False)
+                               result=(str(exc)[:80], str(exc)[:80]))
 
         self.report.record(("完成自然流采集", "finish feed collection"),
-                           subject="首页",
                            result=("共采集 %d 篇" % total, "%d notes collected" % total),
                            count=False)
         logger.info("自然流采集完成，共 {} 篇", "Feed collection done, {} notes", total)

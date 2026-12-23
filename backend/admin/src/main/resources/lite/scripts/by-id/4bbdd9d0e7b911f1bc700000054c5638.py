@@ -314,7 +314,6 @@ class XHSCommentsCheck:
                     result=(f"相似度 {score:.0%}：{matched[:60]}",
                             f"similarity {score:.0%}: {matched[:60]}"),
                     evidence=(f"评论存在截图：{t[:20]}", shot) if shot else None,
-                    count=False,
                 )
             if not pending:
                 return results

@@ -151,16 +151,14 @@ class XHSArticleSearch:
                 logger.error("未配置评论内容", "No comment configured")
                 self.driver.record(("发表评论", "post comment"),
                                    result=("跳过：未配置评论内容",
-                                           "Skipped: no comment configured"),
-                                   count=False)
+                                           "Skipped: no comment configured"))
                 return
             try:
                 self._leave_comment(text)
             except Exception as e:
                 logger.warning("发表评论失败: {}", "Post comment failed: {}", e)
                 self.driver.record(("发表评论", "post comment"),
-                                   result=("失败：%s" % str(e)[:60], "Failed: %s" % str(e)[:60]),
-                                   count=False)
+                                   result=("失败：%s" % str(e)[:60], "Failed: %s" % str(e)[:60]))
                 return
             self.driver.record(("发表评论", "post comment"),
                                subject=text,
@@ -600,8 +598,8 @@ class XHSArticleSearch:
             self.driver.smart_swipe(direction='UP', degree='MIDDLE')
             self.driver.random_wait(1, 3)
 
-        self.driver.record(("下滑10次都未匹配到目标笔记", "scrolled 10 times but target note not found"),
-                           result=("任务结束", "Task finished"))
+        self.driver.record(("下滑查找目标笔记", "scroll to find target note"),
+                           result=("下滑 10 次未匹配到目标笔记", "not found after 10 scrolls"))
 
     def run_flow(self):
         """主业务流"""

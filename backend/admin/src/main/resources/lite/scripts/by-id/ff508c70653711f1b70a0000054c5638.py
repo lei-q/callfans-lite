@@ -155,11 +155,10 @@ class WeiboTextPublisher:
             self._submit()
 
         with self.driver.step("记录发布结果", "Capture publish result"):
-            self.driver.record(("记录发布结果", "capturing publish result"),
+            self.driver.record(("发布文字", "publish text post"),
                                subject=self.text[:20],
                                result=("文字微博已提交", "Text post submitted"),
-                               evidence=("发布文字完成", self.driver.take_screenshot()),
-                               count=False)
+                               evidence=("发布文字完成", self.driver.take_screenshot()))
 
         logger.info("文字发布任务完成", "Text publishing completed")
 

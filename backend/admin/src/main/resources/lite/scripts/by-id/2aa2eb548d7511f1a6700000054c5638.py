@@ -420,8 +420,9 @@ class TikTokLiveNurturing:
         self.driver.start_deadline(self.run_seconds)
         room_num = 0
         search_idx = 0
-        self.driver.record("直播养号", subject="、".join(self.search_keywords_list),
-                          result=f"开始按搜索词浏览直播，计划运行 {self.run_seconds} 秒")
+        self.driver.record(("直播养号", "live nurturing"), subject="、".join(self.search_keywords_list),
+                          result=(f"开始按搜索词浏览直播，计划运行 {self.run_seconds} 秒",
+                                  f"start browsing live rooms by keyword, planned {self.run_seconds}s"))
         while True:
             if self.driver.expired:
                 logger.info("已达到设定的运行时长 {} 秒", "Reached set runtime {} seconds", self.run_seconds)
@@ -461,8 +462,9 @@ class TikTokLiveNurturing:
 
                     self._stay_in_live()
 
-                    self.driver.record("停留直播间", subject=search_word,
-                                  result=f"完成第 {room_num} 个直播间停留")
+                    self.driver.record(("停留直播间", "stay in live room"), subject=search_word,
+                                  result=(f"完成第 {room_num} 个直播间停留",
+                                          f"finished staying in live room #{room_num}"))
 
                     # 返回搜索结果列表，准备同一词下下一个直播间
                     if i < rooms_this_word - 1:
@@ -478,7 +480,8 @@ class TikTokLiveNurturing:
                 self._back_to_home()
                 self.driver.random_wait(5, 10)
 
-        self.driver.record("完成直播养号", result=f"共浏览 {room_num} 个直播间")
+        self.driver.record(("完成直播养号", "live nurturing finished"),
+                          result=(f"共浏览 {room_num} 个直播间", f"browsed {room_num} live rooms in total"))
 
         logger.info("=" * 60)
         logger.info("直播养号完成，共{} 个直播间", "Live nurturing completed, {} live rooms", room_num)

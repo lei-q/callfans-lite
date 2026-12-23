@@ -123,7 +123,7 @@ class BilibiliVideoPublisher:
             ).element
             next_btn.click()
             # 视频解析/预览生成耗时
-            self.driver.random_wait(8, 14)
+            self.driver.random_wait(30)
 
     def _fill_title(self):
         """填写稿件标题"""
