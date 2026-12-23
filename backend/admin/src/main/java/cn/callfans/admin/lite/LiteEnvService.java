@@ -237,6 +237,15 @@ public class LiteEnvService {
         } else {
             j.add("检测到已有运行时目录 " + venv + "，直接安装 / 修复依赖…");
         }
+        // 已有虚拟环境可能由 uv 等工具创建且没有 pip（uv venv 默认不装 pip），先补上
+        if (run(j, 60, runtime, py.toString(), "-m", "pip", "--version") != 0) {
+            j.add("当前 Python 虚拟环境没有 pip，正在初始化 pip…");
+            if (run(j, 180, runtime, py.toString(), "-m", "ensurepip", "--upgrade") != 0
+                    || run(j, 60, runtime, py.toString(), "-m", "pip", "--version") != 0) {
+                if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
+                throw new IllegalStateException("Python 虚拟环境缺少 pip 且初始化失败（详见日志）");
+            }
+        }
         // 3) 安装随包内置的 sma-autoui 加固 wheel（不联网下载框架本体），再用 pip 补齐第三方依赖
         Path wheel = PythonRuntimeInstaller.releaseBundledWheel(home, PythonRuntimeInstaller.target());
         if (wheel == null) {
