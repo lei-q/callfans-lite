@@ -44,3 +44,4 @@ nsis:
   runAfterFinish: true
   language: "2052"                         # 简体中文安装向导
   differentialPackage: false
+  include: build/installer.nsh              # 重建快捷方式并直接启动新版 exe，避免旧快捷方式失效弹窗

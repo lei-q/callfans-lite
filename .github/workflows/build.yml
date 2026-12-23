@@ -168,7 +168,23 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --force FETCH_HEAD
 
-      - uses: actions/download-artifact@v7
+      - name: 下载后端 jar
+        id: download_backend_jar
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: backend-jar
+          path: backend/admin/target
+
+      # GitHub artifact 服务偶发 ETIMEDOUT（Failed to ListArtifacts）；等待后重试一次
+      - name: 等待后重试下载后端 jar
+        if: steps.download_backend_jar.outcome == 'failure'
+        shell: bash
+        run: sleep 15
+
+      - name: 下载后端 jar（重试）
+        if: steps.download_backend_jar.outcome == 'failure'
+        uses: actions/download-artifact@v7
         with:
           name: backend-jar
           path: backend/admin/target
@@ -356,7 +372,24 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      - name: 下载安装包产物
+        id: download_installers
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: release
+
+      # GitHub artifact 服务偶发 ETIMEDOUT；等待后重试一次
+      - name: 等待后重试下载安装包产物
+        if: steps.download_installers.outcome == 'failure'
+        shell: bash
+        run: sleep 15
+
+      - name: 下载安装包产物（重试）
+        if: steps.download_installers.outcome == 'failure'
+        uses: actions/download-artifact@v7
         with:
           pattern: installer-*
           merge-multiple: true
