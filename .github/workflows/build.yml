@@ -170,18 +170,21 @@ jobs:
         run: |
           set -euo pipefail
           case "${{ matrix.id }}" in
-            win-x64)   pat='sma_autoui-1.5.0-cp312-cp312-win_amd64.whl' ;;
-            win-arm64) pat='sma_autoui-1.5.0-cp312-cp312-win_arm64.whl' ;;
-            mac-arm64) pat='sma_autoui-1.5.0-cp312-cp312-macosx_*_arm64.whl' ;;
-            mac-x64)   pat='sma_autoui-1.5.0-cp312-cp312-macosx_*_x86_64.whl' ;;
+            win-x64)   pats='sma_autoui-1.5.0-cp312-cp312-win_amd64.whl' ;;
+            win-arm64) pats='sma_autoui-1.5.0-cp312-cp312-win_arm64.whl' ;;
+            mac-arm64) pats='sma_autoui-1.5.0-cp312-cp312-macosx_*_arm64.whl sma_autoui-1.5.0-cp312-cp312-macosx_*_universal2.whl' ;;
+            mac-x64)   pats='sma_autoui-1.5.0-cp312-cp312-macosx_*_x86_64.whl sma_autoui-1.5.0-cp312-cp312-macosx_*_universal2.whl' ;;
           esac
           ls -lh sma_autoui/dist
           # macOS runner 的 /bin/bash 是 3.2，没有 compgen，改用可移植的 glob 判断
           found=""
-          for f in sma_autoui/dist/$pat; do
-            if [ -f "$f" ]; then found="$f"; break; fi
+          for pat in $pats; do
+            for f in sma_autoui/dist/$pat; do
+              if [ -f "$f" ]; then found="$f"; break; fi
+            done
+            if [ -n "$found" ]; then break; fi
           done
-          [ -n "$found" ] || { echo "没有缓存或生成预期 wheel：$pat"; exit 1; }
+          [ -n "$found" ] || { echo "没有缓存或生成预期 wheel：$pats"; exit 1; }
           echo "wheel: $found"
 
       - uses: actions/upload-artifact@v6
@@ -279,8 +282,8 @@ jobs:
           for pat in \
             'sma_autoui-1\.5\.0-cp312-cp312-win_amd64\.whl' \
             'sma_autoui-1\.5\.0-cp312-cp312-win_arm64\.whl' \
-            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_arm64\.whl' \
-            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_x86_64\.whl'; do
+            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_(arm64|universal2)\.whl' \
+            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_(x86_64|universal2)\.whl'; do
             grep -qE "BOOT-INF/classes/lite/python/${pat}" /tmp/jar.txt || { echo "jar 里缺少内置 uiauto wheel：${pat}"; exit 1; }
           done
           if grep -E '(^|/)(adb|adb\.exe|appium)$|platform-tools|node_modules/appium' /tmp/jar.txt; then echo "jar 里不应包含 adb / Appium"; exit 1; fi
