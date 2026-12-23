@@ -347,6 +347,7 @@ onBeforeUnmount(() => {
 .chip-grid {
   position: relative;
   height: 100%;
+  container-type: inline-size;
   /* 与上方筛选/按钮左缘对齐，不再额外缩进 */
   padding: 4px 0 8px;
   overflow: auto;
@@ -405,6 +406,7 @@ onBeforeUnmount(() => {
 
 .chip-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: flex-start;
   margin-bottom: 8px;
@@ -424,13 +426,12 @@ onBeforeUnmount(() => {
 }
 
 .slot-row {
-  /* 默认自适应：和原来一样按可用宽度换行，卡片固定 188px */
+  /* 自适应：宽度足够时与芯片信息卡并排；右侧详情栏打开导致网格变窄时自动换到芯片卡下方 */
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 280px;
   flex-wrap: wrap;
   gap: 8px;
-  width: 100%;
-  min-width: 0;
+  min-width: min(280px, 100%);
   align-content: flex-start;
 }
 
@@ -447,6 +448,27 @@ onBeforeUnmount(() => {
   width: 100%;
   min-width: 0;
   max-width: none;
+}
+
+/* 右侧详情栏打开后网格可用宽度变窄：固定列数也改为换行布局，避免卡片被裁掉/遮挡 */
+@container (max-width: 560px) {
+  .slot-row.is-fixed {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .slot-row.is-fixed :deep(.device-card) {
+    flex: 0 0 auto;
+    width: min(188px, 100%);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .slot-row:not(.is-fixed) :deep(.device-card) {
+    width: min(188px, 100%);
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 
 .collapse-placeholder {
