@@ -176,7 +176,13 @@ jobs:
             mac-x64)   pat='sma_autoui-1.5.0-cp312-cp312-macosx_*_x86_64.whl' ;;
           esac
           ls -lh sma_autoui/dist
-          compgen -G "sma_autoui/dist/$pat" >/dev/null || { echo "没有缓存或生成预期 wheel：$pat"; exit 1; }
+          # macOS runner 的 /bin/bash 是 3.2，没有 compgen，改用可移植的 glob 判断
+          found=""
+          for f in sma_autoui/dist/$pat; do
+            if [ -f "$f" ]; then found="$f"; break; fi
+          done
+          [ -n "$found" ] || { echo "没有缓存或生成预期 wheel：$pat"; exit 1; }
+          echo "wheel: $found"
 
       - uses: actions/upload-artifact@v6
         with:
