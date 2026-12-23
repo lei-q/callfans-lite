@@ -180,6 +180,16 @@ public class LiteEnvService {
         List<String> appiumCmd = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
         if (appiumCmd == null) throw new IllegalStateException("安装后没有找到 appium 可执行入口（node_modules/appium/package.json 或 .bin）");
         Files.createDirectories(AppiumRuntime.appiumHome(home));
+        if (AppiumRuntime.driverInstalled(home) && !AppiumRuntime.driverCompatible(home)) {
+            j.add("检测到不兼容的 UiAutomator2 驱动，先卸载…");
+            List<String> un = AppiumRuntime.commandWith(home, "driver", "uninstall", "uiautomator2");
+            if (un == null || run(j, 300, prefix, un.toArray(new String[0])) != 0 || AppiumRuntime.driverInstalled(home)) {
+                AppiumRuntime.removeDriverFiles(home);
+                j.add("已清理不兼容的驱动目录");
+            }
+            if (AppiumRuntime.driverInstalled(home))
+                throw new IllegalStateException("清理不兼容的 UiAutomator2 驱动失败（详见日志）");
+        }
         boolean driverOk = false;
         for (String reg : registries) {
             j.add("安装 UiAutomator2 驱动（源：" + reg + "）…");

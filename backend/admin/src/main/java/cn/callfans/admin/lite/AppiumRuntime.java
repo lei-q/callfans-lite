@@ -59,6 +59,26 @@ final class AppiumRuntime {
         return false;
     }
 
+    /**
+     * 强制清理当前 APPIUM_HOME 里的 uiautomator2 驱动文件与扩展清单（CLI 卸载失败时的兜底）。
+     * 仅删除驱动目录，不动 Appium 服务端与其它文件。
+     */
+    static void removeDriverFiles(Path home) {
+        Path dir = driverDir(home);
+        if (Files.exists(dir)) {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (Exception ignored) { }
+                });
+            } catch (Exception ignored) { }
+        }
+        for (Path manifest : new Path[]{
+                appiumHome(home).resolve("extensions.yaml"),
+                appiumHome(home).resolve("node_modules").resolve(".cache").resolve("appium").resolve("extensions.yaml")}) {
+            try { Files.deleteIfExists(manifest); } catch (Exception ignored) { }
+        }
+    }
+
     private static String packageVersion(Path pkgDir) {
         try {
             JsonNode root = JSON.readTree(Files.readString(pkgDir.resolve("package.json"), StandardCharsets.UTF_8));

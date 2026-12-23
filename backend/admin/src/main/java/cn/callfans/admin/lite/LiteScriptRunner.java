@@ -385,43 +385,63 @@ public class LiteScriptRunner {
     /** 缺少 UiAutomator2 驱动时自动补装（已有旧版本运行目录升级上来时常见）；返回 null=成功。 */
     String ensureAppiumDriver() {
         if (AppiumRuntime.driverCompatible(home)) return null;
-        List<String> base = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
-        if (base == null) return "Appium 缺少 UiAutomator2 驱动，且找不到 Appium 可执行入口";
         try {
             Files.createDirectories(home.resolve("logs"));
             Files.createDirectories(AppiumRuntime.appiumHome(home));
         } catch (Exception ex) {
             return "准备 Appium 驱动目录失败：" + ex.getMessage();
         }
-        log.warn("Appium 缺少 UiAutomator2 驱动，自动安装…");
+        // 已安装但版本不兼容（例如被装上了要求 Appium 4 的新版驱动）时，Appium CLI 会拒绝重复安装，必须先卸载
+        if (AppiumRuntime.driverInstalled(home)) {
+            log.warn("检测到不兼容的 UiAutomator2 驱动，先卸载…");
+            List<String> un = AppiumRuntime.commandWith(home, "driver", "uninstall", "uiautomator2");
+            if (un == null || runAppiumCli(un, null, 120) != 0 || AppiumRuntime.driverInstalled(home)) {
+                AppiumRuntime.removeDriverFiles(home);
+            }
+            if (AppiumRuntime.driverInstalled(home)) {
+                return "清理不兼容的 UiAutomator2 驱动失败，见 " + home.resolve("logs/appium.log");
+            }
+        }
+        List<String> base = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
+        if (base == null) return "Appium 缺少 UiAutomator2 驱动，且找不到 Appium 可执行入口";
+        log.warn("Appium 缺少兼容的 UiAutomator2 驱动，自动安装…");
         String[] registries = {"https://registry.npmmirror.com", "https://registry.npmjs.org"};
         for (String reg : registries) {
-            Process p = null;
-            try {
-                ProcessBuilder pb = new ProcessBuilder(base)
-                        .directory(AppiumRuntime.appiumDir(home).toFile())
-                        .redirectErrorStream(true)
-                        .redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("logs/appium.log").toFile()));
-                Map<String, String> e = pb.environment();
-                e.put("APPIUM_HOME", AppiumRuntime.appiumHome(home).toString());
-                e.put("PATH", childPath());
-                e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
-                e.put("npm_config_registry", reg);
-                p = pb.start();
-                boolean done = p.waitFor(300, TimeUnit.SECONDS);
-                if (!done) {
-                    p.descendants().forEach(ProcessHandle::destroy);
-                    p.destroyForcibly();
-                } else if (p.exitValue() == 0 && AppiumRuntime.driverCompatible(home)) {
-                    log.info("UiAutomator2 驱动自动安装完成（源：{}）", reg);
-                    return null;
-                }
-            } catch (Exception ex) {
-                log.warn("自动安装 UiAutomator2 驱动失败（{}）：{}", reg, ex.getMessage());
-                if (p != null) p.destroyForcibly();
+            int rc = runAppiumCli(base, reg, 300);
+            if (rc == 0 && AppiumRuntime.driverCompatible(home)) {
+                log.info("UiAutomator2 驱动自动安装完成（源：{}）", reg);
+                return null;
             }
         }
         return "Appium 缺少 UiAutomator2 驱动，自动安装失败，见 " + home.resolve("logs/appium.log");
+    }
+
+    /** 以正确的 APPIUM_HOME / PATH / npm 源执行 Appium CLI，输出追加到 logs/appium.log。返回退出码，超时/异常为 -1。 */
+    private int runAppiumCli(List<String> cmd, String registry, int timeoutSec) {
+        Process p = null;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(cmd)
+                    .directory(AppiumRuntime.appiumDir(home).toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("logs/appium.log").toFile()));
+            Map<String, String> e = pb.environment();
+            e.put("APPIUM_HOME", AppiumRuntime.appiumHome(home).toString());
+            e.put("PATH", childPath());
+            e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
+            if (registry != null) e.put("npm_config_registry", registry);
+            p = pb.start();
+            boolean done = p.waitFor(timeoutSec, TimeUnit.SECONDS);
+            if (!done) {
+                p.descendants().forEach(ProcessHandle::destroy);
+                p.destroyForcibly();
+                return -1;
+            }
+            return p.exitValue();
+        } catch (Exception ex) {
+            log.warn("运行 Appium CLI 失败：{}", ex.getMessage());
+            if (p != null) p.destroyForcibly();
+            return -1;
+        }
     }
 
     /** 网络设备（ip:port）先在 Lite 专用 adb server 上连接；USB 设备不需要 */
