@@ -307,8 +307,8 @@ public class LiteScriptRunner {
     private final Object appiumLock = new Object();
     private final java.util.concurrent.atomic.AtomicInteger sysPort = new java.util.concurrent.atomic.AtomicInteger();
 
-    private String adbExe() { var a = adbProvider.getIfAvailable(); return a == null ? null : a.locateAdb(); }
-    private int adbPort() { var a = adbProvider.getIfAvailable(); return a == null ? 5037 : a.dedicatedPort(); }
+    private String adbExe() { var a = adbProvider == null ? null : adbProvider.getIfAvailable(); return a == null ? null : a.locateAdb(); }
+    private int adbPort() { var a = adbProvider == null ? null : adbProvider.getIfAvailable(); return a == null ? 5037 : a.dedicatedPort(); }
 
     /** PATH：随包/下载的 adb、常见 node 位置（桌面应用启动时没有登录 shell 的 PATH） */
     private String childPath() {
@@ -336,8 +336,22 @@ public class LiteScriptRunner {
 
     /** 确保本机 Appium 在跑（没有就用 ~/.callfans/runtime/appium 里装好的启动）；返回 null=就绪，否则是可读的原因 */
     String ensureAppium() {
-        if (appiumReady()) return null;
+        if (appiumReady() && AppiumRuntime.driverInstalled(home)) return null;
         synchronized (appiumLock) {
+            // Appium 2 只安装服务端时无法创建 Android 会话，必须先确保 UiAutomator2 驱动在当前 APPIUM_HOME 中
+            if (!AppiumRuntime.driverInstalled(home)) {
+                String err = ensureAppiumDriver();
+                if (err != null) return err;
+                // 如果 Appium 是本进程之前启动的，重启以加载新安装的驱动
+                if (appium != null && appium.isAlive()) {
+                    appium.descendants().forEach(ProcessHandle::destroy);
+                    appium.destroy();
+                    appium = null;
+                    for (int i = 0; i < 10 && appiumReady(); i++) {
+                        try { Thread.sleep(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                    }
+                }
+            }
             if (appiumReady()) return null;
             List<String> appiumCmd = AppiumRuntime.commandWith(home, "--address", "127.0.0.1",
                     "--port", String.valueOf(java.net.URI.create(appiumUrl).getPort()), "--base-path", "/wd/hub");
@@ -352,11 +366,13 @@ public class LiteScriptRunner {
                 Path link = sdk.resolve(Path.of(adb).getFileName());
                 if (!Files.exists(link)) Files.createSymbolicLink(link, Path.of(adb));
                 Files.createDirectories(home.resolve("logs"));
+                Files.createDirectories(AppiumRuntime.appiumHome(home));
                 ProcessBuilder pb = new ProcessBuilder(appiumCmd)
                         .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("logs/appium.log").toFile()));
                 Map<String, String> e = pb.environment();
-                e.put("APPIUM_HOME", home.resolve("runtime/appium/home").toString());
+                e.put("APPIUM_HOME", AppiumRuntime.appiumHome(home).toString());
                 e.put("PATH", childPath());
+                e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
                 e.put("ANDROID_HOME", home.resolve("runtime/sdk").toString()); e.put("ANDROID_SDK_ROOT", home.resolve("runtime/sdk").toString());
                 e.put("ANDROID_ADB_SERVER_PORT", String.valueOf(adbPort()));
                 appium = pb.start();
@@ -364,6 +380,48 @@ public class LiteScriptRunner {
                 return "Appium 启动失败，见 " + home.resolve("logs/appium.log");
             } catch (Exception ex) { return "Appium 启动异常：" + ex.getMessage(); }
         }
+    }
+
+    /** 缺少 UiAutomator2 驱动时自动补装（已有旧版本运行目录升级上来时常见）；返回 null=成功。 */
+    String ensureAppiumDriver() {
+        if (AppiumRuntime.driverInstalled(home)) return null;
+        List<String> base = AppiumRuntime.commandWith(home, "driver", "install", "uiautomator2");
+        if (base == null) return "Appium 缺少 UiAutomator2 驱动，且找不到 Appium 可执行入口";
+        try {
+            Files.createDirectories(home.resolve("logs"));
+            Files.createDirectories(AppiumRuntime.appiumHome(home));
+        } catch (Exception ex) {
+            return "准备 Appium 驱动目录失败：" + ex.getMessage();
+        }
+        log.warn("Appium 缺少 UiAutomator2 驱动，自动安装…");
+        String[] registries = {"https://registry.npmmirror.com", "https://registry.npmjs.org"};
+        for (String reg : registries) {
+            Process p = null;
+            try {
+                ProcessBuilder pb = new ProcessBuilder(base)
+                        .directory(AppiumRuntime.appiumDir(home).toFile())
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.appendTo(home.resolve("logs/appium.log").toFile()));
+                Map<String, String> e = pb.environment();
+                e.put("APPIUM_HOME", AppiumRuntime.appiumHome(home).toString());
+                e.put("PATH", childPath());
+                e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
+                e.put("npm_config_registry", reg);
+                p = pb.start();
+                boolean done = p.waitFor(300, TimeUnit.SECONDS);
+                if (!done) {
+                    p.descendants().forEach(ProcessHandle::destroy);
+                    p.destroyForcibly();
+                } else if (p.exitValue() == 0 && AppiumRuntime.driverInstalled(home)) {
+                    log.info("UiAutomator2 驱动自动安装完成（源：{}）", reg);
+                    return null;
+                }
+            } catch (Exception ex) {
+                log.warn("自动安装 UiAutomator2 驱动失败（{}）：{}", reg, ex.getMessage());
+                if (p != null) p.destroyForcibly();
+            }
+        }
+        return "Appium 缺少 UiAutomator2 驱动，自动安装失败，见 " + home.resolve("logs/appium.log");
     }
 
     /** 网络设备（ip:port）先在 Lite 专用 adb server 上连接；USB 设备不需要 */

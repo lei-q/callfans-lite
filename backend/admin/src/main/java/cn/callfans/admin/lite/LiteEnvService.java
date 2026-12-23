@@ -75,11 +75,18 @@ public class LiteEnvService {
                 "https://nodejs.org/zh-cn/download"));
         // appium
         Path entry = AppiumRuntime.entry(home);
-        boolean local = AppiumRuntime.installed(home);
+        boolean localPkg = AppiumRuntime.installed(home);
+        boolean driver = AppiumRuntime.driverInstalled(home);
+        boolean local = localPkg && driver;
         boolean running = !local && appiumRunning();
         String av = entry == null ? "" : pkgVersion(home.resolve("runtime/appium/node_modules/appium/package.json"));
+        String appiumDetail;
+        if (local) appiumDetail = entry.toString();
+        else if (localPkg) appiumDetail = "Appium 已安装，但缺少 UiAutomator2 驱动，请重新安装或执行任务时自动补装";
+        else if (running) appiumDetail = "检测到已在 " + appiumUrl + " 运行的 Appium";
+        else appiumDetail = "执行脚本任务需要";
         out.add(new Item("appium", "Appium", true, local || running, av,
-                local ? entry.toString() : running ? "检测到已在 " + appiumUrl + " 运行的 Appium" : "执行脚本任务需要",
+                appiumDetail,
                 !(local || running) && node != null,
                 node == null ? "先安装 Node.js，再回来点「下载安装」。" : "点「下载安装」自动安装 Appium 2 和 UiAutomator2 驱动（约 100MB，需要联网，几分钟）。",
                 "https://appium.io/docs/zh/latest/quickstart/install/"));
@@ -171,9 +178,15 @@ public class LiteEnvService {
         if (!ok) throw new IllegalStateException("npm 安装 Appium 失败（网络或权限问题，详见日志）");
         List<String> appiumCmd = AppiumRuntime.commandWith(home, "driver", "install", "uiautomator2");
         if (appiumCmd == null) throw new IllegalStateException("安装后没有找到 appium 可执行入口（node_modules/appium/package.json 或 .bin）");
-        j.add("安装 UiAutomator2 驱动…");
-        if (run(j, 900, prefix, appiumCmd.toArray(new String[0])) != 0)
-            throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");
+        Files.createDirectories(AppiumRuntime.appiumHome(home));
+        boolean driverOk = false;
+        for (String reg : registries) {
+            j.add("安装 UiAutomator2 驱动（源：" + reg + "）…");
+            if (run(j, 900, prefix, Map.of("npm_config_registry", reg), appiumCmd.toArray(new String[0])) == 0
+                    && AppiumRuntime.driverInstalled(home)) { driverOk = true; break; }
+            j.add("这个源失败了，换下一个…");
+        }
+        if (!driverOk) throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");
     }
 
     private void installNode(Job j, String source) throws Exception {
@@ -236,11 +249,16 @@ public class LiteEnvService {
     }
 
     private int run(Job j, int timeoutSec, Path dir, String... cmd) throws Exception {
+        return run(j, timeoutSec, dir, Map.of(), cmd);
+    }
+
+    private int run(Job j, int timeoutSec, Path dir, Map<String, String> extraEnv, String... cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true);
         Map<String, String> e = pb.environment();
         e.put("PATH", path());
-        e.put("APPIUM_HOME", home.resolve("runtime/appium/home").toString());
+        e.put("APPIUM_HOME", AppiumRuntime.appiumHome(home).toString());
         e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
+        e.putAll(extraEnv);
         e.put("PIP_CACHE_DIR", home.resolve("runtime/pip-cache").toString());
         e.put("PIP_DISABLE_PIP_VERSION_CHECK", "1");
         e.put("PYTHONUNBUFFERED", "1");

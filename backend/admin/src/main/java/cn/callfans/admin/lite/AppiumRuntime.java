@@ -26,6 +26,17 @@ final class AppiumRuntime {
         return home.resolve("runtime").resolve("appium");
     }
 
+    /** Appium 扩展（驱动）目录：安装与运行时统一使用该 APPIUM_HOME。 */
+    static Path appiumHome(Path home) {
+        return appiumDir(home).resolve("home");
+    }
+
+    /** UiAutomator2 驱动是否已装到当前 APPIUM_HOME（Appium 2 驱动包名固定为 appium-uiautomator2-driver）。 */
+    static boolean driverInstalled(Path home) {
+        return Files.isRegularFile(appiumHome(home)
+                .resolve("node_modules").resolve("appium-uiautomator2-driver").resolve("package.json"));
+    }
+
     static Path node(Path home) {
         Path bundled = NodeRuntimeInstaller.nodeExecutable(home.resolve("runtime").resolve("node"));
         if (bundled != null) return bundled;

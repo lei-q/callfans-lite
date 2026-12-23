@@ -57,6 +57,9 @@ class LiteEnvServiceTest {
         Files.createDirectories(home.resolve("runtime/appium/node_modules/appium"));
         Files.writeString(home.resolve("runtime/appium/node_modules/appium/package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
         Files.writeString(home.resolve("runtime/appium/node_modules/appium/index.js"), "console.log('appium');\n");
+        Path driver = home.resolve("runtime/appium/home/node_modules/appium-uiautomator2-driver/package.json");
+        Files.createDirectories(driver.getParent());
+        Files.writeString(driver, "{\"name\":\"appium-uiautomator2-driver\"}");
         Path node = home.resolve("runtime/node/bin/node");
         Files.createDirectories(node.getParent());
         Files.writeString(node, "#!/bin/sh\n");
@@ -73,6 +76,22 @@ class LiteEnvServiceTest {
         assertTrue(appium.installed());
         assertEquals("2.11.5", appium.version());
         assertTrue(items.stream().filter(i -> i.key().equals("python")).findFirst().orElseThrow().installed());
+    }
+
+    @Test
+    void reportsAppiumNotInstalledWhenDriverMissing(@TempDir Path home) throws Exception {
+        Path pkg = home.resolve("runtime/appium/node_modules/appium");
+        Files.createDirectories(pkg);
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(pkg.resolve("index.js"), "console.log('appium');\n");
+        Path node = home.resolve("runtime/node/bin/node");
+        Files.createDirectories(node.getParent());
+        Files.writeString(node, "#!/bin/sh\n");
+        node.toFile().setExecutable(true);
+        var appium = svc(home, null, "").check().stream().filter(i -> i.key().equals("appium")).findFirst().orElseThrow();
+        assertFalse(appium.installed(), "缺少 UiAutomator2 驱动不能算 Appium 已就绪");
+        assertTrue(appium.detail().contains("UiAutomator2"));
+        assertTrue(appium.canInstall());
     }
 
     @Test

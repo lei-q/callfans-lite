@@ -53,4 +53,13 @@ class AppiumRuntimeTest {
         assertNull(AppiumRuntime.command(home));
         assertNull(AppiumRuntime.entry(home));
     }
+
+    @Test
+    void detectsUiautomator2DriverUnderAppiumHome(@TempDir Path home) throws Exception {
+        assertFalse(AppiumRuntime.driverInstalled(home));
+        Path driver = AppiumRuntime.appiumHome(home).resolve("node_modules/appium-uiautomator2-driver/package.json");
+        Files.createDirectories(driver.getParent());
+        Files.writeString(driver, "{\"name\":\"appium-uiautomator2-driver\"}", StandardCharsets.UTF_8);
+        assertTrue(AppiumRuntime.driverInstalled(home));
+    }
 }

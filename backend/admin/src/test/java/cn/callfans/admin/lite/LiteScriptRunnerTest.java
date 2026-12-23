@@ -35,4 +35,22 @@ class LiteScriptRunnerTest {
     void returnsNullWhenScriptMissing(@TempDir Path home) {
         assertNull(runner(home).resolveScript("ffffffffffffffffffffffffffffffff"));
     }
+
+    @Test
+    void autoInstallsMissingUiautomator2Driver(@TempDir Path home) throws Exception {
+        Path node = home.resolve("runtime/node/bin/node");
+        Files.createDirectories(node.getParent());
+        Files.writeString(node, "#!/bin/sh\necho \"$@\"\nmkdir -p \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\"\nprintf '{}' > \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver/package.json\"\nexit 0\n");
+        node.toFile().setExecutable(true);
+        Path pkg = home.resolve("runtime/appium/node_modules/appium");
+        Files.createDirectories(pkg);
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(pkg.resolve("index.js"), "console.log('appium');\n");
+
+        LiteScriptRunner r = runner(home);
+        assertFalse(AppiumRuntime.driverInstalled(home));
+        assertNull(r.ensureAppiumDriver());
+        assertTrue(AppiumRuntime.driverInstalled(home), "应自动安装到 runtime/appium/home 下");
+        assertTrue(Files.readString(home.resolve("logs/appium.log")).contains("driver install uiautomator2"));
+    }
 }
