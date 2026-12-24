@@ -235,6 +235,7 @@ public class TaskExecutorService {
      * @param slotAdmitted true 表示调用方已完成准入并预占槽位，这里不再重复准入
      */
     public void execute(SystemTaskMessageDTO msg, MobileDevice device, ApplicationManagement app, boolean slotAdmitted) {
+        ensureTaskLogId(msg, device);
         // 0) 槽位准入（快速决策 + 预占槽位），非派发入口统一在此完成
         if (!slotAdmitted) {
             SlotAdmissionService.AdmissionResult admission;
@@ -602,6 +603,15 @@ public class TaskExecutorService {
             log.warn("enqueue: SystemTask 为空, 跳过入队, deviceIp={}", device != null ? device.getDeviceIp() : null);
             return;
         }
+        // 防御：SQLite 批量保存任务日志时曾出现实体 id 为空，导致 BoardQueueService 因 logId 为空跳过入队，
+        // 任务却已被置成 IN_QUEUE 永不执行。入队前再按 systemTaskId 回查补齐一次。
+        ensureTaskLogId(msg, device);
+        if (msg.getSystemTaskLog() != null && StrUtil.isBlank(msg.getSystemTaskLog().getId())) {
+            log.error("enqueue: SystemTaskLog 缺少 id, 拒绝入队并置 FAIL, systemTaskId={}, deviceId={}",
+                    st.getId(), msg.getDeviceId());
+            markSlotAcquireFailed(msg, device, "任务日志ID缺失，无法进入执行队列");
+            return;
+        }
         // ★ 修复（取消后再入队的竞态）：
         //   TaskScheduled.scanToDoTask 在 cancelTask 之前已经 leftPop 出 L2 缓存，
         //   cancel 的 evictCaches 找不到（被弹走了）→ no-op；
@@ -782,6 +792,40 @@ public class TaskExecutorService {
         } catch (Exception e) {
             // 通知失败不影响主流程
             log.warn("任务通知发送失败(不影响主流程), scene={}, err={}", scene, e.getMessage());
+        }
+    }
+
+    /**
+     * 确保消息里的 SystemTaskLog 带有数据库主键 id。
+     * <p>
+     * SQLite 下 MyBatis-Plus 的批量插入不会把自增主键回填到实体，logId 为空会让
+     * {@link BoardQueueService#enqueue} 直接跳过入队，任务永久停在“队列中”。
+     * 这里按 systemTaskId + deviceId 从数据库回查并补全。
+     */
+    private void ensureTaskLogId(SystemTaskMessageDTO msg, MobileDevice device) {
+        if (msg == null) return;
+        SystemTaskLog taskLog = msg.getSystemTaskLog();
+        if (taskLog == null || StrUtil.isNotBlank(taskLog.getId())) return;
+        SystemTask st = msg.getSystemTask();
+        if (st == null || StrUtil.isBlank(st.getId())) return;
+        try {
+            String deviceId = StrUtil.isNotBlank(taskLog.getDeviceId()) ? taskLog.getDeviceId()
+                    : (device != null && device.getId() != null ? String.valueOf(device.getId()) : msg.getDeviceId());
+            LambdaQueryWrapper<SystemTaskLog> wrapper = new LambdaQueryWrapper<SystemTaskLog>()
+                    .eq(SystemTaskLog::getSystemTaskId, st.getId());
+            if (StrUtil.isNotBlank(deviceId)) {
+                wrapper.eq(SystemTaskLog::getDeviceId, deviceId);
+            }
+            wrapper.orderByDesc(SystemTaskLog::getId).last("LIMIT 1");
+            List<SystemTaskLog> logs = systemTaskLogService.list(wrapper);
+            if (logs != null && !logs.isEmpty() && logs.get(0) != null && StrUtil.isNotBlank(logs.get(0).getId())) {
+                taskLog.setId(logs.get(0).getId());
+                msg.setSystemTaskLog(taskLog);
+                log.info("回填缺失的任务日志ID, systemTaskId={}, logId={}, deviceId={}",
+                        st.getId(), taskLog.getId(), deviceId);
+            }
+        } catch (Exception e) {
+            log.warn("回填缺失的任务日志ID失败, systemTaskId={}, err={}", st.getId(), e.getMessage());
         }
     }
 

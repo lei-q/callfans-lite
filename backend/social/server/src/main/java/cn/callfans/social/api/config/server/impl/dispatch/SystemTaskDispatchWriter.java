@@ -173,8 +173,10 @@ public class SystemTaskDispatchWriter {
                 mobileDevice = mobileDeviceService.getById(pkParsed);
             }
             if (mobileDevice == null) {
-                mobileDevice = mobileDeviceService.getOne(
-                        new LambdaQueryWrapper<MobileDevice>().eq(MobileDevice::getDeviceCode, deviceId));
+                List<MobileDevice> byCode = mobileDeviceService.list(
+                        new LambdaQueryWrapper<MobileDevice>().eq(MobileDevice::getDeviceCode, deviceId)
+                                .orderByAsc(MobileDevice::getId).last("LIMIT 1"));
+                mobileDevice = CollUtil.isEmpty(byCode) ? null : byCode.get(0);
             }
             if (mobileDevice == null || mobileDevice.getId() == null) {
                 log.debug("applyDeviceFirstGroup: 设备不存在, deviceId={}", deviceId);

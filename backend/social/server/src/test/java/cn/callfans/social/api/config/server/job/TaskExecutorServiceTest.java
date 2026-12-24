@@ -570,6 +570,30 @@ class TaskExecutorServiceTest {
     }
 
     @Test
+    @DisplayName("enqueue - SystemTaskLog 缺 id 时按 systemTaskId 回填，避免队列因 logId 为空跳过入队")
+    void enqueue_backfillsMissingTaskLogId() {
+        MobileDevice device = mockDevice(1L);
+        SystemTaskMessageDTO msg = mockSystemTaskMsg("t1", 100L);
+        msg.getSystemTaskLog().setId(null);
+        msg.getSystemTaskLog().setDeviceId("100");
+
+        SystemTaskLog persisted = new SystemTaskLog();
+        persisted.setId("888");
+        persisted.setDeviceId("100");
+        when(systemTaskLogService.list(any(Wrapper.class))).thenReturn(List.of(persisted));
+        when(taskService.updateById(any(SystemTask.class))).thenReturn(true);
+        when(systemTaskLogService.updateById(any(SystemTaskLog.class))).thenReturn(true);
+
+        executor.enqueue(msg, device, ProjectAccountStatusEnum.QUEUE);
+
+        assertEquals("888", msg.getSystemTaskLog().getId());
+        verify(boardQueueService).enqueue(eq("192.168.1.10"), eq(msg),
+                any(cn.callfans.social.api.config.api.enums.TaskQueueReasonEnum.class), any());
+        verify(taskService, never()).updateById(org.mockito.ArgumentMatchers.argThat(
+                t -> t != null && t.getTaskStatus() == TaskStatusEnum.FAIL));
+    }
+
+    @Test
     @DisplayName("enqueue - EXCEPTION 设备池不覆盖")
     void enqueue_exceptionPoolStatus_shouldNotOverride() {
         MobileDevice device = mockDevice(1L);

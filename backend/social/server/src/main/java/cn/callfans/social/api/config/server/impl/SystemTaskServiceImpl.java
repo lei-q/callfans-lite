@@ -792,8 +792,9 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                     MobileDevice firstOnlineDevice = onlineDevices.stream()
                             .filter(d -> firstOnlinePk.equals(d.getId()))
                             .findFirst().orElse(null);
-                    if (firstOnlineDevice != null && StrUtil.isNotBlank(firstOnlineDevice.getDeviceCode())) {
-                        systemTaskWriter.applyDeviceFirstGroup(systemTask, firstOnlineDevice.getDeviceCode());
+                    if (firstOnlineDevice != null) {
+                        // 传设备主键 PK，避免按 deviceCode 反查时命中多条同名设备抛 TooManyResultsException
+                        systemTaskWriter.applyDeviceFirstGroup(systemTask, String.valueOf(firstOnlineDevice.getId()));
                     }
                 }
                 this.updateById(systemTask);
@@ -820,6 +821,10 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
 
                 // 批量保存任务日志
                 systemTaskLogService.saveOrUpdateBatch(systemTaskLogs);
+                // SQLite 批量插入（MyBatis-Plus saveOrUpdateBatch）不回填自增主键到实体，
+                // 必须按 systemTaskId 回查补全 log.id；否则下游消息 logId 为空会被队列拒绝，
+                // 任务状态停在 IN_QUEUE（队列中）但永远不会被派发执行。
+                backfillTaskLogIds(systemTask, systemTaskLogs);
 
                 //立即执行任务
                 if (!ignoredExcuNow) {
@@ -842,9 +847,9 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                             continue;
                         }
 
-                        // ★ 复用 applyDeviceFirstGroup：第一台离线设备写入分组后即停
-                        if (!offlineGroupApplied && StrUtil.isNotBlank(offlineDevice.getDeviceCode())) {
-                            systemTaskWriter.applyDeviceFirstGroup(systemTask, offlineDevice.getDeviceCode());
+                        // ★ 复用 applyDeviceFirstGroup：第一台离线设备写入分组后即停（传主键 PK）
+                        if (!offlineGroupApplied) {
+                            systemTaskWriter.applyDeviceFirstGroup(systemTask, String.valueOf(offlineDevice.getId()));
                             offlineGroupApplied = true;
                         }
 
@@ -870,6 +875,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                             log.warn("离线设备补齐账号绑定失败, deviceId={}", offlineDevice.getId(), e);
                         }
                         systemTaskLogService.save(pendingLog);
+                        // 单条 save 在 SQLite 下同样可能拿不到回填主键，统一回查补齐
+                        backfillTaskLogIds(systemTask, List.of(pendingLog));
 
                         // 构建执行参数
                         RunJobBody runJobBody = createRunJobBody(String.valueOf(offlineDevice.getId()), dynamicForm, taskDTO, systemTask);
@@ -954,6 +961,56 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
 
         return saveTaskAndExecute(taskDTO, false);
 
+    }
+
+    /**
+     * 回填任务日志主键 id。
+     * <p>
+     * SQLite + MyBatis-Plus 的 saveOrUpdateBatch 批量插入不会把数据库自增主键回填到实体对象，
+     * 导致后续 SystemTaskMessageDTO.systemTaskLog.id 为空：
+     * BoardQueueService.enqueue 以 logId 识别任务，logId 为空会直接跳过入队，任务就会永久停在
+     * “队列中”。这里按 systemTaskId 从库里回查并按 deviceId 对应回填。
+     */
+    private void backfillTaskLogIds(SystemTask systemTask, List<SystemTaskLog> logs) {
+        if (systemTask == null || StrUtil.isBlank(systemTask.getId()) || CollUtil.isEmpty(logs)) {
+            return;
+        }
+        boolean missing = logs.stream().anyMatch(l -> l != null && StrUtil.isBlank(l.getId()));
+        if (!missing) {
+            return;
+        }
+        try {
+            List<SystemTaskLog> persisted = systemTaskLogService.list(new LambdaQueryWrapper<SystemTaskLog>()
+                    .eq(SystemTaskLog::getSystemTaskId, systemTask.getId()));
+            if (CollUtil.isEmpty(persisted)) {
+                log.warn("回填任务日志ID失败: 未查到已保存日志, systemTaskId={}", systemTask.getId());
+                return;
+            }
+            Set<String> usedIds = new HashSet<>();
+            for (SystemTaskLog l : logs) {
+                if (l != null && StrUtil.isNotBlank(l.getId())) {
+                    usedIds.add(l.getId());
+                }
+            }
+            for (SystemTaskLog target : logs) {
+                if (target == null || StrUtil.isNotBlank(target.getId())) {
+                    continue;
+                }
+                SystemTaskLog match = persisted.stream()
+                        .filter(p -> p != null && StrUtil.isNotBlank(p.getId()) && !usedIds.contains(p.getId()))
+                        .filter(p -> Objects.equals(p.getDeviceId(), target.getDeviceId()))
+                        .findFirst()
+                        .orElseGet(() -> persisted.stream()
+                                .filter(p -> p != null && StrUtil.isNotBlank(p.getId()) && !usedIds.contains(p.getId()))
+                                .findFirst().orElse(null));
+                if (match != null) {
+                    target.setId(match.getId());
+                    usedIds.add(match.getId());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("回填任务日志ID异常, systemTaskId={}, err={}", systemTask.getId(), e.getMessage());
+        }
     }
 
     public SystemTask saveSystemTask(TaskDTO taskDTO, DynamicForm dynamicForm, ApplicationManagement applicationManagement) {
