@@ -117,7 +117,7 @@ tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `
 3. `macos-15-intel` 在你的账号/私有仓库下是否可用（Intel Mac 是计费 runner，倍率更高）。
 4. `windows-11-arm` 在私有仓库下是否可用；不可用就设 `WIN_ARM64_RUNNER=windows-latest` 走交叉打包。同时确认 `actions/setup-java` 能在 Windows arm64 上装 Zulu 17 aarch64（未实测）。
 5. **Windows 内置 Redis 5.0.14.1 与后端的兼容性**（Redisson、Lua）需要在 Windows 上实测，PLAN 的验证是 6.2.11。
-6. Windows 冒烟测试（`scripts/ci/smoke-install-win.ps1`）：静默安装到无空格临时目录（`/D=`），只检查预期目录的关键文件并执行内置 `java -version`；不做全盘递归扫描，Defender/事件日志只在失败时采集。已设为硬门禁（失败阻断），原生 Windows job（win-x64、win-arm64）都会执行，交叉打包时自动跳过。
+6. Windows 冒烟测试（`scripts/ci/smoke-install-win.ps1`）：静默安装（`/S`，使用默认 `LOCALAPPDATA\Programs` 目录，不传 `/D=`），只检查预期目录的关键文件并执行内置 `java -version`；不做全盘递归扫描，Defender/事件日志只在失败时采集。已设为硬门禁（失败阻断），原生 Windows job（win-x64、win-arm64）都会执行，交叉打包时自动跳过。
 7. 首次跑通后，到真机上验证 4 个安装包能启动（本机只验证了 mac arm64 的 dmg 能生成，未启动应用）。
 8. 如需正式分发：准备 Apple Developer ID 证书/公证凭据与 Windows 代码签名证书（第 5 节）。macOS 签名/公证流程**未实测**。
 

@@ -15,38 +15,32 @@ $sizeMB = [math]::Round((Get-Item -LiteralPath $installer).Length / 1MB, 1)
 Write-Host "安装包：$installer ($sizeMB MB)"
 if ($sizeMB -lt 50) { throw "安装包大小异常（$sizeMB MB）" }
 
-$tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
-$stage = Join-Path $tempBase "cf-lite-smoke"
-# NSIS 的 /D= 参数不能带引号，路径有空格会被截断：确保安装目录不含空格
-if ($stage -match '\s') { $stage = "C:\cf-lite-smoke" }
-if (Test-Path -LiteralPath $stage) {
-  Remove-Item -Recurse -Force -LiteralPath $stage -ErrorAction SilentlyContinue
-}
+$defaultDir = Join-Path $env:LOCALAPPDATA "Programs\CallFans Lite"
+$fallbackDir = Join-Path $env:LOCALAPPDATA "Programs\CallFans"
 
 $installerProcess = $null
 try {
-  Write-Host "静默安装到 $stage（120 秒超时）"
-  $installerProcess = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$stage" -PassThru
+  # 不带 /D：按安装器默认目录安装到 LOCALAPPDATA\Programs（系统盘 C:，路径含空格由 NSIS 自己处理），
+  # 避免 /D= 传参在静默安装下解析异常导致安装器崩溃
+  Write-Host "静默安装到默认目录（120 秒超时）"
+  $installerProcess = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
   if (-not $installerProcess.WaitForExit(120000)) {
     try { $installerProcess.Kill() } catch {}
     throw "安装程序 120 秒内未退出"
   }
-  Write-Host "安装程序退出码：$($installerProcess.ExitCode)"
-  if ($installerProcess.ExitCode -ne 0) { throw "安装程序退出码 $($installerProcess.ExitCode)" }
+  $exitCode = $installerProcess.ExitCode
+  Write-Host ("安装程序退出码：{0} (0x{1:X8})" -f $exitCode, $exitCode)
+  if ($exitCode -ne 0) { throw "安装程序退出码 $exitCode" }
 
-  # 优先检查 /D 指定目录；若安装器忽略了 /D，则只检查两个已知候选目录（不递归全盘）
-  $appExe = Join-Path $stage "CallFans Lite.exe"
+  # 只检查两个已知候选目录（不递归全盘）
+  $appExe = Join-Path $defaultDir "CallFans Lite.exe"
   $deadline = (Get-Date).AddSeconds(90)
   while (-not (Test-Path -LiteralPath $appExe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
   if (-not (Test-Path -LiteralPath $appExe)) {
-    foreach ($candidate in @(
-        (Join-Path $env:LOCALAPPDATA "Programs\CallFans Lite\CallFans Lite.exe"),
-        (Join-Path $env:LOCALAPPDATA "Programs\CallFans\CallFans Lite.exe")
-      )) {
-      if (Test-Path -LiteralPath $candidate) { $appExe = $candidate; break }
-    }
+    $candidate = Join-Path $fallbackDir "CallFans Lite.exe"
+    if (Test-Path -LiteralPath $candidate) { $appExe = $candidate }
   }
-  if (-not (Test-Path -LiteralPath $appExe)) { throw "安装后未找到 CallFans Lite.exe（已检查 $stage 与 LOCALAPPDATA\Programs 下两个候选目录）" }
+  if (-not (Test-Path -LiteralPath $appExe)) { throw "安装后未找到 CallFans Lite.exe（已检查 $defaultDir 与 $fallbackDir）" }
   $appDir = Split-Path -Parent $appExe
   Write-Host "安装目录：$appDir"
 
@@ -73,8 +67,11 @@ try {
   $failure = $_
   Write-Host "冒烟测试失败：$($_.Exception.Message)"
   Write-Host "---- 安装目录顶层"
-  if (Test-Path -LiteralPath $stage) {
-    Get-ChildItem -LiteralPath $stage -Force | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+  foreach ($dir in @($defaultDir, $fallbackDir)) {
+    if (Test-Path -LiteralPath $dir) {
+      Write-Host "[$dir]"
+      Get-ChildItem -LiteralPath $dir -Force | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+    }
   }
   if ($env:LOCALAPPDATA -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "Programs"))) {
     Write-Host "---- LOCALAPPDATA\Programs 下相关目录"
