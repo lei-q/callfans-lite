@@ -5,7 +5,7 @@
 #   CallFans-Lite-<版本>-mac-x64.dmg   CallFans-Lite-<版本>-mac-arm64.dmg
 #
 # 触发：push 到 main / pull_request / 手动（可填版本号）/ 推送 v* tag（创建 GitHub Release）。
-# 流程：version -> core（前端 + 后端，只构建一次）-> package（四个平台各打包一次）-> release（仅 tag）。
+# 流程：version -> core（前端 + 后端，只构建一次）-> package（四平台矩阵；PR 只跑 win-x64 + mac-arm64）-> release（仅 tag）。
 #
 # Runner 说明：
 #  - mac-arm64：macos-26（Apple 芯片；macos-15 队列长期紧张，曾多次排队十几分钟后被取消；macos-26 是当前 GitHub 托管 Arm64 标准标签）。
@@ -55,6 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      package_matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - id: v
         shell: bash
@@ -72,6 +73,27 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "非法版本号：$v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "版本：$v"
+
+      - id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WIN_ARM64_RUNNER: ${{ vars.WIN_ARM64_RUNNER }}
+        run: |
+          set -euo pipefail
+          # PR 只跑主平台（win-x64 + mac-arm64）省 runner 成本；main / tag / 手动运行四平台全量
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          entries = [
+              {"id": "mac-arm64", "family": "mac", "arch": "arm64", "runner": "macos-26"},
+              {"id": "mac-x64", "family": "mac", "arch": "x64", "runner": "macos-15-intel"},
+              {"id": "win-x64", "family": "win", "arch": "x64", "runner": "windows-latest"},
+              {"id": "win-arm64", "family": "win", "arch": "arm64", "runner": os.environ.get("WIN_ARM64_RUNNER") or "windows-11-arm"},
+          ]
+          if os.environ.get("EVENT_NAME") == "pull_request":
+              entries = [e for e in entries if e["id"] in ("mac-arm64", "win-x64")]
+          print("matrix=" + json.dumps(entries, separators=(",", ":")))
+          PY
 
   # ------------------------------------------------------------------ 前端 + 后端（平台无关，只构建一次）
   core:
@@ -94,6 +116,17 @@ jobs:
         with:
           node-version-file: frontend/.node-version   # 22.1.0；pnpm 版本由 scripts/build-frontend.sh 固定为 10.12.4
 
+      - name: 缓存 pnpm store
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.local/share/pnpm/store
+            ~/.cache/pnpm
+            ~/.npm/_npx
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
+
       - name: 构建前端并放入后端静态资源目录
         run: scripts/build-frontend.sh
 
@@ -102,9 +135,23 @@ jobs:
           distribution: temurin
           java-version: '17'
           architecture: x64
-          cache: maven
+
+      # 用独立命名空间的 cache key 重建 Maven 仓库缓存，避免旧 setup-java 缓存长期累积过期版本导致恢复很慢
+      - name: 缓存 Maven 本地仓库
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: m2-ubuntu-v1-${{ hashFiles('backend/**/pom.xml', 'backend/libs/stubs/**/pom.xml') }}
+          restore-keys: |
+            m2-ubuntu-v1-
 
       # com.gy:* 内部依赖不在 Maven Central（见 backend/libs/README.md、docs/CI-CD.md「阻塞点」）
+      - name: 缓存内部依赖仓库（com.gy:*）
+        uses: actions/cache@v5
+        with:
+          path: backend/libs/maven-repo
+          key: gy-tools-repo-${{ runner.os }}-${{ hashFiles('scripts/ci/fetch-private-deps.sh') }}-${{ vars.GY_TOOLS_ARCHIVE_SHA256 }}
+
       - name: 准备内部依赖（校验 SHA256）与 tools-oss 编译期桩
         env:
           GY_TOOLS_ARCHIVE_URL: ${{ vars.GY_TOOLS_ARCHIVE_URL }}
@@ -114,7 +161,7 @@ jobs:
 
       - name: 构建后端（跳过测试）
         working-directory: backend
-        run: mvn -B -ntp -T 1C -s ../.github/maven-settings.xml -DskipTests -pl admin -am package
+        run: mvn -B -ntp -T 1C -s ../.github/maven-settings.xml -Dmaven.artifact.threads=8 -DskipTests -pl admin -am package
 
       - name: 检查 jar（含前端、不含 tools-oss 与写死的凭据文件）
         run: |
@@ -147,11 +194,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { id: mac-arm64, family: mac, arch: arm64, runner: macos-26 }
-          - { id: mac-x64,   family: mac, arch: x64,   runner: macos-15-intel }
-          - { id: win-x64,   family: win, arch: x64,   runner: windows-latest }
-          - { id: win-arm64, family: win, arch: arm64, runner: "${{ vars.WIN_ARM64_RUNNER || 'windows-11-arm' }}" }
+        # version job 按事件生成：PR 只有 mac-arm64 + win-x64；其余事件四平台全量
+        include: ${{ fromJSON(needs.version.outputs.package_matrix) }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
       # 可选签名所需 secret 是否存在（secret 不能直接用在 step 的 if 里，经 env 中转）
@@ -308,47 +352,11 @@ jobs:
           Get-ChildItem dist -Filter 'CallFans-Lite-*-win-*.exe'
 
       - name: 静默安装冒烟测试（只检查文件布局与内置 java；与 main.js 查找路径一致）
-        # 交叉打包的 arm64 安装包在 x64 机器上无法运行 java，跳过；本步骤未经实测，失败只告警，请看日志后再决定是否收紧
+        # 交叉打包的 arm64 安装包在 x64 机器上无法运行内置 java，跳过；原生 Windows job 上失败即阻断（硬门禁）
         if: matrix.family == 'win' && !(matrix.arch == 'arm64' && runner.arch == 'X64')
-        continue-on-error: true
         shell: pwsh
-        run: |
-          $exe = Get-ChildItem dist -Filter "CallFans-Lite-$env:VERSION-win-${{ matrix.arch }}.exe" | Select-Object -First 1
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\CallFans Lite'
-          Write-Host "安装包：$($exe.FullName)  大小：$([math]::Round($exe.Length/1MB,1)) MB"
-          try {
-            # /D= 必须放最后且不加引号；固定安装目录，便于排查
-            $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
-            Write-Host "安装程序退出码：$($p.ExitCode)"
-            if ($p.ExitCode -ne 0) { throw "安装程序退出码 $($p.ExitCode)" }
-            # NSIS 可能把解压交给子进程，-Wait 提前返回：最多再等 5 分钟，直到主程序出现
-            $deadline = (Get-Date).AddMinutes(5)
-            while (-not (Test-Path (Join-Path $dir 'CallFans Lite.exe')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
-            Write-Host "---- 全盘搜索 CallFans Lite.exe"
-            foreach ($root in $env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:APPDATA, 'C:\Users') {
-              if ($root -and (Test-Path $root)) { Get-ChildItem $root -Filter 'CallFans Lite.exe' -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName } }
-            }
-            Write-Host "---- 仍在运行的安装相关进程"
-            Get-Process | Where-Object { $_.Name -match 'CallFans|Setup|nsis|7z' } | Format-Table Name, Id | Out-String | Write-Host
-            # 实际安装目录以主程序位置为准（实测在 Programs\CallFans，而不是 productName）
-            $found = Get-ChildItem $env:LOCALAPPDATA -Filter 'CallFans Lite.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $found) { throw "未找到 CallFans Lite.exe" }
-            $dir = $found.DirectoryName
-            Write-Host "实际安装目录：$dir"
-            foreach ($f in 'resources\backend\runtime\bin\java.exe', 'resources\backend\callfans-lite.jar', 'resources\backend\redis-server.exe', 'CallFans Lite.exe') {
-              if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
-            }
-            & (Join-Path $dir 'resources\backend\runtime\bin\java.exe') -version
-            if ($LASTEXITCODE -ne 0) { throw "内置 java 无法运行" }
-          } finally {
-            # 失败排查信息：安装目录内容、Defender 的拦截记录、近期应用崩溃事件
-            Write-Host "---- 安装目录（顶层）"
-            if (Test-Path $dir) { Get-ChildItem $dir | Format-Table Name, Length -AutoSize | Out-String | Write-Host } else { Write-Host "不存在：$dir" }
-            Write-Host "---- Defender 威胁记录"
-            try { Get-MpThreatDetection | Select-Object -First 10 | Format-List ThreatID, Resources, ActionSuccess | Out-String | Write-Host } catch { Write-Host "无法读取：$_" }
-            Write-Host "---- 近期应用崩溃事件"
-            try { Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1001} -MaxEvents 5 -ErrorAction Stop | Format-List TimeCreated, Message | Out-String | Write-Host } catch { Write-Host "无记录" }
-          }
+        timeout-minutes: 4
+        run: ./scripts/ci/smoke-install-win.ps1 -Version "$env:VERSION" -Arch "${{ matrix.arch }}"
 
       # ============================ 上传 ============================
       - name: 计算 SHA256
