@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { TaskLogRow, TaskRow } from '../../task-table-config';
 
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
