@@ -63,6 +63,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.gy.android.cmd.*;
 import com.gy.android.cmdexec.ExecResult;
 import com.gy.android.cmdexec.local.ExecLocal;
+import com.gy.oss.OssUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -73,6 +74,12 @@ import org.springframework.security.authentication.AuthenticationCredentialsNotF
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -168,6 +175,9 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
      */
     @Resource
     private CloudPhoneLocalAdbGuard cloudPhoneLocalAdbGuard;
+
+    @Resource
+    private OssUtil ossUtil;
 
     /**
      * 云机素材推送：走云平台开放平台的文件推送接口
@@ -1499,21 +1509,17 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
             JSONObject jsonObject = JSONUtil.parseObj(o);
             // 初始化文件时间
             LocalDateTime fileTime = LocalDateTime.now().plusSeconds(second);
+            String outPath = null;
             try {
                 String fileUrl = jsonObject.getStr("fileUrl");
                 String fileName = "IMG_".concat(String.valueOf(DateUtil.current()));
                 fileName = fileName.concat("." + StrUtil.subAfter(fileUrl, StrUtil.DOT, true));
 
-                // 替换文件url
-                String originalPath = "social/oss/view/";
-                fileUrl = fileUrl.replace(originalPath, minioAddress + StrUtil.SLASH + "social-media" + StrUtil.SLASH);
-
                 // 连接设备
                 ExecLocal.execCommand(new ConnectCmd(mobileDevice.getDeviceIp()));
 
-                // wget下载文件
-                String outPath = "/tmp/" + fileName;
-                ExecLocal.execCommand(new WgetUrlCmd(outPath, fileUrl));
+                // 用 Java 直接读取对象存储到本机临时文件（不依赖 wget / 固定 /tmp，Windows 与 macOS 都可用）
+                outPath = downloadMaterialToLocal(fileUrl);
                 // 修改文件三大时间 使用智能设置（跨平台兼容）
                 AdvancedFileTimeModifier.FileTimeResult result = AdvancedFileTimeModifier.setFileTimesSmart(outPath, fileTime, fileTime, LocalDateTime.now());
                 log.info("修改处理文件时间结果：{}", JSON.toJSONString(result));
@@ -1521,7 +1527,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 second++;
                 // 推送文件到手机
                 ExecResult pushResult = ExecLocal.execCommand(new PushUrlToPhoneCmd(mobileDevice.getDeviceIp(), outPath, StrUtil.format("{}", fileName)));
-                if (pushResult.getStates()) {
+                if (pushResult != null && Boolean.TRUE.equals(pushResult.getStates())) {
                     log.info("文件推送成功: {}", fileName);
                 } else {
                     log.error("文件推送失败: {}", fileName);
@@ -1529,16 +1535,93 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 }
                 // 扫描文件
                 ExecResult scanResult = ExecLocal.execCommand(new RefreshFileIndexToPhoneCmd(mobileDevice.getDeviceIp(), "/sdcard/Movies/"));
-                if (!scanResult.getStates()) {
+                if (scanResult == null || !Boolean.TRUE.equals(scanResult.getStates())) {
                     log.error("文件扫描失败: {}", fileName);
                     allSuccess = false;
                 }
             } catch (Exception e) {
                 log.error("处理文件时发生异常: {}", jsonObject, e);
                 allSuccess = false;
+            } finally {
+                if (outPath != null) {
+                    FileUtil.del(outPath);
+                }
             }
         }
         return allSuccess;
+    }
+
+    /**
+     * 把任务素材从对象存储下载到本机临时文件。
+     * <p>
+     * 不再调用外部 {@code wget} 和固定 {@code /tmp}：Windows 没有 wget 会直接失败，
+     * 且 Lite 本地存储模式下 {@code minio-sc} 地址并不可达；统一走 {@link OssUtil} 读取，
+     * 本地存储与 MinIO 高性能模式都能用，临时目录使用系统默认临时目录（macOS / Windows 均可）。
+     */
+    private String downloadMaterialToLocal(String fileUrl) throws IOException {
+        if (ossUtil == null) {
+            throw new IOException("对象存储客户端未初始化");
+        }
+        String objectName = resolveMaterialObjectName(fileUrl);
+        if (StrUtil.isBlank(objectName)) {
+            throw new IOException("素材地址缺少对象名：" + fileUrl);
+        }
+        String ext = StrUtil.subAfter(objectName, StrUtil.DOT, true);
+        String suffix = StrUtil.isBlank(ext) || ext.length() > 16 ? ".tmp" : "." + ext;
+        Path local = Files.createTempFile(materialTempDir(), "callfans-img-", suffix);
+        try (InputStream in = ossUtil.getObject(MATERIAL_BUCKET, objectName);
+             OutputStream out = Files.newOutputStream(local)) {
+            in.transferTo(out);
+        } catch (Exception e) {
+            try {
+                Files.deleteIfExists(local);
+            } catch (IOException ignored) {
+                // ignore
+            }
+            throw new IOException("读取素材对象失败：" + objectName + "：" + e.getMessage(), e);
+        }
+        return local.toString();
+    }
+
+    private static final String MATERIAL_BUCKET = "social-media";
+    private static final String OSS_VIEW_PATH = "social/oss/view/";
+
+    private static String resolveMaterialObjectName(String fileUrl) {
+        if (StrUtil.isBlank(fileUrl)) {
+            return null;
+        }
+        String clean = StrUtil.subBefore(fileUrl.trim(), "?", false);
+        int idx = clean.indexOf(OSS_VIEW_PATH);
+        if (idx >= 0) {
+            return StrUtil.removePrefix(clean.substring(idx + OSS_VIEW_PATH.length()), "/");
+        }
+        if (clean.startsWith("http://") || clean.startsWith("https://")) {
+            int slash = clean.indexOf("/social-media/");
+            if (slash >= 0) {
+                return clean.substring(slash + "/social-media/".length());
+            }
+            return StrUtil.removePrefix(StrUtil.subAfter(clean, "/", true), "/");
+        }
+        return StrUtil.removePrefix(clean, "/");
+    }
+
+    /** 临时目录选无空格的路径：adb push 命令由底层直接拼接参数，路径带空格会断开。 */
+    private static Path materialTempDir() throws IOException {
+        Path dir = Paths.get(System.getProperty("java.io.tmpdir", "."));
+        if (dir.toString().contains(" ")) {
+            if (isWindowsOs()) {
+                String pub = System.getenv("PUBLIC");
+                dir = Paths.get(StrUtil.isBlank(pub) ? "C:\\Users\\Public" : pub, "CallFansTmp");
+            } else {
+                dir = Paths.get("/tmp");
+            }
+        }
+        Files.createDirectories(dir);
+        return dir;
+    }
+
+    private static boolean isWindowsOs() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     }
 
 
@@ -1586,13 +1669,8 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 String fileName = "IMG_".concat(String.valueOf(DateUtil.current()));
                 fileName = fileName.concat("." + StrUtil.subAfter(fileUrl, StrUtil.DOT, true));
 
-                // 替换文件url
-                String originalPath = "social/oss/view/";
-                fileUrl = fileUrl.replace(originalPath, minioAddress + StrUtil.SLASH + "social-media" + StrUtil.SLASH);
-
-                // 先下载到本地，云机后面从云平台的租户文件里取
-                String outPath = "/tmp/" + fileName;
-                ExecLocal.execCommand(new WgetUrlCmd(outPath, fileUrl));
+                // 先下载到本地临时文件，云机后面从云平台的租户文件里取（Windows/macOS 通用，不依赖 wget）
+                String outPath = downloadMaterialToLocal(fileUrl);
                 // 后续时间增加1s
                 second++;
                 materials.add(CloudMaterialFile.builder()

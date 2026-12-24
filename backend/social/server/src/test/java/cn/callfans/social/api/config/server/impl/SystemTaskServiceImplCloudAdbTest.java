@@ -16,19 +16,26 @@ import com.gy.android.cmd.ConnectCmd;
 import com.gy.android.cmd.CreateDirToPhoneCmd;
 import com.gy.android.cmd.PushUrlToPhoneCmd;
 import com.gy.android.cmd.RefreshFileIndexToPhoneCmd;
+import com.gy.android.cmd.WgetUrlCmd;
+import com.gy.android.cmdexec.ExecResult;
 import com.gy.android.cmdexec.local.ExecLocal;
+import com.gy.oss.OssUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -72,6 +79,8 @@ class SystemTaskServiceImplCloudAdbTest {
 
     private CloudPhoneMaterialPushService materialPushService;
 
+    private OssUtil ossUtil;
+
     /**
      * 当前准备的设备
      */
@@ -84,8 +93,12 @@ class SystemTaskServiceImplCloudAdbTest {
         addressResolver = mock(CloudDeviceRpaAddressResolver.class);
         localAdbGuard = mock(CloudPhoneLocalAdbGuard.class);
         materialPushService = mock(CloudPhoneMaterialPushService.class);
+        ossUtil = mock(OssUtil.class);
+        when(ossUtil.getObject(eq("social-media"), anyString()))
+                .thenAnswer(inv -> new ByteArrayInputStream(new byte[]{1, 2, 3}));
 
         ReflectionTestUtils.setField(service, "mobileDeviceService", mobileDeviceService);
+        ReflectionTestUtils.setField(service, "ossUtil", ossUtil);
         ReflectionTestUtils.setField(service, "accountRepository", mock(AccountRepository.class));
         ReflectionTestUtils.setField(service, "cloudDeviceRpaAddressResolver", addressResolver);
         ReflectionTestUtils.setField(service, "cloudPhoneLocalAdbGuard", localAdbGuard);
@@ -168,6 +181,38 @@ class SystemTaskServiceImplCloudAdbTest {
             execLocal.verify(() -> ExecLocal.execCommand(any(ConnectCmd.class)), never());
             // 素材交给云平台推送
             verify(materialPushService).pushMaterials(eq("1"), eq("账号_1120_01_01"), any());
+        }
+    }
+
+    @Test
+    @DisplayName("实体机发帖：Java 读取对象存储 + 本机临时文件推送，不依赖 wget")
+    void shouldDownloadMaterialWithJavaInsteadOfWget() {
+        arrangeCloudPhone();
+        device.setIsRealPhone(Boolean.TRUE.toString());
+        device.setDeviceIp("192.168.1.10");
+        SystemTask task = new SystemTask();
+        task.setId("task-2");
+        task.setProgramCategory(MobileTaskCategory.FT);
+        task.setTaskData(Map.of(
+                "folder", "账号_1120_01_01",
+                "file", List.of(Map.of("fileUrl", "social/oss/view/material.png"))));
+
+        ExecResult ok = mock(ExecResult.class);
+        when(ok.getStates()).thenReturn(true);
+        try (MockedStatic<ExecLocal> execLocal = mockStatic(ExecLocal.class)) {
+            execLocal.when(() -> ExecLocal.execCommand(any(CreateDirToPhoneCmd.class))).thenReturn(ok);
+            execLocal.when(() -> ExecLocal.execCommand(any(ConnectCmd.class))).thenReturn(ok);
+            execLocal.when(() -> ExecLocal.execCommand(any(PushUrlToPhoneCmd.class))).thenAnswer(inv -> {
+                PushUrlToPhoneCmd cmd = inv.getArgument(0);
+                assertTrue(cmd.getCmd().contains("callfans-img-"), cmd.getCmd());
+                return ok;
+            });
+            execLocal.when(() -> ExecLocal.execCommand(any(RefreshFileIndexToPhoneCmd.class))).thenReturn(ok);
+
+            assertTrue(service.pushMaterialToDevice(task, device));
+
+            execLocal.verify(() -> ExecLocal.execCommand(any(WgetUrlCmd.class)), never());
+            verify(ossUtil).getObject("social-media", "material.png");
         }
     }
 
