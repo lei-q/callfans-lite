@@ -472,7 +472,11 @@ public class PlatformAssetService {
             if (!blank(str(body.get("agreement")))) upd.put("agreement", body.get("agreement"));
             if (!blank(str(body.get("expirationTime")))) upd.put("expirationTime", body.get("expirationTime"));
             data(network.updateNetwork(conv(upd, cn.callfans.social.api.config.api.dto.network.MobileNetworkUpdateDTO.class)));
-            if (renew) data(network.renewNetwork(conv(mapOf("id", id), cn.callfans.social.api.config.api.dto.network.MobileNetworkRenewDTO.class)));
+            if (renew) {
+                Map<String, Object> renewBody = mapOf("id", id);
+                if (!blank(str(body.get("expirationTime")))) renewBody.put("expirationTime", body.get("expirationTime"));
+                data(network.renewNetwork(conv(renewBody, cn.callfans.social.api.config.api.dto.network.MobileNetworkRenewDTO.class)));
+            }
         }
     }
 
@@ -661,79 +665,47 @@ public class PlatformAssetService {
         return (List<Map<String, Object>>) (List<?>) l;
     }
 
-    /** 正式启用：按设备绑定账号与代理，全部成功后启用代理；任一步失败回滚本次改动。 */
-    public void enable(Map<String, Object> body) {
-        List<String> rollback = new ArrayList<>();
-        Set<String> proxiesToEnable = new LinkedHashSet<>();
+    /** 查询设备已绑定的账号 ID（查询失败按未绑定处理，与旧正式启用逻辑一致）。 */
+    public List<String> boundAccountIds(String deviceId) {
         try {
-            for (Map<String, Object> de : deviceEnables(body)) {
-                String deviceId = str(de.get("deviceId")), deviceIp = str(de.get("deviceIp")), proxyId = str(de.get("proxyId"));
-                List<String> accountIds = strs(de.get("accountIds"));
-                if (blank(deviceId)) throw new PlatformAssetException("设备标识缺失");
-                if (!accountIds.isEmpty()) {
-                    List<String> bound = new ArrayList<>();
-                    try {
-                        bound = strs(m(data(network.selectDeviceBindAccount(conv(mapOf("deviceIds", List.of(deviceId)),
-                                cn.callfans.social.api.config.api.dto.network.DeviceBindDTO.class)))).get("accountIds"));
-                    } catch (Exception ignore) {
-                        // 查不到已绑定的就当都没绑定
-                    }
-                    List<String> need = new ArrayList<>();
-                    for (String id : accountIds) if (!bound.contains(id)) need.add(id);
-                    if (!need.isEmpty()) {
-                        data(account.unbinding(conv(mapOf("deviceId", deviceId, "accountIds", need, "bind", "BINDING"),
-                                cn.callfans.social.api.config.api.dto.device.UnOrBindDeviceDTO.class)));
-                        rollback.add("ACCOUNT:" + deviceId + ":" + String.join(",", need));
-                    }
-                }
-                if (!blank(proxyId)) {
-                    Map<String, Object> cur = m(data(network.selectProxyBindProxyByDevice(
-                            conv(mapOf("deviceId", deviceId), cn.callfans.social.api.config.api.dto.network.ProxyBindByDeviceDTO.class))));
-                    if (!proxyId.equals(str(cur.get("proxyId")))) {
-                        data(network.bindNetwork(conv(mapOf("id", proxyId, "phones", List.of(mapOf("phoneId", deviceId, "phoneIp", deviceIp))),
-                                cn.callfans.social.api.config.api.dto.network.MobileNetworkBindDTO.class)));
-                        rollback.add("PROXY_BIND:" + proxyId + ":" + deviceId);
-                    }
-                    proxiesToEnable.add(proxyId);
-                }
-            }
-            for (String proxyId : proxiesToEnable) {
-                rollback.add("PROXY_ENABLE:" + proxyId);
-                data(network.updateProxy(conv(mapOf("networkId", proxyId, "operationStatus", true),
-                        cn.callfans.social.api.config.api.dto.network.MobileNetworkProxyDTO.class)));
-            }
-        } catch (Exception e) {
-            log.error("正式启用失败，回滚本次绑定: {}", e.getMessage());
-            rollback(rollback);
-            String reason = e instanceof PlatformAssetException ? e.getMessage() : "";
-            throw new PlatformAssetException("启用失败，已回滚本次改动" + (blank(reason) ? "" : "：" + reason));
+            return strs(m(data(network.selectDeviceBindAccount(conv(mapOf("deviceIds", List.of(deviceId)),
+                    cn.callfans.social.api.config.api.dto.network.DeviceBindDTO.class)))).get("accountIds"));
+        } catch (Exception ignore) {
+            return new ArrayList<>();
         }
     }
 
-    private void rollback(List<String> logs) {
-        for (int i = logs.size() - 1; i >= 0; i--) {
-            String l = logs.get(i);
-            try {
-                if (l.startsWith("ACCOUNT:")) {
-                    String[] p = l.substring("ACCOUNT:".length()).split(":");
-                    data(account.unbinding(conv(mapOf("deviceId", p[0], "accountIds", p.length > 1 ? Arrays.asList(p[1].split(",")) : List.of(),
-                            "bind", "UNBINDING"), cn.callfans.social.api.config.api.dto.device.UnOrBindDeviceDTO.class)));
-                } else if (l.startsWith("PROXY_BIND:")) {
-                    String[] p = l.substring("PROXY_BIND:".length()).split(":");
-                    Map<String, Object> cur = m(data(network.selectProxyBindProxyByDevice(
-                            conv(mapOf("deviceId", p[1]), cn.callfans.social.api.config.api.dto.network.ProxyBindByDeviceDTO.class))));
-                    if (!blank(str(cur.get("assId")))) {
-                        data(network.unbindNetwork(conv(mapOf("id", p[0], "assIds", List.of(str(cur.get("assId")))),
-                                cn.callfans.social.api.config.api.dto.network.MobileNetworkUnbindDTO.class)));
-                    }
-                } else if (l.startsWith("PROXY_ENABLE:")) {
-                    data(network.updateProxy(conv(mapOf("networkId", l.substring("PROXY_ENABLE:".length()), "operationStatus", false),
-                            cn.callfans.social.api.config.api.dto.network.MobileNetworkProxyDTO.class)));
-                }
-            } catch (Exception e) {
-                log.error("回滚失败: {}", e.getMessage());
-            }
-        }
+    /** 绑定账号到设备（BINDING 按设备覆盖绑定关系）。 */
+    public void bindAccounts(String deviceId, List<String> accountIds) {
+        data(account.unbinding(conv(mapOf("deviceId", deviceId, "accountIds", accountIds, "bind", "BINDING"),
+                cn.callfans.social.api.config.api.dto.device.UnOrBindDeviceDTO.class)));
+    }
+
+    /** 解绑设备上指定账号（回滚用）。 */
+    public void unbindAccounts(String deviceId, List<String> accountIds) {
+        data(account.unbinding(conv(mapOf("deviceId", deviceId, "accountIds", accountIds, "bind", "UNBINDING"),
+                cn.callfans.social.api.config.api.dto.device.UnOrBindDeviceDTO.class)));
+    }
+
+    /** 查询设备当前绑定的代理信息（proxyId / assId）。 */
+    public Map<String, Object> proxyBinding(String deviceId) {
+        return m(data(network.selectProxyBindProxyByDevice(
+                conv(mapOf("deviceId", deviceId), cn.callfans.social.api.config.api.dto.network.ProxyBindByDeviceDTO.class))));
+    }
+
+    public void bindProxy(String proxyId, String deviceId, String deviceIp) {
+        data(network.bindNetwork(conv(mapOf("id", proxyId, "phones", List.of(mapOf("phoneId", deviceId, "phoneIp", deviceIp))),
+                cn.callfans.social.api.config.api.dto.network.MobileNetworkBindDTO.class)));
+    }
+
+    public void unbindProxy(String proxyId, String assId) {
+        data(network.unbindNetwork(conv(mapOf("id", proxyId, "assIds", List.of(assId)),
+                cn.callfans.social.api.config.api.dto.network.MobileNetworkUnbindDTO.class)));
+    }
+
+    public void setProxyEnabled(String proxyId, boolean enabled) {
+        data(network.updateProxy(conv(mapOf("networkId", proxyId, "operationStatus", enabled),
+                cn.callfans.social.api.config.api.dto.network.MobileNetworkProxyDTO.class)));
     }
 
     /** 绑定前校验：有风险/冲突时返回 500511 + 提示文案，前端弹确认框。 */

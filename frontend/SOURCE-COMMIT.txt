@@ -18,3 +18,11 @@ AIBOX 批量开机进度轮询（PowerBatchProgress / AiboxPowerBatch store / po
 Lite 适配：Task/index.vue 保留任务执行明细内嵌页（/Task/detail/:taskId 与 TaskExecutionDetail 路由）以及原有 AI 诊断/日志抽屉，
 同时带入 FailureSummary / failureCategory 筛选；TaskDetailDrawer 保留 Lite 的内嵌模式、录屏页签、AI 总结与 AI 解决按钮，带入上游失败文案/TIMEOUT 展示。
 platformweb = callfans-platform-admin test：最新 tag 仍为 2026-12-11-v0.9.5（此前已同步），test 新提交 7e175209 正式启用异步任务未打 tag，暂未接入。
+
+2026-12-24（tag 2026-12-24-v0.9.5.1）：
+- social-media-web-vue3：tag 指向 7220da56（test 01129f21 为其祖先）；相对上次同步仅新增 JenkinsFile 流水线配置，无业务页面/代码变化。
+- callfans-platform-admin 2026-12-24-v0.9.5.1（f90d4c94，8b09690e..tag）：
+  - 正式启用改为异步任务并新增「启用任务」中心：带入/适配 enableTaskFormat、useEnableTaskCenter、EnableTaskDialog、全局 EnableTaskCenter（挂在布局右上角）、Config 页提交任务与前置校验、DeviceBoard 提交账号名与代理文案；platform-asset API 增加 submit/get/list 任务接口。
+  - api/request.ts 支持请求级 silentError（轮询/提交由页面自行处理错误与重试），types.d.ts 增加 axios 声明。
+  - 移除全部 license 相关代码：删除 LicenseNotice.vue、store/license.ts 及 store 导出，移除 request.ts 中 licenseState 同步、各语言 common.json 的 licenseNearExpireTip、NoticeCenter.vue 的 license 业务分支与 notification.json 的 licenseContact、cloud.ts 的 license 注释；未带入 platform-admin 新增的 LicenseNotice/license store。
+  - 未带入：模型管理的环境变量批量导入导出与分组页面（views/systemManage/modelManage，依赖 Lite 不存在的平台模型管理页面与 license 后端配置接口）。

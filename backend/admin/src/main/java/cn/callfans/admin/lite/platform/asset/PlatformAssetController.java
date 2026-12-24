@@ -22,10 +22,13 @@ public class PlatformAssetController {
 
     private final PlatformAssetService svc;
     private final PlatformAutoAssociateLogService autoAssociateLog;
+    private final PlatformAssociationEnableTaskService enableTaskService;
 
-    public PlatformAssetController(PlatformAssetService svc, PlatformAutoAssociateLogService autoAssociateLog) {
+    public PlatformAssetController(PlatformAssetService svc, PlatformAutoAssociateLogService autoAssociateLog,
+                                   PlatformAssociationEnableTaskService enableTaskService) {
         this.svc = svc;
         this.autoAssociateLog = autoAssociateLog;
+        this.enableTaskService = enableTaskService;
     }
 
     private static Map<String, Object> ok(Object data) {
@@ -221,7 +224,20 @@ public class PlatformAssetController {
     }
 
     @PostMapping("/enable")
-    public Map<String, Object> enable(@RequestBody Map<String, Object> body) { svc.enable(body); return ok("正式启用成功", null); }
+    public Map<String, Object> enable(@RequestBody Map<String, Object> body) {
+        return ok(enableTaskService.submit(body));
+    }
+
+    @GetMapping("/enable/tasks/{taskId}")
+    public Map<String, Object> enableTaskDetail(@PathVariable String taskId) {
+        return ok(enableTaskService.detail(taskId));
+    }
+
+    @GetMapping("/enable/tasks")
+    public Map<String, Object> enableTaskList(@RequestParam(value = "status", required = false) String status,
+                                              @RequestParam(value = "limit", required = false) Integer limit) {
+        return ok(enableTaskService.list(status, limit));
+    }
 
     @PostMapping("/check/account-device")
     public Map<String, Object> check(@RequestBody Map<String, Object> body) { svc.checkAccountDevice(body); return ok(); }

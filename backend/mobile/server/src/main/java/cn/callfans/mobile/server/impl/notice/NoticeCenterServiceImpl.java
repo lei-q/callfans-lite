@@ -577,19 +577,13 @@ public class NoticeCenterServiceImpl implements INoticeCenterService {
         if (reason.startsWith("DEVICE_POOL")) {
             return prefix + count + " 个设备已达上限";
         }
-        if (reason.startsWith("LICENSE_EXPIRED")) {
-            return prefix + count + " 个许可证已到期";
-        }
-        if (reason.startsWith("LICENSE_EXPIRING")) {
-            return prefix + count + " 个许可证即将到期";
-        }
         if (reason.startsWith("PROXY_EXPIRED")) {
             return prefix + count + " 个代理已到期";
         }
         if (reason.startsWith("PROXY_EXPIRING")) {
             return prefix + count + " 个代理即将到期";
         }
-        return prefix + count + " 个代理/许可证待处理";
+        return prefix + count + " 个代理待处理";
     }
 
     private String batchKey(NoticeReportParam param, LocalDateTime now) {

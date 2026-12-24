@@ -17,3 +17,10 @@ declare module 'app-info-parser/src/apk' {
 
 // iconfont sprite 脚本无类型声明，仅作副作用引入以注入 SVG symbol（非开发环境使用）
 declare module '#/assets/iconfont/iconfont.js';
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** 请求级标记：关闭失败时的全局 toast，由调用方自行处理错误提示与重试节奏 */
+    silentError?: boolean;
+  }
+}

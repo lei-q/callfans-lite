@@ -134,8 +134,6 @@ export interface CloudPhoneScriptItem {
   success?: boolean;
   /** 失败原因或补充说明（比如退出码 137 是被平台超时强杀） */
   remark?: string;
-  /** license 状态 */
-  /** license 过期时间 */
 }
 
 /** 脚本执行响应（socialClient 拦截 code 成功码后返回 responseData） */

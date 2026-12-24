@@ -156,13 +156,136 @@ export const getAssetOperatorApi = () => platformClient.get<any>('/asset/operato
 // ───────── 关联 ─────────
 export interface DeviceEnableItem {
   accountIds?: string[];
+  accountNames?: string[];
   deviceId: string;
   deviceIp?: string;
   proxyId?: string;
+  proxyText?: string;
 }
-/** 正式启用（按设备落库绑定账号与代理） */
-export const enableAssetApi = (deviceEnables: DeviceEnableItem[]) =>
-  platformClient.post<any>('/asset/enable', { deviceEnables });
+
+/** 正式启用任务状态 */
+export type EnableTaskStatus =
+  | 'FAILED'
+  | 'PENDING'
+  | 'RUNNING'
+  | 'SUCCESS'
+  | 'UNKNOWN';
+
+/** 正式启用阶段 */
+export type EnableStage = 'accountBind' | 'done' | 'proxyBind' | 'proxyEnable';
+
+/** 单步骤状态 */
+export type EnableStepStatus =
+  | 'FAILED'
+  | 'PENDING'
+  | 'RUNNING'
+  | 'SKIPPED'
+  | 'SUCCESS';
+
+/** 提交正式启用任务参数 POST /asset/enable */
+export interface EnableSubmitRequest {
+  batchId: string;
+  deviceEnables: DeviceEnableItem[];
+}
+
+/** 提交正式启用任务响应 */
+export interface EnableSubmitVO {
+  batchId: string;
+  createTime: string;
+  status: 'PENDING' | 'RUNNING';
+  taskId: string;
+}
+
+/** 逐设备执行明细 */
+export interface EnableTaskItem {
+  accountIds: string[];
+  accountNames: string[];
+  accountStatus: EnableStepStatus;
+  deviceId: string;
+  deviceIp: null | string;
+  failReason: null | string;
+  proxyBindStatus: EnableStepStatus;
+  proxyId: null | string;
+  proxyText: null | string;
+  status: EnableStepStatus;
+}
+
+/** 代理启用明细 */
+export interface EnableTaskProxyItem {
+  failReason: null | string;
+  proxyId: string;
+  status: Exclude<EnableStepStatus, 'SKIPPED'>;
+}
+
+/** 回滚失败项 */
+export interface EnableTaskRollbackFailure {
+  reason: string;
+  target: string;
+  type: 'ACCOUNT' | 'PROXY_BIND' | 'PROXY_ENABLE';
+}
+
+export type EnableRollbackStatus = 'FAILED' | 'NONE' | 'PARTIAL' | 'SUCCESS';
+
+/** 任务详情 GET /asset/enable/tasks/{taskId} */
+export interface EnableTaskVO {
+  batchId: string;
+  completedSteps: number;
+  costMs: null | number;
+  createTime: string;
+  current: null | {
+    deviceId: null | string;
+    deviceIp: null | string;
+    proxyId: null | string;
+    stage: EnableStage;
+  };
+  failReason: null | string;
+  failStage: null | EnableStage;
+  finishTime: null | string;
+  items: EnableTaskItem[];
+  operatorName: null | string;
+  processedCount: number;
+  progressPercent: number;
+  proxies: EnableTaskProxyItem[];
+  rollbackFailures: EnableTaskRollbackFailure[];
+  rollbackStatus: EnableRollbackStatus;
+  stage: null | EnableStage;
+  startTime: null | string;
+  status: EnableTaskStatus;
+  taskId: string;
+  totalCount: number;
+  totalSteps: number;
+}
+
+/** 任务摘要（列表接口不返回明细） */
+export type EnableTaskSummaryVO = Omit<
+  EnableTaskVO,
+  | 'current'
+  | 'items'
+  | 'proxies'
+  | 'rollbackFailures'
+  | 'startTime'
+>;
+
+/** 任务列表查询参数 GET /asset/enable/tasks */
+export interface EnableTaskListQuery {
+  limit?: number;
+  status?: string;
+}
+
+/** 提交正式启用任务 POST /asset/enable（立即返回 taskId，后台执行） */
+export const submitEnableTaskApi = (params: EnableSubmitRequest) =>
+  platformClient.post<any>('/asset/enable', params, { silentError: true });
+/** 查询正式启用任务进度与结果 GET /asset/enable/tasks/{taskId} */
+export const getEnableTaskApi = (taskId: string) =>
+  platformClient.get<any>(`/asset/enable/tasks/${encodeURIComponent(taskId)}`, {
+    silentError: true,
+  });
+/** 查询当前操作人的正式启用任务列表 GET /asset/enable/tasks */
+export const getEnableTasksApi = (params: EnableTaskListQuery = {}) =>
+  platformClient.get<any>('/asset/enable/tasks', {
+    params,
+    silentError: true,
+  });
 /** 绑定前校验；有风险时后端返回 code=500511 且 msg 为提示文案（请求会被拦截器 reject，读 error.response.data） */
 export const checkAssetAccountDeviceApi = (deviceEnables: DeviceEnableItem[]) =>
   platformClient.post<any>('/asset/check/account-device', { deviceEnables });

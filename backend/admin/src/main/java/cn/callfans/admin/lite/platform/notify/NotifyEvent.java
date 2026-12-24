@@ -6,7 +6,7 @@ import java.util.Optional;
 
 /**
  * 内置事件字典（{@code GET /config/notify/events} 的数据源）。
- * 与 platform 相比去掉了依赖客户/授权额度的事件（额度不足、License 临期），字段里也不含「客户」。
+ * Lite 只保留本机可产生的事件，字段里也不含「客户」。
  */
 public enum NotifyEvent {
     AI_CALL_FAILED("AI_CALL_FAILED", "AI 调用失败", "P0", "AI 网关调用失败",

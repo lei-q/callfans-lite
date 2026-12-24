@@ -44,6 +44,11 @@ public class PlatformAutoAssociateLogService {
     }
 
     public Long save(Map<String, Object> body) {
+        return save(body, null);
+    }
+
+    /** 供后台任务线程写入审计日志：显式传入提交人快照（后台线程没有 SecurityContext）。 */
+    public Long save(Map<String, Object> body, String operatorName) {
         String batchId = trim(body.get("batchId") == null ? null : String.valueOf(body.get("batchId")), 64);
         if (batchId == null) throw new PlatformAssetException("批次号不能为空");
         List<Map<String, Object>> details = maps(body.get("details"));
@@ -68,7 +73,8 @@ public class PlatformAutoAssociateLogService {
                     action, batchId, status, failStage, failReason,
                     (int) num(body.get("deviceCount")), (int) num(body.get("bindCount")),
                     (int) num(body.get("accountCount")), (int) num(body.get("proxyCount")),
-                    costMs, ips, detailJson, logJson, currentUsername(),
+                    costMs, ips, detailJson, logJson,
+                    operatorName != null && !operatorName.isBlank() ? trim(operatorName, 64) : currentUsername(),
                     LocalDateTime.now().format(TIME_FMT), LocalDateTime.now().format(TIME_FMT));
             Long id = jdbc.queryForObject("SELECT id FROM auto_associate_log WHERE batch_id = ?", Long.class, batchId);
             return id;

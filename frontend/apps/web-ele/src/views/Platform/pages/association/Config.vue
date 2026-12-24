@@ -3,7 +3,9 @@
  * 关联配置（platform 关联中心）：账号看板 / 代理看板 / 设备看板，选中后自动关联或拖拽关联，
  * 正式启用时才落库；另有批量解绑、容器重置、反向查询、用户分配。
  */
-import { nextTick, onMounted, reactive, ref } from 'vue';
+import type { EnableConfirmOutcome } from './composables/useEnableTaskCenter';
+
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -12,7 +14,7 @@ import {
   allocateAssetUserApi,
   batchUnbindAssetApi,
   checkAssetAccountDeviceApi,
-  enableAssetApi,
+  submitEnableTaskApi,
   getAssetEnumsApi,
   getAssetGroupApi,
   getAssetSummaryApi,
@@ -30,6 +32,7 @@ import DeviceBoard from './components/DeviceBoard.vue';
 import ProxyBoard from './components/ProxyBoard.vue';
 import StatsOverview from './components/StatsOverview.vue';
 import { useAutoAssociateReporter } from './composables/useAutoAssociateReporter';
+import { useEnableTaskCenter } from './composables/useEnableTaskCenter';
 
 import './components/assoc.css';
 
@@ -50,6 +53,7 @@ const accountRef = ref<any>(null);
 const proxyRef = ref<any>(null);
 const deviceRef = ref<any>(null);
 const autoAssociateReporter = useAutoAssociateReporter();
+const enableTaskCenter = useEnableTaskCenter();
 const autoAssociateLogVisible = ref(false);
 
 const stats = ref([
@@ -220,126 +224,81 @@ async function autoAssociate() {
   }
 }
 
-function logTimeText() {
-  const d = new Date();
-  const pad = (value: number, width = 2) =>
-    String(value).padStart(width, '0');
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(
-    d.getSeconds(),
-  )}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+function createEnableBatchId() {
+  const uuid =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `en_${uuid}`;
 }
 
-function createRecordBatchId(prefix: string) {
-  const now = new Date();
-  const pad = (value: number, width = 2) =>
-    String(value).padStart(width, '0');
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(
-    now.getDate(),
-  )}${pad(now.getHours())}${pad(now.getMinutes())}${pad(
-    now.getSeconds(),
-  )}${pad(now.getMilliseconds(), 3)}`;
-  return `${prefix}${stamp}${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-}
-
-async function persistOfficialEnableRecord(params: {
-  deviceEnables: any[];
-  failReason?: string;
-  failStage?: string;
-  logs: Array<{ level: string; text: string; time: string }>;
-  startedAt: number;
-  status: 'FAILED' | 'SUCCESS';
-}) {
-  const accountIds = new Set<string>();
-  const proxyIds = new Set<string>();
-  params.deviceEnables.forEach((item) => {
-    (item.accountIds || []).forEach((id: string) => accountIds.add(id));
-    if (item.proxyId) proxyIds.add(item.proxyId);
+function normalizeDeviceEnables(list: any[]) {
+  return list.map((item) => {
+    const next: any = { deviceId: String(item.deviceId ?? '') };
+    if (item.deviceIp) next.deviceIp = item.deviceIp;
+    if (item.accountIds?.length) next.accountIds = item.accountIds.map(String);
+    if (item.accountNames?.length) next.accountNames = item.accountNames.map(String);
+    if (item.proxyId) next.proxyId = String(item.proxyId);
+    if (item.proxyText) next.proxyText = item.proxyText;
+    return next;
   });
+}
+
+let pendingEnableBatch: null | { batchId: string; signature: string } = null;
+
+/** 正式启用：前置校验通过后提交异步任务，立即返回 taskId；进度由任务中心轮询，审计记录由后端终态写入 */
+async function submitOfficialEnable(deviceEnables: any[]): Promise<EnableConfirmOutcome> {
+  const check = await checkDrop(deviceEnables);
+  if (!check.ok) {
+    return { message: check.message || '前置校验未通过', ok: false };
+  }
+  const normalized = normalizeDeviceEnables(deviceEnables);
+  const signature = JSON.stringify(normalized);
+  if (!pendingEnableBatch || pendingEnableBatch.signature !== signature) {
+    pendingEnableBatch = { batchId: createEnableBatchId(), signature };
+  }
+  const request = { batchId: pendingEnableBatch.batchId, deviceEnables: normalized };
   try {
-    await saveAutoAssociateLogApi({
-      accountCount: accountIds.size,
-      action: 'OFFICIAL_ENABLE',
-      batchId: createRecordBatchId('OE'),
-      bindCount: params.status === 'SUCCESS' ? params.deviceEnables.length : 0,
-      costMs: Date.now() - params.startedAt,
-      details: params.deviceEnables.map((item) => ({
-        accountIds: item.accountIds || [],
-        accountNames: [],
-        deviceId: item.deviceId,
-        deviceIp: item.deviceIp,
-        proxyId: item.proxyId,
-        status: params.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
-      })),
-      deviceCount: params.deviceEnables.length,
-      failReason: params.failReason,
-      failStage: params.failStage,
-      logs: params.logs,
-      proxyCount: proxyIds.size,
-      status: params.status,
-    });
-  } catch (error) {
-    console.error('[association] 正式启用执行记录提交失败:', error);
+    const response: any = await submitEnableTaskApi(request);
+    if (response?.code === 100000 && response.data?.taskId) {
+      pendingEnableBatch = null;
+      return {
+        ok: true,
+        submit: { ...response.data, taskId: String(response.data.taskId) },
+      };
+    }
+    pendingEnableBatch = null;
+    return { message: response?.msg || '正式启用失败', ok: false };
+  } catch (error: any) {
+    const err = error as any;
+    if (err?.isBusiness401 || err?.response?.status === 401) {
+      pendingEnableBatch = null;
+      throw error;
+    }
+    const data = err?.response?.data;
+    const code = Number(data?.code ?? 0);
+    const message = data?.msg || err?.message || '正式启用失败';
+    if (code === 400410) {
+      pendingEnableBatch = null;
+      void enableTaskCenter.refreshTaskList();
+      return { message, ok: false };
+    }
+    // 业务失败确定未创建任务；网络超时/断开保留同一 batchId，便于幂等重试
+    if (err?.isBusinessError || code) pendingEnableBatch = null;
+    return { message, ok: false };
   }
 }
 
-/** 正式启用：先做前置校验（账号-设备、代理-设备约束），通过后才落库并记录全过程 */
-async function officialEnable() {
+/** 正式启用：先在设备看板中选中数据，弹出确认后提交异步任务 */
+function officialEnable() {
   const items = deviceRef.value?.getSelectedDeviceEnables?.() || [];
   if (items.length === 0) {
     ElMessage.warning('请先在设备看板中选择需要正式启用的数据');
     return;
   }
-  if (!(await confirmImpact('正式启用'))) return;
-
-  const startedAt = Date.now();
-  const logs: Array<{ level: string; text: string; time: string }> = [];
-  const pushLog = (level: string, text: string) =>
-    logs.push({ level, text, time: logTimeText() });
-
-  pushLog('info', '正在校验账号/代理与设备的绑定约束');
-  const check = await checkDrop(items);
-  if (!check.ok) {
-    pushLog('error', check.message || '前置校验未通过');
-    await persistOfficialEnableRecord({
-      deviceEnables: items,
-      failReason: check.message,
-      failStage: 'check',
-      logs,
-      startedAt,
-      status: 'FAILED',
-    });
-    return;
-  }
-  pushLog('success', '前置校验通过，开始写入');
-
-  try {
-    pushLog('info', `正在写入 ${items.length} 台设备的绑定并启用代理`);
-    const r: any = await enableAssetApi(items);
-    pushLog('success', '正式启用成功');
-    ElMessage.success(r?.msg || '正式启用成功');
-    await persistOfficialEnableRecord({
-      deviceEnables: items,
-      logs,
-      startedAt,
-      status: 'SUCCESS',
-    });
-    await refreshAll();
-    if (items.length > 0) {
-      await proxyRef.value?.refreshProxyList?.();
-    }
-  } catch (error: any) {
-    const reason = error?.message || '正式启用失败';
-    pushLog('error', reason);
-    await persistOfficialEnableRecord({
-      deviceEnables: items,
-      failReason: reason,
-      failStage: 'apply',
-      logs,
-      startedAt,
-      status: 'FAILED',
-    });
-  }
+  enableTaskCenter.openConfirm(items, submitOfficialEnable);
 }
+
+let disposeEnableTerminalListener: (() => void) | null = null;
 
 // 批量解绑
 const unbindVisible = ref(false);
@@ -583,6 +542,17 @@ onMounted(() => {
   void loadSummary();
   void loadGroups();
   void loadSortOptions();
+  void enableTaskCenter.initialize();
+  disposeEnableTerminalListener = enableTaskCenter.onTerminal(async () => {
+    await deviceRef.value?.refreshDeviceList?.();
+    await proxyRef.value?.refreshProxyList?.();
+    await loadSummary();
+  });
+});
+
+onBeforeUnmount(() => {
+  disposeEnableTerminalListener?.();
+  disposeEnableTerminalListener = null;
 });
 </script>
 

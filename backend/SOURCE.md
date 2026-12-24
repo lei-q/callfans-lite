@@ -48,3 +48,11 @@
   新增：AIBOX 批量开机异步受理/进度轮询/槽位租约、设备权限收口（普通用户仅见已分配设备）、批量登录按「登录」业务场景匹配脚本、RPA 登录终态回调与账号登录自动回填、账号导入二次验证列（verified_link/verified_key）、模型自动化配置环境变量透传、AIBOX 重置/一键新机黑洞代理、投屏矩阵未分配设备可见性等。
   Lite 适配：SecurityConfig 保留飞书回调、平台账号登录、集群 /team/**，并加入上游登录终态匿名回调 `/social/account/login/callback`；admin/pom.xml 不带入 license-api 依赖（Lite 无 license 模块）；i18n 合并保留 Lite 既有词条；`social_account.job_id` 索引转成 SQLite 迁移 V44（verified 两列 V1 基线已有）。
 - 2026-12-24 对照：gitee callfans-platform-admin / callfans-platform 最新 tag 仍为 `2026-12-11-v0.9.5`（此前已同步）；最新 test 分支有「正式启用改为异步任务并新增任务中心」(`7e175209` / `49682df`) 与模型管理环境变量导入导出 (`21aa0498` / `53395ce`) 等未打 tag 提交，本次未合并，待确认是否接入 Lite。
+
+- 2026-12-24（tag 2026-12-24-v0.9.5.1）：
+  - callfans-standard：tag 指向 188f77d44，工作树与已同步的 6ffefa35c 完全一致（main 合并 test，无新增源码差异），无需再合并。
+  - callfans-platform `2026-12-24-v0.9.5.1`（8a99d7a2，platform-management + license-core）：
+    - 关联中心「正式启用」改为异步任务：新增 SQLite 迁移 V45 `association_enable_task`；新增 `PlatformAssociationEnableTaskService` / `PlatformAssociationEnableConfig` / `PlatformAssociationEnableTaskServiceTest`；`POST /platform/asset/enable` 改为提交任务返回 taskId，新增 `GET /platform/asset/enable/tasks/{taskId}` 与 `GET /platform/asset/enable/tasks`；后台逐设备执行账号绑定/代理绑定/代理启用、进度落库、失败回滚、重启恢复 UNKNOWN、终态写 OFFICIAL_ENABLE 审计日志（`PlatformAutoAssociateLogService.save(body, operator)` 支持后台线程带提交人快照）。
+    - `PlatformAssetService` 增加账号/代理绑定与启用原子操作，供异步任务分步执行和回滚；批量续费透传指定到期时间 `expirationTime`（与上游 `MobileNetworkRenewDTO` 对齐）。
+    - 移除全部 license 相关代码：删除 `NoticeN5LicenseScanJob`、`NoticeLicenseMapper`、`LicenseCustomerTypeEnum`、`AuthorizationTypeEnum`，清理 `NoticeCenterServiceImpl` 中 LICENSE_* 分支、`application-lite.yaml` 中 `notice.n5-license-scan-enabled`，以及 FeishuOAuthController/NotifyEvent 中的 license 注释。
+    - 未合并：platform 的 license 模块（license 校验/到期/客户/模型供应商等多供应商模型管理及自动配置环境变量导入导出）。Lite 没有 modelManage 页面，也没有 `/config/model/*` 平台配置端点；该部分依赖已移除的 license 模块，不适用。

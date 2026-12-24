@@ -187,7 +187,6 @@ function showErrorToast(msg: string, ctx?: ErrorSolveContext) {
 
 import { APP_LOGIN_PATH } from '#/constants/auth';
 import { clearDynamicRoutes } from '#/router/guard';
-import { useLicenseStore } from '#/store/license';
 import { getAppRouter } from '#/utils/app-router';
 import { clearAccessTokenAndCookies } from '#/utils/cloud-token';
 
@@ -339,6 +338,16 @@ function formatBearerToken(token: null | string) {
 function requestInterceptorFulfilled(config: any) {
   const accessStore = useAccessStore();
   config.headers = config.headers || {};
+  // 允许按请求关闭失败时的全局 toast：由调用方自行处理错误提示与重试节奏。
+  const configRecord = config as Record<string, unknown>;
+  const headerRecord = config.headers as Record<string, unknown>;
+  const isSilentError = Boolean(
+    configRecord.silentError ?? headerRecord.silentError ?? false,
+  );
+  if ('silentError' in headerRecord) {
+    delete headerRecord.silentError;
+  }
+  configRecord.silentError = isSilentError;
   config.headers['Accept-Language'] = preferences.app.locale;
   const isFilterEmptyParams = config.headers.isFilterEmptyParams ?? true;
   if (customAuthorization) {
@@ -391,16 +400,6 @@ function requestInterceptorFulfilled(config: any) {
 async function responseInterceptorFulfilled(response: any) {
   const { data: responseData, status } = response;
 
-  // 后端响应携带 licenseState 时同步到 store，用于顶部到期提示
-  if (
-    responseData &&
-    typeof responseData === 'object' &&
-    responseData.licenseState !== undefined &&
-    responseData.licenseState !== null
-  ) {
-    useLicenseStore().setLicenseState(responseData);
-  }
-
   if (status >= 200 && status < 400) {
     // 文件下载：返回完整 response（含 headers、Blob）
     if (isFileDownloadResponse(response)) {
@@ -449,10 +448,12 @@ async function responseInterceptorFulfilled(response: any) {
       // 非 200 业务错误：统一 reject
       const errMsg =
         typeof msg === 'string' && msg ? msg : `请求失败 (code: ${code})`;
-      showErrorToast(
-        errMsg,
-        buildErrorContext(errMsg, response?.config, response, responseData),
-      );
+      if (!response?.config?.silentError) {
+        showErrorToast(
+          errMsg,
+          buildErrorContext(errMsg, response?.config, response, responseData),
+        );
+      }
       return Promise.reject(
         Object.assign(new Error(errMsg), {
           response,
@@ -480,15 +481,17 @@ function responseInterceptorRejected(error: any) {
   const data = error?.response?.data;
   const errorMessage =
     data?.msg || data?.message || error?.message || '网络请求失败';
-  showErrorToast(
-    errorMessage,
-    buildErrorContext(
+  if (!(error?.config || error?.response?.config)?.silentError) {
+    showErrorToast(
       errorMessage,
-      error?.config || error?.response?.config,
-      error?.response,
-      data,
-    ),
-  );
+      buildErrorContext(
+        errorMessage,
+        error?.config || error?.response?.config,
+        error?.response,
+        data,
+      ),
+    );
+  }
   return Promise.reject(error);
 }
 

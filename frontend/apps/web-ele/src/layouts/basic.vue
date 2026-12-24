@@ -14,7 +14,7 @@ import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vu
 import RealDeviceWatcher from '#/components/DeviceEntry/RealDeviceWatcher.vue';
 import EnvWatcher from '#/components/EnvCheck/EnvWatcher.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
-import LicenseNotice from '#/components/layout/LicenseNotice.vue';
+import EnableTaskCenter from '#/components/layout/EnableTaskCenter.vue';
 import NoticeCenter from '#/components/layout/NoticeCenter.vue';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
@@ -58,11 +58,11 @@ watch(
 </script>
 
 <template>
-  <LicenseNotice />
   <BasicLayout @clear-preferences-and-logout="handleLogout">
     <!-- 侧栏品牌名（极光风格的侧栏不收起时显示；应用壳的图标列里 VbenLogo 会按 collapsed 自动隐藏） -->
     <template #logo-text><span class="app-brand-name">CallFans Lite</span></template>
     <template #header-right-45>
+      <EnableTaskCenter />
       <CloudPhoneLink />
     </template>
     <template #notification>

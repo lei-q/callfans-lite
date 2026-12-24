@@ -145,6 +145,17 @@ function proxyFromServer(d: any) {
   if (p) return p.fromServer === false ? false : !!(p.proxyIp || p.ip);
   return !!d.proxyIp;
 }
+/** 账号展示名：与 accountIds 一一对应，便于后台任务进度/结果展示 */
+function accountNamesOf(d: any, accountIds: string[]) {
+  const map = new Map<string, string>();
+  for (const a of [...(d.boundAccounts || []), ...(d.accountInfos || [])]) {
+    const id = String(a?.accountId ?? '');
+    const name = String(a?.account ?? a?.userAccount ?? a?.accountNickname ?? '');
+    if (id && name && !map.has(id)) map.set(id, name);
+  }
+  const names = accountIds.map((id) => map.get(id) ?? '');
+  return names.some(Boolean) ? names : undefined;
+}
 // 表格视图里账号展示复用 accountInfos
 const accountRows = (d: any) =>
   (d.accountInfos || []).map((i: any) => ({
@@ -798,16 +809,22 @@ defineExpose({
   getSelectedDeviceEnables: () =>
     allRows()
       .filter((d) => selected.value.includes(key(d)) && !isLocked(d))
-      .map((d) =>
-        key(d)
-          ? {
-              accountIds: accountIdsOf(d),
-              deviceId: key(d),
-              deviceIp: d.deviceIp ?? '',
-              proxyId: proxyIdOfDevice(d),
-            }
-          : null,
-      )
+      .map((d) => {
+        if (!key(d)) return null;
+        const accountIds = accountIdsOf(d);
+        const accountNames = accountNamesOf(d, accountIds);
+        const proxyId = proxyIdOfDevice(d);
+        const pText = proxyText(d);
+        const payload: any = {
+          accountIds,
+          deviceId: key(d),
+          deviceIp: d.deviceIp ?? '',
+          proxyId,
+        };
+        if (accountNames) payload.accountNames = accountNames;
+        if (pText) payload.proxyText = pText;
+        return payload;
+      })
       .filter(Boolean),
   getSelectedDeviceIds: () => {
     const locked = new Set(

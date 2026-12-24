@@ -99,7 +99,6 @@
       "device": "設備",
       "account": "帳號",
       "proxy": "代理"
-    },
-    "licenseNearExpireTip": "系統license授權截止時間為：{date}，為了不影響系統正常運行，請及時更新license！"
+    }
   }
 }

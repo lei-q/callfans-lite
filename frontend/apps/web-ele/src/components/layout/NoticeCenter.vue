@@ -180,7 +180,7 @@ async function updateItem(item: NoticeItem, action: 'ignore' | 'read') {
 }
 
 function noticeLink(item: NoticeItem) {
-  if (isOneTime(item) || item.bizType === 'license') return undefined;
+  if (isOneTime(item)) return undefined;
   const path = item.noticeType === 'N2' && ['device', 'proxy'].includes(item.bizType || '')
     ? '/Device/NetWorkConfig'
     : item.bizLink;
@@ -219,10 +219,7 @@ async function handleItem(item: NoticeItem) {
   const bizLink = noticeLink(item);
   if (!bizLink) {
     open.value = false;
-    const lines = [
-      noticeSummary(item),
-      item.bizType === 'license' ? $t('notification.center.licenseContact') : undefined,
-    ].filter(Boolean);
+    const lines = [noticeSummary(item)].filter(Boolean);
     await ElMessageBox.alert(
       lines.join('\n') || formatTime(item.lastAt),
       item.title,

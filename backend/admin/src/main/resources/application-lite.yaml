@@ -85,10 +85,6 @@ callfans:
     #   path: ~/.callfans/db/app.sqlite
     #   pool-size: 8
 
-# 通知中心：N5 许可证扫描读平台的 plat_form 库，Lite 单库（SQLite）没有这张表，关掉以免每天打一条失败日志
-notice:
-  n5-license-scan-enabled: false
-
 spring:
   lifecycle:
     timeout-per-shutdown-phase: 5s

@@ -107,8 +107,7 @@ public class FeishuOAuthController {
             html = buildHtml(msg("feishu.auth.callback.failed.title"),
                     StrUtil.blankToDefault(e.getMessage(), msg("feishu.auth.callback.failed.title")), false);
         }
-        // 直接写响应流并返回 void：callfans-license-aspect 只会对非空返回值反射注入
-        // licenseExpireDate/licenseState，返回 String 时会因字段不存在而抛异常
+        // 直接写响应流并返回 void，避免被全局响应包装处理
         response.setContentType("text/html;charset=UTF-8");
         response.getWriter().write(html);
     }

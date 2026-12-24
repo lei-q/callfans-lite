@@ -8,7 +8,6 @@ export * from './modules/ProjectionMatrix';
 export * from './modules/remoteControl';
 export * from './auth';
 export * from './dict';
-export * from './license';
 export * from './fullCalendar';
 export * from './menu';
 export * from './notify';
