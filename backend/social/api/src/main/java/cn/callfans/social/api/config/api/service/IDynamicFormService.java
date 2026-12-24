@@ -54,4 +54,12 @@ public interface IDynamicFormService extends IService<DynamicForm> {
     DynamicFormVO queryDynamicFormById(String id);
 
     List<ApplicationTypeVO> queryDynamicFormApplicationType(ApplicationDTO applicationDTO);
+
+    /**
+     * 查询应用下「登录」业务场景最新的应用功能（{@code update_time} 最接近当前时间的一条）。
+     *
+     * @param applicationManagementId 应用ID
+     * @return 命中的功能；未配置登录功能时返回 null
+     */
+    DynamicForm getLatestLoginForm(Long applicationManagementId);
 }

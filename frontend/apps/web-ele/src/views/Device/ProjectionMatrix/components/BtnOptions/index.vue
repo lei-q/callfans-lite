@@ -14,7 +14,11 @@ import { getApplicationManagementPageApi } from '#/api';
 import AppIcon from '#/components/AppIcon/index.vue';
 import { hasCloudDevice } from '#/components/Scrcpy/WebAdb/utils';
 import { useProjectionDeviceActions } from '#/composables/useProjectionDeviceActions';
-import { useDictStore, useProjectionMatrixStore } from '#/store';
+import {
+  useAiboxPowerBatchStore,
+  useDictStore,
+  useProjectionMatrixStore,
+} from '#/store';
 import { formatProcessUrl } from '#/utils/asset-url';
 import { isDeviceUpdateRowOk } from '#/utils/device-update-response';
 import { resolveProjectionDictMenuLabel } from '#/utils/projection-dict-menu-labels';
@@ -94,6 +98,7 @@ function mapDictMenuChildren(children: any[] = []) {
 }
 
 const projectionStore = useProjectionMatrixStore();
+const powerBatchStore = useAiboxPowerBatchStore();
 const dictStore = useDictStore();
 const { refreshByDeviceIds, toastAfterBatchDeviceUpdate } =
   useProjectionDeviceActions();
@@ -243,6 +248,10 @@ async function handleMenuClick(name: string) {
     ElMessage.warning($t('projectionMatrix.btnOptions.pleaseSelectDevice'));
     return;
   }
+  if (name === 'POWER_ON' && powerBatchStore.isLocked) {
+    ElMessage.warning($t('powerBatch.operationInProgress'));
+    return;
+  }
   if (!frontEndKey.has(name)) {
     const isExecute = checkDeviceList.value
       .filter(
@@ -297,6 +306,10 @@ async function handleMenuClick(name: string) {
   const params = { operation: name };
   let res: any;
   const operatingIds = new Set(checkedIds.value);
+  const isPowerOn = name === 'POWER_ON';
+  const targetRows: Record<string, unknown>[] = projectionStore
+    .resolveCheckedRows('default')
+    .map((el) => ({ ...el }));
   // 开机/重启：接口同步处理、耗时较长，直接展示「开机中/重启中」过渡态（与卡片悬浮头一致）；
   // 关机及其它操作仍使用卡片「操作中」遮罩。
   const isPowerCycle = name === 'POWER_ON' || name === 'RESTART';
@@ -330,10 +343,13 @@ async function handleMenuClick(name: string) {
     setDevicesActionLoading(true);
   }
   try {
-    res = await projectionStore.getDeviceUpdate({
-      data: params,
-      pageType: 'default',
-    });
+    res = await projectionStore.getDeviceUpdate(
+      {
+        data: params,
+        pageType: 'default',
+      },
+      isPowerOn ? { acceptWarn: true } : undefined,
+    );
   } catch {
     // request 拦截器已做错误提示，这里不要重复弹窗
     setDevicesActionLoading(false);
@@ -343,6 +359,35 @@ async function handleMenuClick(name: string) {
     return;
   }
   setDevicesActionLoading(false);
+  // AIBOX 离线设备走异步批次：data.batchId 存在即启动进度弹窗 + 轮询
+  const batch = res?.data;
+  if (isPowerOn && batch?.batchId) {
+    if (res?.code !== 200 && res?.msg) {
+      ElMessage.warning(res.msg);
+    }
+    powerBatchStore.startBatch(
+      {
+        batchId: String(batch.batchId),
+        total: Number(batch.total) || targetRows.length,
+        deviceIds: Array.isArray(batch.deviceIds)
+          ? batch.deviceIds.map(String)
+          : targetRows.map((row) => String(row.deviceId)),
+      },
+      { rows: targetRows },
+    );
+    setDevicesPowerTransition('');
+    activeMenuName.value = '';
+    clicked.value = { attr1: false, attr2: false, attr3: false };
+    return;
+  }
+  // 601（WARN）且无 batchId：老路径部分失败，按原有失败处理，不轮询
+  if (res?.code === 601) {
+    ElMessage.error(res?.msg || $t('common.operationFailed'));
+    setDevicesPowerTransition('');
+    activeMenuName.value = '';
+    clicked.value = { attr1: false, attr2: false, attr3: false };
+    return;
+  }
   if (!toastAfterBatchDeviceUpdate(res)) {
     setDevicesPowerTransition('');
     activeMenuName.value = '';

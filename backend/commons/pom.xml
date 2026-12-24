@@ -146,6 +146,69 @@
             <groupId>com.gy</groupId>
             <artifactId>tools-oss</artifactId>
             <version>${gy-tools.version}</version>
+            <exclusions>
+                <!--
+                  排除 bouncycastle（minio 8.5.10 声明的可选加密后端）。
+                  minio 自身字节码无 org/bouncycastle 引用；工程仅用 BCryptPasswordEncoder
+                  （JDK 内置实现）与 hutool DigestUtil，两者均不引用 bouncycastle。
+
+                  【约束】以下 bc-only 能力已不可用，改动前必须重新评估：
+                  - jsch 的 com.jcraft.jsch.bc.*（hmac-ripemd160、twofish*、cast128、seed-cbc、
+                    chacha20-poly1305、curve448、ed448、argon2、scrypt）。JSch 默认算法表全部走
+                    jce.* / DH25519，不受影响；一旦对 Session 显式 setConfig 指定上述算法，
+                    将抛 NoClassDefFoundError。
+                  - hutool 的 BCUtil/SmUtil/SecureUtil/SM2/PemUtil/ASN1Util/FPE 等国密与
+                    PEM 相关工具类。
+                  - spring-security-crypto 的 SCrypt/Argon2/BouncyCastleAes*（工程未使用）。
+                  新增上述任一用法时，需同时恢复本依赖。
+                -->
+                <exclusion>
+                    <groupId>org.bouncycastle</groupId>
+                    <artifactId>bcprov-jdk18on</artifactId>
+                </exclusion>
+                <!--
+                  排除 reactor-netty（tools-oss 声明，其 runtime 还带出 netty-incubator-codec-native-quic）。
+                  tools-oss 与 x-file-storage-core 字节码均无 reactor/netty 引用；工程为 Servlet(Tomcat)
+                  栈，未使用 WebClient / reactive / RSocket。fat jar 中 Spring 自身的 reactive 分支
+                  （spring-web、spring-messaging、spring-boot-autoconfigure 等）对本包有 56 处引用，
+                  但全部由 @ConditionalOnClass 保护，Servlet 栈下不会激活。
+
+                  【约束】不得引入响应式栈，否则启动或请求期会 NoClassDefFoundError：
+                  - 不新增 spring-boot-starter-webflux / rsocket / data-redis-reactive
+                  - 不使用 WebClient、ReactorClientHttpConnector、RSocketRequester
+                  - 不把 embedded server 切换为 Netty（spring.main.web-application-type=reactive）
+                  需要上述能力时，须恢复本依赖。
+                -->
+                <exclusion>
+                    <groupId>io.projectreactor.netty</groupId>
+                    <artifactId>reactor-netty</artifactId>
+                </exclusion>
+                <!--
+                  排除 httpasyncclient（tools-oss 声明）。tools-oss 与 x-file-storage-core 字节码
+                  对 org/apache/http/nio 引用数为 0，工程只用同步 HttpClient 4。
+                  fat jar 中唯一残留引用在 spring-boot-autoconfigure 的
+                  ElasticsearchRestClientConfigurations（configureSsl 方法），工程未引入
+                  elasticsearch 客户端，该配置不激活。
+
+                  【约束】若引入 Elasticsearch RestClient（或任何异步 HttpClient），需恢复本依赖。
+                -->
+                <exclusion>
+                    <groupId>org.apache.httpcomponents</groupId>
+                    <artifactId>httpasyncclient</artifactId>
+                </exclusion>
+                <!--
+                  排除 hutool-core（tools-oss 声明 5.8.9）。commons 已直接依赖 hutool-all 5.8.27，
+                  经全量比对：hutool-core-5.8.9 的 744 个 class 在 hutool-all-5.8.27 的 1522 个
+                  class 中缺失数为 0，且版本更高，属完全超集。
+
+                  【约束】hutool-all 必须保持在 5.8.9 以上；若因传递依赖被降到更低版本，
+                  需恢复本依赖。
+                -->
+                <exclusion>
+                    <groupId>cn.hutool</groupId>
+                    <artifactId>hutool-core</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>

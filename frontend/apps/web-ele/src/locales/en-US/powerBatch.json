@@ -1,0 +1,47 @@
+{
+  "powerBatch": {
+    "title": "Batch Power-on Progress",
+    "summary": "Total {total}: success {success}, failed {failed}, in progress {running}",
+    "onlineCount": "{online} ready to cast",
+    "batchId": "Batch ID",
+    "deviceUnknown": "Device {id}",
+    "boxMsg": "Box response",
+    "vmSN": "Slot",
+    "deviceIp": "Device IP",
+    "updatedAt": "Updated",
+    "retry": "Retry",
+    "retryAll": "Retry eligible devices",
+    "retrying": "Retrying...",
+    "queuedRetryable": "Queued, retry available",
+    "expired": "Batch expired, please refresh to view device status",
+    "timeout": "Polling stopped after timeout; the last progress snapshot is retained",
+    "finished": "Batch finished",
+    "waitingIpHint": "The box accepted the start request and is assigning an IP; status becomes Online once casting is ready",
+    "operationInProgress": "Batch power-on is in progress; wait for the current batch to finish or close the progress dialog",
+    "refresh": "Refresh devices",
+    "close": "Close",
+    "retryStarted": "Power-on restarted",
+    "state": {
+      "pending": "Pending",
+      "starting": "Starting",
+      "started": "Box started",
+      "waitingIp": "Waiting for IP",
+      "online": "Online",
+      "queued": "Queued",
+      "failed": "Failed",
+      "unknown": "Unknown"
+    },
+    "reason": {
+      "deviceNotFound": "Device not found or not bound to a node",
+      "submitFailed": "Failed to submit background task",
+      "boxRejected": "Box rejected power-on",
+      "boxSnapshotUnavailable": "Failed to read box status",
+      "phoneConfigMissing": "Device configuration missing on box",
+      "boxTaskBlocking": "Box is running another task",
+      "noFreeVmSN": "All 5 slots on the box are occupied",
+      "boxLockWaitTimeout": "Timed out waiting for box lock",
+      "waitingIp": "Box started; waiting for the box to assign a device IP",
+      "ipTimeout": "Box did not assign an IP, please retry later"
+    }
+  }
+}

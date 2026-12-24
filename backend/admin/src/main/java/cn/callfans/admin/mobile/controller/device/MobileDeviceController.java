@@ -286,7 +286,7 @@ public class MobileDeviceController {
      * @return 操作结果
      */
     @PostMapping({"/org/update", "/org/update/"})
-//    @PreAuthorize("@ss.hasPermission('device:org:update')")
+    @PreAuthorize("@ss.hasPermi('device:org:update')")
     public AjaxResult update(@Valid @RequestBody AddDeviceOrgReq orgReq) {
         log.info("开始更新设备关联关系，req:[{}]", JSON.toJSONString(orgReq));
         deviceOrgService.updateDeviceOrg(PropertyUtils.toBean(orgReq, UpdateDeviceOrgParam.class));
@@ -336,7 +336,7 @@ public class MobileDeviceController {
      * @return 操作结果
      */
     @DeleteMapping({"/org/del", "/org/del/"})
-    @PreAuthorize("@ss.hasPermission('device:org:del')")
+    @PreAuthorize("@ss.hasPermi('device:org:del')")
     public AjaxResult del(@Valid @RequestBody DelDeviceOrgReq orgReq) {
         log.info("开始删除设备关联关系，req:[{}]", JSON.toJSONString(orgReq));
         if (null != orgReq.getUserIds() && !orgReq.getUserIds().isEmpty() &&

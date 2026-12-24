@@ -40,6 +40,8 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter
             "/social/fingerprint/**",
             "/social/device/task/ai_log/push",
             "/social/device/task/callback",
+            // RPA 登录作业终态回调：RPA 平台无 token，跳过 JWT 解析
+            "/social/account/login/callback",
             // 飞书 OAuth 回调由手机浏览器直接打开，请求头没有平台 JWT，跳过解析
             "/social/feishu/oauth/callback",
             "/auth/cloud/",

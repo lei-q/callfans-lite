@@ -27,6 +27,7 @@ import cn.callfans.social.api.config.api.dto.sms.SmsDTO;
 import cn.callfans.social.api.config.api.entities.*;
 import cn.callfans.social.api.config.api.enums.*;
 import cn.callfans.social.api.config.api.repository.*;
+import cn.callfans.social.api.config.api.service.IDynamicFormService;
 import cn.callfans.social.api.config.api.service.ISystemPlanRelService;
 import cn.callfans.social.api.config.api.service.account.AccountAdminService;
 import cn.callfans.social.api.config.api.service.datacenter.DataCenterCoreService;
@@ -60,6 +61,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.gy.queue.DelayQueue;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,9 +72,14 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -85,8 +92,64 @@ public class AccountAdminServiceImpl implements AccountAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(AccountAdminServiceImpl.class);
 
+    /**
+     * 登录作业下发给 RPA 的二次验证密钥变量名。
+     * <p>
+     * 跨系统契约，改名需与 RPA 脚本同步发布；历史名 {@code twofa} 已与 RPA 读取的名字不一致。
+     */
+    static final String RPA_2FA_VAR_NAME = "two_fa_secret";
+
+    /**
+     * 登录作业下发给 RPA 的回调地址变量名。
+     * <p>
+     * RPA 平台无 token，登录结束后按该地址匿名回调 {@link #LOGIN_CALLBACK_PATH} 回传终态。
+     */
+    static final String RPA_CALLBACK_VAR_NAME = "callback_url";
+
+    /**
+     * 登录状态回调接口路径（与 {@code AccountController} 上的映射保持一致）。
+     */
+    static final String LOGIN_CALLBACK_PATH = "/social/account/login/callback";
+
+    /**
+     * 回调未携带失败原因时的默认文案，与轮询链路保持一致。
+     */
+    static final String DEFAULT_LOGIN_FAILED_REASON = "RPA登录脚本执行失败";
+
+    /**
+     * {@code social_account.failed_reason} 列宽。
+     */
+    private static final int FAILED_REASON_MAX_LEN = 100;
+
+    /**
+     * 平台对 RPA 暴露的回调基地址（如 {@code https://nginx-web} 或 {@code http://admin:13200}）。
+     * <p>
+     * 为空时不下发 {@code callback_url} 变量，登录链路退回纯轮询，与引入回调前一致。
+     */
+    @Value("${callfans.callback.base-url:}")
+    private String callbackBaseUrl;
+
+    /**
+     * RPA 任务日志地址前缀（形如 {@code https://nginx-web/mobile_web/tasklog?task_id=}）。
+     * <p>
+     * 仅在「未显式配置回调地址 + 没有 HTTP 请求上下文」时，取其协议+主机作为回调基地址兜底。
+     */
+    @Value("${callfans.rpa.logUrl:}")
+    private String rpaLogUrl;
+
+    /**
+     * 轮询兜底的总次数（每次间隔 10s）。默认 180 次 ≈ 30 分钟；RPA 支持回调时通常由回调提前落终态。
+     */
+    @Value("${callfans.account.login.poll-max-retry:180}")
+    private int pollMaxRetry;
+
     @Resource
     private AccountRepository accountRepository;
+    /**
+     * 应用功能（social_app_form）：批量登录按「登录」业务场景匹配登录脚本
+     */
+    @Resource
+    private IDynamicFormService dynamicFormService;
 
     @Resource
     private ObjectProvider<INoticeCenterService> noticeCenterServiceProvider;
@@ -535,40 +598,39 @@ public class AccountAdminServiceImpl implements AccountAdminService {
      * @param retry
      * @param dtos
      */
-    private void asyn(int retry, List<AccountDTO> dtos, String notifyUser) {
+    private void asyn(int retry, List<AccountDTO> dtos, String notifyUser, String callbackBase) {
         List<String> login_succ = new ArrayList<>();
         List<AccountDTO> login_fails = new ArrayList<>();
+        // 同一批内同一应用只查一次「登录」业务场景的功能脚本，避免按账号重复查库
+        Map<Long, DynamicForm> loginFormCache = new HashMap<>();
         dtos.forEach(dto -> {
             RunJobBody runJobBody = new RunJobBody();
-            AppTypeEnum appType = AppTypeEnum.convert(dto.getAppName());
+            AppTypeEnum appType = convertAppType(dto.getAppName());
+            DynamicForm loginForm = findLatestLoginForm(dto.getAppId(), loginFormCache);
+            String processId = resolveLoginScriptId(loginForm);
             runJobBody.setJob_name(appType.getContent().concat("设备登录作业") + RandomUtil.randomInt(0, 9999));
-            runJobBody.setProcess_id(appType.getScript()[0]);
             runJobBody.setInterval(0);
             runJobBody.setPhones_run(Collections.singletonList(dto.getDeviceIp().concat(":5555")));
-            runJobBody.addVar(var -> var.id("").name("twofa").cuser("admin")
-                    .scope("flow").value(dto.getTwiceCheck()).visible("yes").dataType("string").job_editable(true).exec());
+            addTwoFaVar(runJobBody, dto);
+            addCallbackVar(runJobBody, callbackBase);
             RunProcessVo<AccountInfoVo> runProcess = new RunProcessVo<>();
-            switch (appType) {
-                case TWITTER, FACEBOOK -> {
-                    runJobBody.addVar(var -> var.id("").name("username").cuser("admin")
-                            .scope("flow").value(dto.getAppAccount()).visible("yes").dataType("string").job_editable(true).exec());
-                    runJobBody.addVar(var -> var.id("").name("password").cuser("admin")
-                            .scope("flow").value(dto.getAccountPasswd()).visible("yes").dataType("string").job_editable(true).exec());
-                    runProcess = rpaClient.runProcess(runJobBody);
+            if (StrUtil.isBlank(processId)) {
+                log.info("应用未配置登录脚本, accountId={}, appId={}, appName={}", dto.getId(), dto.getAppId(), dto.getAppName());
+                runProcess.setSuccess(Boolean.FALSE);
+                runProcess.setMsg("未配置登录脚本");
+            } else {
+                runJobBody.setProcess_id(processId);
+                // YouTube 用邮箱/邮箱密码登录，其余（含新配置的应用）用账号/账号密码
+                boolean emailLogin = AppTypeEnum.YOUTUBE.equals(appType);
+                runJobBody.addVar(var -> var.id("").name("username").cuser("admin")
+                        .scope("flow").value(emailLogin ? dto.getEmailAddr() : dto.getAppAccount())
+                        .visible("yes").dataType("string").job_editable(true).exec());
+                runJobBody.addVar(var -> var.id("").name("password").cuser("admin")
+                        .scope("flow").value(emailLogin ? dto.getEmailPasswd() : dto.getAccountPasswd())
+                        .visible("yes").dataType("string").job_editable(true).exec());
+                runProcess = rpaClient.runProcess(runJobBody);
+                if (runProcess.getData() != null) {
                     dto.setJobId(runProcess.getData().getJob_id());
-                }
-                case YOUTUBE -> {
-                    runJobBody.addVar(var -> var.id("").name("username").cuser("admin")
-                            .scope("flow").value(dto.getEmailAddr()).visible("yes").dataType("string").job_editable(true).exec());
-                    runJobBody.addVar(var -> var.id("").name("password").cuser("admin")
-                            .scope("flow").value(dto.getEmailPasswd()).visible("yes").dataType("string").job_editable(true).exec());
-                    runProcess = rpaClient.runProcess(runJobBody);
-                    dto.setJobId(runProcess.getData().getJob_id());
-                }
-                default -> {
-                    log.info("暂不支持的app类型");
-                    runProcess.setSuccess(Boolean.FALSE);
-                    runProcess.setMsg(dto.getAppName().concat(":".concat(appType.getName())));
                 }
             }
             dto.setLoginStatus(LoginStatusEnum.BE_LOGIN);
@@ -580,7 +642,10 @@ public class AccountAdminServiceImpl implements AccountAdminService {
                 dto.setLoginStatus(LoginStatusEnum.LOGIN_FAILE);
             }
             this.accountRepository.getService().updateById(dto.toEntity());
-            delayQueue.write("", Duration.ofMillis(10000), (item) -> extracted(item, retry, dto, login_fails, login_succ));
+            // 只有成功提交作业才排轮询兜底（不支持的 app 类型 / RPA 调用失败没有 jobId，排了也只会空转）
+            if (Boolean.TRUE.equals(runProcess.getSuccess())) {
+                delayQueue.write("", Duration.ofMillis(10000), (item) -> extracted(item, retry, dto, login_fails, login_succ));
+            }
         });
 
         if (!login_fails.isEmpty()) {
@@ -628,6 +693,269 @@ public class AccountAdminServiceImpl implements AccountAdminService {
     }
 
     /**
+     * 下发二次验证密钥给 RPA 登录作业。
+     * <p>
+     * 变量名 {@code two_fa_secret} 是与 RPA 的跨系统契约：历史名 {@code twofa} 与 RPA 读取的名字对不上，
+     * RPA 取到空值后需要二次验证的账号一律登录失败，且失败原因只显示通用「RPA登录脚本执行失败」。
+     * <p>
+     * 值取账号的 {@code twice_check}（TOTP base32 密钥）。为空/空白时统一下发空字符串，
+     * 保持"变量始终存在"的行为——RPA 脚本按变量存在与否分支。
+     *
+     * @param runJobBody 登录作业请求
+     * @param dto        账号数据
+     */
+    static void addTwoFaVar(RunJobBody runJobBody, AccountDTO dto) {
+        String secret = StrUtil.isBlank(dto.getTwiceCheck()) ? "" : dto.getTwiceCheck();
+        runJobBody.addVar(var -> var.id("").name(RPA_2FA_VAR_NAME).cuser("admin")
+                .scope("flow").value(secret).visible("yes").dataType("string").job_editable(true).exec());
+    }
+
+    /**
+     * 下发登录状态回调地址给 RPA 登录作业。
+     * <p>
+     * 基地址为空（未配置）时不下发变量，登录链路退回纯轮询，与引入回调前行为一致。
+     *
+     * @param runJobBody    登录作业请求
+     * @param callbackBaseUrl 平台对 RPA 暴露的回调基地址
+     */
+    static void addCallbackVar(RunJobBody runJobBody, String callbackBaseUrl) {
+        if (StrUtil.isBlank(callbackBaseUrl)) {
+            return;
+        }
+        String base = StrUtil.removeSuffix(callbackBaseUrl.trim(), "/");
+        String url = base.concat(LOGIN_CALLBACK_PATH);
+        runJobBody.addVar(var -> var.id("").name(RPA_CALLBACK_VAR_NAME).cuser("admin")
+                .scope("flow").value(url).visible("yes").dataType("string").job_editable(true).exec());
+    }
+
+    /**
+     * 解析下发给 RPA 的回调基地址。全部可取不到时返回 {@code null}（不下发 callback_url，退回纯轮询）。
+     * <p>
+     * 优先级：
+     * <ol>
+     *     <li>显式配置 {@code callfans.callback.base-url}；</li>
+     *     <li>当前登录 HTTP 请求的 {@code Origin} / {@code X-Forwarded-Proto+Host} / {@code Host}；</li>
+     *     <li>{@code callfans.rpa.logUrl} 的协议+主机（该配置自带默认值，保证不配置也能下发）。</li>
+     * </ol>
+     *
+     * @param configured 配置的回调基地址
+     * @param request    触发登录的 HTTP 请求（可为 null）
+     * @param rpaLogUrl  RPA 任务日志地址前缀
+     */
+    static String resolveCallbackBaseUrl(String configured, HttpServletRequest request, String rpaLogUrl) {
+        if (StrUtil.isNotBlank(configured)) {
+            return StrUtil.removeSuffix(configured.trim(), "/");
+        }
+        String fromRequest = callbackBaseUrlFromRequest(request);
+        if (StrUtil.isNotBlank(fromRequest)) {
+            return fromRequest;
+        }
+        return originOfUrl(rpaLogUrl);
+    }
+
+    /**
+     * 从触发登录的请求推导回调基地址（{@code scheme://host[:port]}）。
+     * <p>
+     * 与仓库内飞书 OAuth 的 redirect-uri 推导同序：Origin（浏览器出站最可信）→
+     * X-Forwarded-Proto + X-Forwarded-Host → Host → serverName[:serverPort]。
+     */
+    static String callbackBaseUrlFromRequest(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String origin = firstHeaderValue(request.getHeader("Origin"));
+        if (isHttpOrigin(origin)) {
+            return StrUtil.removeSuffix(origin, "/");
+        }
+        String scheme = firstHeaderValue(request.getHeader("X-Forwarded-Proto"));
+        if (StrUtil.isBlank(scheme)) {
+            scheme = request.getScheme();
+        }
+        String host = firstHeaderValue(request.getHeader("X-Forwarded-Host"));
+        if (StrUtil.isBlank(host)) {
+            host = firstHeaderValue(request.getHeader("Host"));
+        }
+        if (StrUtil.isBlank(host)) {
+            host = request.getServerName();
+            int port = request.getServerPort();
+            if (port > 0 && port != 80 && port != 443) {
+                host = host + ":" + port;
+            }
+        }
+        if (StrUtil.isBlank(scheme) || StrUtil.isBlank(host)) {
+            return null;
+        }
+        return scheme + "://" + host;
+    }
+
+    private static String firstHeaderValue(String value) {
+        if (StrUtil.isBlank(value)) {
+            return null;
+        }
+        return value.split(",")[0].trim();
+    }
+
+    private static boolean isHttpOrigin(String origin) {
+        return StrUtil.isNotBlank(origin)
+                && !"null".equalsIgnoreCase(origin)
+                && (StrUtil.startWithIgnoreCase(origin, "http://")
+                || StrUtil.startWithIgnoreCase(origin, "https://"));
+    }
+
+    /**
+     * 取 URL 的 {@code scheme://host[:port]}；解析不出返回 null。
+     */
+    static String originOfUrl(String url) {
+        if (StrUtil.isBlank(url)) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(url.trim());
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            String origin = uri.getScheme() + "://" + uri.getHost();
+            return uri.getPort() > 0 ? origin + ":" + uri.getPort() : origin;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 取当前线程的 HTTP 请求；非请求线程（或线程池异步执行）返回 null。
+     */
+    private static HttpServletRequest currentRequestOrNull() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes instanceof ServletRequestAttributes servletRequestAttributes) {
+            return servletRequestAttributes.getRequest();
+        }
+        return null;
+    }
+
+    /**
+     * RPA 登录作业是否仍在执行（Waiting / Running 都算）。
+     * <p>
+     * 进行中不能判失败：旧实现只认 Running，Waiting 会直接掉进失败分支；
+     * 轮询次数用尽时也不该把仍在执行的作业写成失败（回调仍可能落终态）。
+     */
+    static boolean isLoginJobInProgress(String state) {
+        return RunProcessVo.State.WAITING.equals(state) || RunProcessVo.State.RUNNING.equals(state);
+    }
+
+    /**
+     * 应用名称匹配 {@link AppTypeEnum}（忽略大小写/首尾空格；库里历史 app_name 为 Twitter/YouTube 等大小写混写）。
+     */
+    static AppTypeEnum convertAppType(String appName) {
+        return AppTypeEnum.convert(appName == null ? null : appName.trim().toUpperCase(Locale.ROOT));
+    }
+
+    /**
+     * 批量登录的 RPA 脚本（{@code process_id}）只认应用下「登录」业务场景功能
+     * （{@code social_app_form.script_id}）：
+     * 未配置（loginForm 为 null 或 script_id 空白）直接返回 {@code null}，不回退旧 {@link AppTypeEnum} 枚举脚本，
+     * 由调用方按失败处理并提示「未配置登录脚本」。
+     */
+    static String resolveLoginScriptId(DynamicForm loginForm) {
+        if (loginForm == null || StrUtil.isBlank(loginForm.getScriptId())) {
+            return null;
+        }
+        return loginForm.getScriptId();
+    }
+
+    /**
+     * 批量登录取应用下「登录」业务场景功能；同一批内按 appId 缓存，避免按账号重复查库。
+     */
+    private DynamicForm findLatestLoginForm(Long appId, Map<Long, DynamicForm> cache) {
+        if (appId == null) {
+            return null;
+        }
+        if (cache.containsKey(appId)) {
+            return cache.get(appId);
+        }
+        DynamicForm loginForm = dynamicFormService.getLatestLoginForm(appId);
+        cache.put(appId, loginForm);
+        return loginForm;
+    }
+
+    /**
+     * 把 RPA 回调的 state 归一为登录终态；无法识别时返回 {@code null}（调用方保持原状态）。
+     * <p>
+     * 取值同 {@code RunProcessVo.State}，大小写不敏感。
+     *
+     * <p>
+     * 返回的是 {@code Account} 实体使用的 {@link cn.callfans.commons.enums.LoginStatusEnum}
+     * （注意与 {@code AccountDTO} 使用的同名枚举 {@code social.api...enums.LoginStatusEnum} 区分）。
+     *
+     * @param state RPA 回传状态
+     * @return {@code LOGINED} / {@code LOGIN_FAILE} / {@code null}
+     */
+    static cn.callfans.commons.enums.LoginStatusEnum resolveCallbackStatus(String state) {
+        if (StrUtil.isBlank(state)) {
+            return null;
+        }
+        String normalized = state.trim();
+        if (RunProcessVo.State.SUCCESSFUL.equalsIgnoreCase(normalized)) {
+            return cn.callfans.commons.enums.LoginStatusEnum.LOGINED;
+        }
+        if (RunProcessVo.State.FAILED.equalsIgnoreCase(normalized)
+                || RunProcessVo.State.CANCELED.equalsIgnoreCase(normalized)
+                || RunProcessVo.State.TIMEOUT.equalsIgnoreCase(normalized)) {
+            return cn.callfans.commons.enums.LoginStatusEnum.LOGIN_FAILE;
+        }
+        return null;
+    }
+
+    /**
+     * 结束时间戳归一到秒（兼容毫秒入参），null 原样返回。
+     */
+    static Long normalizeEndTime(Long endTime) {
+        if (endTime == null) {
+            return null;
+        }
+        return endTime > 9999999999L ? endTime / 1000 : endTime;
+    }
+
+    /**
+     * 截断失败原因到 {@code social_account.failed_reason} 列宽，空白时用默认文案。
+     */
+    static String resolveFailReason(String failReason) {
+        String reason = StrUtil.isBlank(failReason) ? DEFAULT_LOGIN_FAILED_REASON : failReason.trim();
+        // 直接截断而不是 StrUtil.maxLength：后者会拼 "..." 反而超列宽，写入时被 DB 截断/报错
+        return reason.length() <= FAILED_REASON_MAX_LEN ? reason : reason.substring(0, FAILED_REASON_MAX_LEN);
+    }
+
+    @Override
+    public void loginStatusCallback(LoginStatusCallbackDTO dto) {
+        if (dto == null || StrUtil.isBlank(dto.getRpaJobId())) {
+            log.warn("RPA 登录回调：rpaJobId 为空，忽略");
+            return;
+        }
+        cn.callfans.commons.enums.LoginStatusEnum target = resolveCallbackStatus(dto.getState());
+        if (target == null) {
+            // 状态缺失/未知：保持原登录态，仅记录，避免误判
+            log.info("RPA 登录回调：状态无法识别，不修改登录态, rpaJobId={}, state={}",
+                    dto.getRpaJobId(), dto.getState());
+            return;
+        }
+        Long endSeconds = normalizeEndTime(dto.getEndTime());
+        LambdaUpdateWrapper<Account> update = Wrappers.<Account>lambdaUpdate()
+                .set(Account::getLoginStatus, target)
+                .eq(Account::getJobId, dto.getRpaJobId())
+                // 只改仍处于「登录中」的记录：终态不可逆，重复回调/回调与轮询并发都安全
+                .eq(Account::getLoginStatus, cn.callfans.commons.enums.LoginStatusEnum.BE_LOGIN);
+        if (cn.callfans.commons.enums.LoginStatusEnum.LOGINED == target) {
+            update.set(Account::getLoginTime, endSeconds == null ? LocalDateTime.now()
+                    : LocalDateTime.ofEpochSecond(endSeconds, 0, ZoneOffset.ofHours(8)))
+                    .set(Account::getFailedReason, null);
+        } else {
+            update.set(Account::getFailedReason, resolveFailReason(dto.getFailReason()));
+        }
+        boolean updated = accountRepository.getService().update(update);
+        log.info("RPA 登录回调处理完成, rpaJobId={}, state={}, 落库状态={}, 是否更新={}",
+                dto.getRpaJobId(), dto.getState(), target, updated);
+    }
+
+    /**
      * 异步轮询job执行结果
      *
      * @param wrapper
@@ -636,30 +964,35 @@ public class AccountAdminServiceImpl implements AccountAdminService {
      */
     private void extracted(DelayQueue.DataWrapper<String> wrapper, int retry, AccountDTO dto, List<AccountDTO> loginFail, List<String> loginSucc) {
         log.info("持续做账号登录日志输出,账号主键: {}", JSON.toJSONString(dto.getId()));
+        // RPA 回调（或其它链路）可能已把账号推进到终态：停止轮询，避免用旧 DTO 覆盖回调结果
+        Account latest = accountRepository.getService().getById(dto.getId());
+        if (latest == null || latest.getLoginStatus() != cn.callfans.commons.enums.LoginStatusEnum.BE_LOGIN) {
+            log.info("账号登录态已非「登录中」（可能已由 RPA 回调推进），停止轮询, accountId={}, loginStatus={}",
+                    dto.getId(), latest == null ? null : latest.getLoginStatus());
+            return;
+        }
         JobResultBody jobResultBody = new JobResultBody();
         jobResultBody.setExecute_type(JobResultBody.ExecuteType.SYNC.getValue());
         jobResultBody.setJob_id(dto.getJobId());
         JobResultVo<AccountInfoVo> jobResult = rpaClient.getJobResult(jobResultBody);
         log.info("轮询查询rpa执行结果：{}", JSON.toJSONString(jobResult));
-        if (RunProcessVo.State.RUNNING.equals(jobResult.getState())) {
-            log.info("Rpa结果为运行在，继续轮询");
+
+        // Waiting / Running 都算进行中：继续轮询，绝不判失败
+        if (isLoginJobInProgress(jobResult.getState())) {
             if (retry > 0) {
-                --retry;
-                // 未查到结果，继续入列等待
-                int finalRetry = retry;
-                if (jobResult.waiting() || jobResult.running()) {
-                    delayQueue.write(wrapper.getData(), wrapper.getExpire(), (item) -> extracted(item, finalRetry, dto, loginFail, loginSucc));
-                    return;
-                }
+                int finalRetry = retry - 1;
+                delayQueue.write(wrapper.getData(), wrapper.getExpire(),
+                        (item) -> extracted(item, finalRetry, dto, loginFail, loginSucc));
+                return;
             }
+            // 轮询预算用尽仍在执行：不误判失败，保持「登录中」，等待 RPA 回调/人工处理
+            log.warn("RPA 登录作业轮询次数用尽仍在执行，保持登录中, accountId={}, jobId={}, state={}",
+                    dto.getId(), dto.getJobId(), jobResult.getState());
+            return;
         }
-        if (!RunProcessVo.State.SUCCESSFUL.equals(jobResult.getState())) {
-            log.info("登录失败，变更登录态为失败");
-            dto.setLoginStatus(LoginStatusEnum.LOGIN_FAILE);
-            dto.setFailedReason("RPA登录脚本执行失败");
-            loginFail.add(dto);
-        } else {
-            // 登录成功
+
+        boolean success = RunProcessVo.State.SUCCESSFUL.equals(jobResult.getState());
+        if (success) {
             log.info("登录成功，变更登录态为成功");
             dto.setLoginStatus(LoginStatusEnum.LOGINED);
             dto.setLoginTime(LocalDateTime.now());
@@ -667,15 +1000,48 @@ public class AccountAdminServiceImpl implements AccountAdminService {
             MobileLoginBody body = new MobileLoginBody().nodeIp(dto.getNodeIp())
                     .deviceIp(dto.getDeviceIp()).armId(dto.getArmId()).appType(dto.getAppName());
 //            mobileClient.notifyLoginSucc(SecurityUtils.getLoginUser().getToken(), body);
+        } else {
+            log.info("登录失败，变更登录态为失败, state={}", jobResult.getState());
+            dto.setLoginStatus(LoginStatusEnum.LOGIN_FAILE);
+            dto.setFailedReason(DEFAULT_LOGIN_FAILED_REASON);
+            loginFail.add(dto);
         }
-        this.accountRepository.getService().updateById(dto.toEntity());
+        // 与回调一致的条件更新：只有仍处于「登录中」才落库，避免覆盖回调已写入的终态
+        if (!applyPolledLoginResult(dto, success)) {
+            log.info("登录态已被回调推进为终态，轮询结果丢弃, accountId={}", dto.getId());
+        }
+    }
+
+    /**
+     * 轮询结果条件落库：{@code WHERE id=? AND login_status='BE_LOGIN'}。
+     * <p>
+     * 与 {@link #loginStatusCallback} 的条件互斥，保证回调与轮询并发时谁先到谁生效、后到者不覆盖。
+     *
+     * @return true 表示本次更新生效
+     */
+    private boolean applyPolledLoginResult(AccountDTO dto, boolean success) {
+        LambdaUpdateWrapper<Account> update = Wrappers.<Account>lambdaUpdate()
+                .eq(Account::getId, dto.getId())
+                .eq(Account::getLoginStatus, cn.callfans.commons.enums.LoginStatusEnum.BE_LOGIN);
+        if (success) {
+            update.set(Account::getLoginStatus, cn.callfans.commons.enums.LoginStatusEnum.LOGINED)
+                    .set(Account::getLoginTime, LocalDateTime.now())
+                    .set(Account::getFailedReason, null);
+        } else {
+            update.set(Account::getLoginStatus, cn.callfans.commons.enums.LoginStatusEnum.LOGIN_FAILE)
+                    .set(Account::getFailedReason, resolveFailReason(null));
+        }
+        return accountRepository.getService().update(update);
     }
 
     @Override
     public void delayQueue(List<AccountDTO> dtos) {
         if (null != dtos && !dtos.isEmpty()) {
             String updatorId = dtos.get(0).getUpdatorId();
-            delayAsynQueue.write("", Duration.ofMillis(5000), (item) -> asyn(10, dtos, updatorId));
+            // 登录由 HTTP 接口触发：在请求线程解析一次回调基地址（配置 → 请求域名 → rpa.logUrl 兜底），
+            // 交给异步线程后请求上下文已丢失，不能等到 asyn() 里再取
+            String callbackBase = resolveCallbackBaseUrl(callbackBaseUrl, currentRequestOrNull(), rpaLogUrl);
+            delayAsynQueue.write("", Duration.ofMillis(5000), (item) -> asyn(pollMaxRetry, dtos, updatorId, callbackBase));
         }
     }
 
@@ -1984,5 +2350,92 @@ public class AccountAdminServiceImpl implements AccountAdminService {
             tagVO.setTagName(tag.getTagName());
             return tagVO;
         }).toList();
+    }
+
+    /**
+     * 按设备 ID 批量 + 应用 ID 查询绑定的账号信息（登录任务回填用）。
+     * <p>
+     * 数据权限复用 {@code accountList} 的口径：非管理员只能看「自己创建」或「user_account 绑定给自己」的账号。
+     * 查询条件按字符串 device_id 归一化比较（设备 ID 在前端有 number / string 两种形态）。
+     */
+    @Override
+    public List<AccountDeviceAccountVO> accountListByDevice(AccountDeviceQueryDTO dto) {
+        List<String> deviceIds = normalizeDeviceIds(dto == null ? null : dto.getDeviceIds());
+        Long appId = dto == null ? null : parseAppId(dto.getAppId());
+        if (deviceIds.isEmpty() || appId == null) {
+            return List.of();
+        }
+
+        LambdaQueryWrapper<Account> queryWrapper = Wrappers.<Account>lambdaQuery()
+                .in(Account::getDeviceId, deviceIds)
+                .eq(Account::getAppId, appId)
+                // 同设备同应用可能多条（文档 §3.4）：按更新时间倒序，再按 id 倒序兜底
+                .orderByDesc(Account::getUpdateTime)
+                .orderByDesc(Account::getId);
+
+        Long userId = SecurityUtils.getUserId();
+        if (!SecurityUtils.isAdmin(userId)) {
+            List<Long> userAccountIds = userAccountRepository.list(new LambdaQueryWrapper<UserAccount>()
+                            .eq(UserAccount::getUserId, userId))
+                    .stream()
+                    .map(UserAccount::getAccountId)
+                    .toList();
+            queryWrapper.and(wrapper -> wrapper
+                    .eq(Account::getCreatorId, userId.toString())
+                    .or()
+                    .in(!userAccountIds.isEmpty(), Account::getId, userAccountIds));
+        }
+
+        List<Account> accounts = accountRepository.list(queryWrapper);
+        if (CollUtil.isEmpty(accounts)) {
+            return List.of();
+        }
+        return accounts.stream().map(AccountAdminServiceImpl::toAccountDeviceVO).collect(Collectors.toList());
+    }
+
+    /**
+     * 设备 ID 归一化：去 null / 去首尾空白 / 去空串 / 去重，保序。
+     */
+    static List<String> normalizeDeviceIds(List<String> deviceIds) {
+        if (CollUtil.isEmpty(deviceIds)) {
+            return List.of();
+        }
+        return deviceIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+    }
+
+    /**
+     * 解析应用 ID（兼容 number / string 入参）；非法返回 null。
+     */
+    static Long parseAppId(String appId) {
+        if (StrUtil.isBlank(appId)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(appId.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * {@code Account} → 登录任务回填用 VO。
+     */
+    static AccountDeviceAccountVO toAccountDeviceVO(Account account) {
+        AccountDeviceAccountVO vo = new AccountDeviceAccountVO();
+        vo.setDeviceId(account.getDeviceId());
+        vo.setAccountId(account.getId());
+        vo.setAppId(account.getAppId());
+        vo.setAppAccount(account.getAppAccount());
+        vo.setAccountPasswd(account.getAccountPasswd());
+        vo.setTwiceCheck(account.getTwiceCheck());
+        vo.setAppName(account.getAppName());
+        vo.setDeviceIp(account.getDeviceIp());
+        vo.setDeviceIdx(account.getDeviceIdx());
+        return vo;
     }
 }

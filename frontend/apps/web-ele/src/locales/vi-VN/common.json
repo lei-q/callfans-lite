@@ -104,6 +104,7 @@
       "device": "Thiết bị",
       "account": "Tài khoản",
       "proxy": "Proxy"
-    }
+    },
+    "licenseNearExpireTip": "Giấy phép hệ thống hết hạn vào lúc {date}. Vui lòng cập nhật giấy phép kịp thời để không ảnh hưởng đến hoạt động bình thường của hệ thống!"
   }
 }

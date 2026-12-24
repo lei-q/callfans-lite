@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onDeactivated, provide, ref } from 'vue';
 import { Page } from '@vben/common-ui';
 
 import LocationForm from '#/components/LocationForm/index.vue';
+import PowerBatchProgress from '#/components/PowerBatchProgress/index.vue';
 import ResolutionRatio from '#/components/ResolutionRatio/index.vue';
 import UploadApk from '#/components/upload/apk/index.vue';
 import { useMatrixScrcpyFloatStore } from '#/store';
@@ -142,6 +143,11 @@ onDeactivated(() => {
 
       <!-- 双击右侧投屏浮出的可拖动浮窗层（最多 3 个，互不重叠） -->
       <MatrixScrcpyFloatLayer ref="floatLayerRef" />
+
+      <PowerBatchProgress
+        @refresh="matrixView.refreshAfterPowerBatch"
+        @snapshot="matrixView.applyPowerBatchSnapshot"
+      />
 
       <UploadApk
         :page-type="apkPageType"

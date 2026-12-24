@@ -21,7 +21,9 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import jakarta.annotation.Resource;
@@ -33,9 +35,11 @@ import cn.callfans.commons.config.DB;
 import com.baomidou.dynamic.datasource.annotation.DS;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 
@@ -284,6 +288,33 @@ public class DynamicFormServiceImpl extends ServiceImpl<DynamicFormMapper, Dynam
             }
         }
         return dynamicFormMapper.listAppType(applicationIds, applicationDTO.getApplicationStatus());
+    }
+
+    @Override
+    public DynamicForm getLatestLoginForm(Long applicationManagementId) {
+        if (applicationManagementId == null) {
+            return null;
+        }
+        List<DynamicForm> dynamicForms = this.list(new LambdaQueryWrapper<DynamicForm>()
+                .eq(DynamicForm::getApplicationManagementId, String.valueOf(applicationManagementId)));
+        return pickLatestLoginForm(dynamicForms);
+    }
+
+    /**
+     * 从应用功能中挑出「登录」业务场景的最新一条（{@code update_time} 最接近当前时间；空置后；同时取 id 最大）。
+     * <p>只考虑 script_id 非空的功能；{@code biz_types} 为 NULL/空的历史数据按 {@code DAILY_TASK} 处理，不算登录。
+     */
+    static DynamicForm pickLatestLoginForm(List<DynamicForm> dynamicForms) {
+        if (dynamicForms == null || dynamicForms.isEmpty()) {
+            return null;
+        }
+        return dynamicForms.stream()
+                .filter(Objects::nonNull)
+                .filter(form -> StrUtil.isNotBlank(form.getScriptId()))
+                .filter(form -> ProjectBusinessEnum.orDefault(form.getBizTypes()).contains(ProjectBusinessEnum.LOGIN.name()))
+                .max(Comparator.comparing(DynamicForm::getUpdateTime, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(DynamicForm::getId, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
     }
 }
 

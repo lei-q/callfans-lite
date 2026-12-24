@@ -11,3 +11,10 @@ platformweb = callfans-platform-admin test 8b09690e（2026-12-21 参照同步）
 已带入脚本执行优先级配置、AIBOX 无效 IP 隐藏、AppIcon 扩展图标；模型管理页 Lite 无对应实现未带入。
 
 （2026-12-21 补同步 platformweb 2026-12-11-v0.9.5 漏带功能：关联中心自动关联进度日志与执行记录、正式启用前置校验与执行记录、应用功能业务场景 bizTypes 多选；Platform 页面仍为 Lite 重写版。）
+
+2026-12-24：已同步 gitee social-media-web-vue3 test 到 01129f21（基线 630db8f3 → 该提交，12 个提交）：
+AIBOX 批量开机进度轮询（PowerBatchProgress / AiboxPowerBatch store / powerBatch 文案）、执行任务登录类型按设备自动回填账号、
+任务失败分类与失败汇总（FailureSummary / task-failure）、license 到期提示 store/组件、任务详情抽屉与文案库按钮间距修复。
+Lite 适配：Task/index.vue 保留任务执行明细内嵌页（/Task/detail/:taskId 与 TaskExecutionDetail 路由）以及原有 AI 诊断/日志抽屉，
+同时带入 FailureSummary / failureCategory 筛选；TaskDetailDrawer 保留 Lite 的内嵌模式、录屏页签、AI 总结与 AI 解决按钮，带入上游失败文案/TIMEOUT 展示。
+platformweb = callfans-platform-admin test：最新 tag 仍为 2026-12-11-v0.9.5（此前已同步），test 新提交 7e175209 正式启用异步任务未打 tag，暂未接入。

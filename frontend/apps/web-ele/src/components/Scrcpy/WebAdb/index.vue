@@ -75,6 +75,7 @@ import WebAdb from '#/components/WebAdb/index.vue';
 import { useScrcpyDeviceStatus } from '#/composables/useScrcpyDeviceStatus';
 import { createDragDialogDirective } from '#/directives/drag-dialog';
 import {
+  useAiboxPowerBatchStore,
   useDictStore,
   useMatrixScrcpyFloatStore,
   useProjectionMatrixStore,
@@ -214,6 +215,7 @@ const props = withDefaults(
 const promotionStore = useAccountPromotionScrcpyStore();
 const dispatchTaskScrcpyStore = useDispatchTaskScrcpyStore();
 const projectionMatrixStore = useProjectionMatrixStore();
+const powerBatchStore = useAiboxPowerBatchStore();
 const matrixScrcpyFloatStore = useMatrixScrcpyFloatStore();
 const dictStore = useDictStore();
 const scrcpyStore = useScrcpyStore();
@@ -1426,17 +1428,67 @@ async function runByName(name: string, payload: Record<string, any> = {}) {
 
   // 远程设备操作
   // 开机/重启：接口同步处理、耗时较长，触发瞬间先展示过渡态（关机保持原逻辑）
+  const isPowerOn = normalized === 'POWER_ON';
+  const usePowerBatch = isPowerOn && isProjectionMatrixScrcpy.value;
+  if (usePowerBatch && powerBatchStore.isLocked) {
+    ElMessage.warning($t('powerBatch.operationInProgress'));
+    return;
+  }
   if (normalized === 'POWER_ON' || normalized === 'RESTART') {
     setPowerTransition(normalized);
   }
   let updateRes: any;
   try {
-    updateRes = await patchDeviceUpdate({
-      ...payload,
-      operation: normalized,
-    });
+    updateRes = await patchDeviceUpdate(
+      {
+        ...payload,
+        operation: normalized,
+      },
+      usePowerBatch ? { acceptWarn: true } : undefined,
+    );
   } finally {
     setPowerTransition('');
+  }
+  if (usePowerBatch) {
+    if (updateRes?.data?.batchId) {
+      if (updateRes?.code !== 200 && updateRes?.msg) {
+        ElMessage.warning(updateRes.msg);
+      }
+      const targetIds = new Set(
+        (props.resolveDeviceIdsForUpdate
+          ? props.resolveDeviceIdsForUpdate()
+          : [webAdbDevice.value.deviceId ?? props.device?.deviceId]
+        )
+          .map((id: unknown) => String(id))
+          .filter(Boolean),
+      );
+      const rowCandidates = [
+        ...projectionMatrixStore.checkDeviceList,
+        ...projectionMatrixStore.scrcpyRows,
+        ...matrixScrcpyFloatStore.checkDeviceList,
+        ...matrixScrcpyFloatStore.scrcpyRows,
+        props.device,
+        webAdbDevice.value,
+      ].filter(Boolean);
+      const rows = rowCandidates.filter((row) =>
+        targetIds.has(String(row?.deviceId)),
+      );
+      powerBatchStore.startBatch(
+        {
+          batchId: String(updateRes.data.batchId),
+          total: Number(updateRes.data.total) || rows.length || targetIds.size,
+          deviceIds: Array.isArray(updateRes.data.deviceIds)
+            ? updateRes.data.deviceIds.map(String)
+            : [...targetIds],
+        },
+        { rows },
+      );
+      return;
+    }
+    if (updateRes?.code === 601) {
+      ElMessage.error(updateRes?.msg || $t('common.operationFailed'));
+      return;
+    }
   }
   webAdbDevice.value.deviceStatus =
     normalized === 'SHUTDOWN' ? 'OFFLINE' : 'ONLINE';

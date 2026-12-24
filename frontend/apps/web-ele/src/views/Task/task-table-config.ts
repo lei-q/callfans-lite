@@ -4,6 +4,7 @@ import { getDispatchPageApi, getSuitePageApi } from '#/api';
 
 import { $t } from '@vben/locales';
 import dayjs from 'dayjs';
+import { failureOptions, failureText } from './task-failure';
 
 export type OptionItem = {
   content?: string;
@@ -15,7 +16,7 @@ export type OptionItem = {
 
 export type CascaderOption = {
   label: string;
-  value: number;
+  value: string;
   children?: CascaderOption[];
 };
 
@@ -32,6 +33,7 @@ export type TaskRow = {
   failedDeviceCount?: number;
   /** 当前页任务日志聚合：最近一条失败日志原因 */
   failReason?: string;
+  failureCategory?: string;
   id: number;
   rpaJobId?: number;
   taskStatus?: string;
@@ -42,6 +44,8 @@ export type TaskRow = {
 };
 
 export type TaskLogRow = {
+  failReason?: string;
+  failureCategory?: string;
   accId?: number;
   deviceAliases?: string;
   deviceIp?: string;
@@ -184,6 +188,12 @@ export const getFormOptions = (
       componentProps: { clearable: true },
     },
     {
+      component: 'Select',
+      fieldName: 'failureCategory',
+      label: $t('task.failureCategory'),
+      componentProps: { clearable: true, options: failureOptions() },
+    },
+    {
       component: 'Input',
       fieldName: 'userName',
       label: $t('task.createUserName'),
@@ -251,13 +261,8 @@ function formatDuration(seconds?: number) {
 
 /** 多设备失败时补一个数量前缀，原文保留错误码 */
 function formatFailReason(row: TaskRow) {
-  let reason = (row.failReason || '').trim();
-  const status = row.taskStatusEnum || row.taskStatus || '';
-  const isFailed = status === 'FAIL' || status === 'TIMEOUT';
-  if (!reason) return isFailed ? $t('task.failureNoDetail') : '-';
-  // 历史 AI 日志是 JSON 数组，列表里只保留可读的失败文案。
-  reason = reason.replace(/\[\{[\s\S]*?\}\]\s*/g, '').trim();
-  if (!reason) return isFailed ? $t('task.failureNoDetail') : '-';
+  const reason = failureText(row);
+  if (reason === '-') return reason;
   const failedCount = Number(row.failedDeviceCount) || 0;
   return failedCount > 1
     ? `${$t('task.failedDeviceCount', { count: failedCount })} · ${reason}`

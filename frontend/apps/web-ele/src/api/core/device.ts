@@ -13,8 +13,55 @@ export interface DevicePageParams {
 }
 
 export interface DeviceUpdateParams {
-  deviceIds: number[];
+  deviceIds: Array<number | string>;
   operation: string;
+}
+
+/** AIBOX 批量开机：单台设备进度状态 */
+export type AiboxPowerBatchState =
+  | 'failed'
+  | 'online'
+  | 'pending'
+  | 'queued'
+  | 'started'
+  | 'starting'
+  | 'unknown'
+  | 'waitingIp';
+
+/** AIBOX 批量开机：单台设备进度 */
+export interface AiboxPowerBatchDevice {
+  deviceId: string;
+  state: AiboxPowerBatchState | string;
+  reason?: null | string;
+  /** 盒子回包原文（已去控制字符、截断 500 字） */
+  boxMsg?: null | string;
+  vmSN?: null | string;
+  deviceIp?: null | string;
+  updatedAt?: null | number;
+}
+
+/** AIBOX 批量开机：批次进度视图 */
+export interface AiboxPowerBatchView {
+  batchId: string;
+  total: number;
+  success: number;
+  failed: number;
+  running: number;
+  pending: number;
+  status: 'finished' | 'running' | 'unknown' | string;
+  devices: AiboxPowerBatchDevice[];
+}
+
+/** PATCH /device/update 异步批次返回体 */
+export interface AiboxPowerBatchCreateResult {
+  batchId: string;
+  total: number;
+  deviceIds: string[];
+}
+
+export interface DeviceUpdateRequestConfig {
+  /** 业务 601（WARN）不按错误 reject，交由调用方分流（仅用于 POWER_ON 等需要按 data 判断的场景） */
+  acceptWarn?: boolean;
 }
 
 export interface SuitePageParams {
@@ -92,8 +139,29 @@ export async function modifyDeviceAliasApi(data: {
 
 export async function updateDeviceApi(
   data: DeviceUpdateParams & Record<string, unknown>,
+  config?: DeviceUpdateRequestConfig,
 ) {
-  return socialClient.request('/device/update', { method: 'PATCH', data });
+  return socialClient.request('/device/update', {
+    method: 'PATCH',
+    data,
+    ...config,
+  });
+}
+
+/**
+ * 查询 AIBOX 批量开机进度（只读，可放心轮询）。
+ *
+ * 后端接口：GET /social/device/power-batch/{batchId}
+ */
+export async function getDevicePowerBatchApi(batchId: string) {
+  return socialClient.get<{
+    code: number;
+    data?: AiboxPowerBatchView;
+    msg?: string;
+  }>(`/device/power-batch/${encodeURIComponent(batchId)}`, {
+    // 单次轮询最多等 5s，避免卡住 1s 节拍
+    timeout: 5000,
+  });
 }
 
 /** 上传 APK（multipart），用于日程侧「上传安装包」 */

@@ -99,6 +99,7 @@
       "device": "设备",
       "account": "账号",
       "proxy": "代理"
-    }
+    },
+    "licenseNearExpireTip": "系统license授权截止时间为：{date}，为了不影响系统正常运行，请及时更新license！"
   }
 }

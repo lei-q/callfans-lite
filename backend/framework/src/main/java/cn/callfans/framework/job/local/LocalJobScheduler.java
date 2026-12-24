@@ -118,12 +118,12 @@ public class LocalJobScheduler implements SmartInitializingSingleton {
 
     /** 对应 /jobinfo/add：返回新任务 id（任务初始为停止状态，和 XXL 一致，需要再 start）。 */
     public int add(String handler, String param, String cron, String desc) {
-        validate(handler, cron);
+        String c = validate(handler, cron);
         KeyHolderId k = new KeyHolderId();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO lite_job (handler, param, cron, job_desc, trigger_status) VALUES (?,?,?,?,0)", Statement.RETURN_GENERATED_KEYS);
-            ps.setString(1, handler); ps.setString(2, param); ps.setString(3, cron); ps.setString(4, desc);
+            ps.setString(1, handler); ps.setString(2, param); ps.setString(3, c); ps.setString(4, desc);
             return ps;
         }, k.holder);
         return k.id();
@@ -133,8 +133,8 @@ public class LocalJobScheduler implements SmartInitializingSingleton {
     public void update(int id, String handler, String param, String cron, String desc) {
         Map<String, Object> cur = row(id);
         String h = handler != null ? handler : (String) cur.get("handler");
-        String c = cron != null ? cron : (String) cur.get("cron");
-        validate(h, c);
+        String raw = cron != null ? cron : (String) cur.get("cron");
+        String c = validate(h, raw);
         jdbc.update("UPDATE lite_job SET handler=?, param=?, cron=?, job_desc=? WHERE id=?",
                 h, param != null ? param : cur.get("param"), c, desc != null ? desc : cur.get("job_desc"), id);
         if (futures.containsKey(id)) start(id);
@@ -143,8 +143,8 @@ public class LocalJobScheduler implements SmartInitializingSingleton {
     public void start(int id) {
         Map<String, Object> r = row(id);
         JobDef d = new JobDef(id, (String) r.get("handler"), (String) r.get("param"), (String) r.get("cron"), (String) r.get("job_desc"));
-        validate(d.handler(), d.cron());
-        schedule(d);
+        String c = validate(d.handler(), d.cron());
+        schedule(new JobDef(id, d.handler(), d.param(), c, d.desc()));
         jdbc.update("UPDATE lite_job SET trigger_status=1 WHERE id=?", id);
     }
 
@@ -160,9 +160,36 @@ public class LocalJobScheduler implements SmartInitializingSingleton {
 
     // ------------------------------------------------------------------ 内部
 
-    private void validate(String handler, String cron) {
+    /** 校验并返回适用于 Spring CronExpression 的 cron（兼容 XXL/Quartz 常见写法）。 */
+    private String validate(String handler, String cron) {
         if (handler == null || !handlers.containsKey(handler)) throw new IllegalArgumentException("找不到任务处理器：" + handler);
-        if (cron == null || !CronExpression.isValidExpression(cron)) throw new IllegalArgumentException("cron 表达式无效：" + cron);
+        String normalized = normalizeCron(cron);
+        if (normalized == null || !CronExpression.isValidExpression(normalized))
+            throw new IllegalArgumentException("cron 表达式无效：" + cron);
+        return normalized;
+    }
+
+    /**
+     * 把 XXL/Quartz 风格 cron 归一成 Spring CronExpression 能解析的 6 段表达式：
+     * 星期全名 MONDAY..SUNDAY 转成 MON..SUN（CronUtils 旧数据/外部接口常见）、去掉末段年份（* / ?）。
+     * 其他不兼容写法原样返回，由 CronExpression 校验报错。
+     */
+    public static String normalizeCron(String cron) {
+        if (cron == null) return null;
+        String c = cron.trim().replaceAll("\\s+", " ");
+        if (c.isEmpty()) return c;
+        String[] fields = c.split(" ");
+        if (fields.length == 7 && ("*".equals(fields[6]) || "?".equals(fields[6]))) {
+            c = String.join(" ", Arrays.copyOf(fields, 6));
+        }
+        c = c.replaceAll("(?i)\\bMONDAY\\b", "MON")
+                .replaceAll("(?i)\\bTUESDAY\\b", "TUE")
+                .replaceAll("(?i)\\bWEDNESDAY\\b", "WED")
+                .replaceAll("(?i)\\bTHURSDAY\\b", "THU")
+                .replaceAll("(?i)\\bFRIDAY\\b", "FRI")
+                .replaceAll("(?i)\\bSATURDAY\\b", "SAT")
+                .replaceAll("(?i)\\bSUNDAY\\b", "SUN");
+        return c;
     }
 
     private Map<String, Object> row(int id) {
@@ -171,9 +198,12 @@ public class LocalJobScheduler implements SmartInitializingSingleton {
     }
 
     private void schedule(JobDef d) {
+        String c = normalizeCron(d.cron());
+        if (c == null || !CronExpression.isValidExpression(c)) throw new IllegalArgumentException("cron 表达式无效：" + d.cron());
+        JobDef nd = new JobDef(d.id(), d.handler(), d.param(), c, d.desc());
         cancel(d.id());
-        defs.put(d.id(), d);
-        futures.put(d.id(), scheduler.schedule(() -> fire(d), new CronTrigger(d.cron())));
+        defs.put(d.id(), nd);
+        futures.put(d.id(), scheduler.schedule(() -> fire(nd), new CronTrigger(c)));
     }
 
     private void cancel(int id) {

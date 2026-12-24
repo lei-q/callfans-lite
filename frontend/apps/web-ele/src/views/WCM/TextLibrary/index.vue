@@ -1511,7 +1511,11 @@ onBeforeUnmount(() => {
 .btnlist {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
+}
+
+.btnlist :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .table-scroll-wrap {

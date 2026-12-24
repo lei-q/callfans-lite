@@ -1,0 +1,47 @@
+{
+  "powerBatch": {
+    "title": "批量开机进度",
+    "summary": "共 {total} 台：成功 {success}，失败 {failed}，进行中 {running}",
+    "onlineCount": "已可投屏 {online} 台",
+    "batchId": "批次号",
+    "deviceUnknown": "设备 {id}",
+    "boxMsg": "盒子返回",
+    "vmSN": "槽位",
+    "deviceIp": "设备IP",
+    "updatedAt": "更新时间",
+    "retry": "重试开机",
+    "retryAll": "重试可重试设备",
+    "retrying": "重试中...",
+    "queuedRetryable": "排队中，可重试",
+    "expired": "批次已过期，请刷新查看设备状态",
+    "timeout": "等待超时，已停止轮询，保留最后一次进度快照",
+    "finished": "批次已结束",
+    "waitingIpHint": "盒子已受理启动，正在等待分配设备地址；可投屏后状态会变为「已开机」",
+    "operationInProgress": "批量开机进行中，请等待当前批次结束或关闭进度弹窗",
+    "refresh": "刷新设备列表",
+    "close": "关闭",
+    "retryStarted": "已重新发起开机",
+    "state": {
+      "pending": "排队中",
+      "starting": "开机中",
+      "started": "盒子已启动",
+      "waitingIp": "等待盒子分配地址",
+      "online": "已开机",
+      "queued": "排队等待",
+      "failed": "开机失败",
+      "unknown": "未知"
+    },
+    "reason": {
+      "deviceNotFound": "设备不存在或未绑定节点",
+      "submitFailed": "提交后台任务失败",
+      "boxRejected": "盒子拒绝开机",
+      "boxSnapshotUnavailable": "读取盒子状态失败",
+      "phoneConfigMissing": "盒子缺少该设备配置",
+      "boxTaskBlocking": "盒子正在执行其他任务",
+      "noFreeVmSN": "同盒 5 个视窗已被占用",
+      "boxLockWaitTimeout": "等待盒子锁超时",
+      "waitingIp": "盒子已启动，等待盒子分配设备地址",
+      "ipTimeout": "盒子未分配地址，请稍后重试"
+    }
+  }
+}

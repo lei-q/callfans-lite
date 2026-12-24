@@ -70,6 +70,16 @@ public class AccountUpdateDTO extends BaseDTO<Account> {
     private String twiceCheck;
 
     /**
+     * 验证连接
+     */
+    private String verifiedLink;
+
+    /**
+     * 验证密钥
+     */
+    private String verifiedKey;
+
+    /**
      * 所属应用编号
      */
     private String appId;

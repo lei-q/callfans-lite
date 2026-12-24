@@ -3,7 +3,6 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
-import { ArrowDown, ArrowRight } from '#/components/AppIcon/element-plus';
 import { useThrottleFn } from '@vueuse/core';
 import { ElMessage } from 'element-plus';
 import draggable from 'vuedraggable';
@@ -774,12 +773,15 @@ watch(
         />
       </div>
       <div class="label" @click="suiteClick(info)">
-        <el-icon v-show="info.id == active" class="suite-arrow"
-          ><ArrowDown
-        /></el-icon>
-        <el-icon v-show="info.id != active" class="suite-arrow"
-          ><ArrowRight
-        /></el-icon>
+        <el-icon class="suite-arrow">
+          <AppIcon
+            :name="
+              String(info.id) === String(active)
+                ? 'ui-chevron-down'
+                : 'ui-chevron-right'
+            "
+          />
+        </el-icon>
         <span class="suite-name">{{ info && info.suiteName }}</span>
         <span class="amount">({{ info.amount }})</span>
       </div>

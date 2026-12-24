@@ -1,6 +1,7 @@
 package cn.callfans.social.api.config.server.listener.excel.model;
 
 import cn.callfans.commons.core.domain.BaseDO;
+import cn.callfans.social.api.config.api.annotation.ExcelOptionalColumn;
 import com.alibaba.excel.annotation.ExcelIgnore;
 import com.alibaba.excel.annotation.ExcelProperty;
 import lombok.AllArgsConstructor;
@@ -50,7 +51,7 @@ public class AccountExcelModel extends BaseDO {
     private String verifiedLink;
 
     @ExcelProperty(value = "验证密钥", index = 6)
-    @Length(max = 380, message = "第{row}行：验证连接字段超过限制 380 个字符")
+    @Length(max = 255, message = "第{row}行：验证密钥字段超过限制 255 个字符")
     private String verifiedKey;
 
     /**
@@ -82,4 +83,12 @@ public class AccountExcelModel extends BaseDO {
      */
     @ExcelProperty(value = "地区", index = 9)
     private String area;
+
+    /**
+     * 二次验证（可选列，追加在模板末尾，老模板无此列仍可导入）
+     */
+    @ExcelOptionalColumn
+    @ExcelProperty(value = "二次验证", index = 10)
+    @Length(max = 80, message = "第{row}行：二次验证字段超过限制 80 个字符")
+    private String twiceCheck;
 }

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { TaskLogRow, TaskRow } from '../../task-table-config';
 
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
 
@@ -25,6 +25,7 @@ import {
   isTaskLogRunning,
   resolveTaskLogStatusKey,
 } from '../../task-log-nav';
+import { failureText } from '../../task-failure';
 import FilePreview from './FilePreview.vue';
 
 const props = withDefaults(
@@ -886,11 +887,11 @@ onBeforeUnmount(stopAutoRefresh);
                   </div>
 
                   <div
-                    v-if="isTaskLogFailed(activeLog)"
+                    v-if="isTaskLogFailed(activeLog) || statusKey(activeLog) === 'TIMEOUT'"
                     class="tdd-fail-banner"
                   >
                     {{ $t('task.failReason') }}：{{
-                      normalizeLineBreaks(activeLog.aiLog)
+                      normalizeLineBreaks(failureText({ ...activeLog, taskStatusEnum: statusKey(activeLog) }))
                     }}
                   </div>
 
@@ -1444,7 +1445,7 @@ onBeforeUnmount(stopAutoRefresh);
 .tdd-tabs {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  flex-direction: column-reverse;
   min-height: 0;
 }
 

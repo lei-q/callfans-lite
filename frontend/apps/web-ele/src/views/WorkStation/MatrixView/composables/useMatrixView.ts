@@ -35,7 +35,11 @@ import {
   useProxySpeedWebSocket,
   type ProxySpeedMessage,
 } from '#/composables/useProxySpeedWebSocket';
-import { useAccountPromotionScrcpyStore, useDictStore } from '#/store';
+import {
+  useAiboxPowerBatchStore,
+  useAccountPromotionScrcpyStore,
+  useDictStore,
+} from '#/store';
 import { isDeviceUpdateRowOk } from '#/utils/device-update-response';
 import { applyDeviceStatusAfterPowerOp } from '#/utils/sync-device-power-status';
 
@@ -110,6 +114,7 @@ const DEVICE_OP_MAP: Record<string, string> = {
 
 export function useMatrixView() {
   const scrcpyStore = useAccountPromotionScrcpyStore();
+  const powerBatchStore = useAiboxPowerBatchStore();
   const dictStore = useDictStore();
   const { refreshByDeviceIds, toastAfterBatchDeviceUpdate } =
     useProjectionDeviceActions();
@@ -1726,6 +1731,38 @@ export function useMatrixView() {
     void fetchMatrixStats();
   }
 
+  /** 批量开机进度快照：仅 online 回写 ONLINE（waitingIp 仍不可投屏） */
+  function applyPowerBatchSnapshot(view: {
+    devices?: Array<{ deviceId?: number | string; state?: string }>;
+  }) {
+    const onlineIds = new Set(
+      (view?.devices ?? [])
+        .filter((device) => device.state === 'online')
+        .map((device) => String(device.deviceId)),
+    );
+    if (onlineIds.size === 0) return;
+    chips.value.forEach((chip) => {
+      chip.slots.forEach((slot) => {
+        if (!slot.id || !onlineIds.has(String(slot.id))) return;
+        slot.runtime = RUNTIME_STATUS.ONLINE;
+        slot.effectiveStatus = RUNTIME_STATUS.ONLINE;
+      });
+    });
+    if (selectedDevice.value?.id && onlineIds.has(String(selectedDevice.value.id))) {
+      selectedDevice.value = {
+        ...selectedDevice.value,
+        runtime: RUNTIME_STATUS.ONLINE,
+        effectiveStatus: RUNTIME_STATUS.ONLINE,
+      };
+    }
+  }
+
+  /** 批次结束 / 手动刷新：同步列表与统计并重连详情投屏 */
+  async function refreshAfterPowerBatch() {
+    await syncAfterDeviceOp();
+    await detailScrcpyRefresh?.();
+  }
+
   /** 详情栏刷新进行中，避免连点 / 穿透重复提示 */
   let detailRefreshInFlight = false;
 
@@ -1794,13 +1831,26 @@ export function useMatrixView() {
       const operation = DEVICE_OP_MAP[key];
       if (!operation) return;
 
+      const isPowerOn = operation === 'POWER_ON';
+      if (isPowerOn && powerBatchStore.isLocked) {
+        ElMessage.warning($t('powerBatch.operationInProgress'));
+        return;
+      }
+
       // 开机 / 关机 / 重启：与投屏矩阵一致，不做离线拦截，直接下发（离线机由后端忽略）
       syncScrcpyContextFromSelection();
       const deviceIds = targets.map((d) => d.id);
+      const targetRows: Record<string, unknown>[] = targets.map((device) => ({
+        ...device,
+        deviceId: device.id,
+      }));
 
       let res: any;
       try {
-        res = await scrcpyStore.getDeviceUpdate({ data: { operation } });
+        res = await scrcpyStore.getDeviceUpdate(
+          { data: { operation } },
+          isPowerOn ? { acceptWarn: true } : undefined,
+        );
       } catch (error: any) {
         // 后端只回 code/msg（成功 N 个、失败 N 个），data 可能为 null：
         // 拿不到逐台结果，就直接重拉列表让状态以服务端为准
@@ -1817,6 +1867,29 @@ export function useMatrixView() {
           );
         }
         // 部分成功 / 失败也必须刷新，否则列表停在旧状态
+        await syncAfterDeviceOp();
+        return;
+      }
+
+      const batch = res?.data;
+      if (isPowerOn && batch?.batchId) {
+        if (res?.code !== 200 && res?.msg) {
+          ElMessage.warning(res.msg);
+        }
+        powerBatchStore.startBatch(
+          {
+            batchId: String(batch.batchId),
+            total: Number(batch.total) || targetRows.length,
+            deviceIds: Array.isArray(batch.deviceIds)
+              ? batch.deviceIds.map(String)
+              : targetRows.map((row) => String(row.deviceId)),
+          },
+          { rows: targetRows },
+        );
+        return;
+      }
+      if (res?.code === 601) {
+        ElMessage.error(res?.msg || $t('common.operationFailed'));
         await syncAfterDeviceOp();
         return;
       }
@@ -2348,6 +2421,8 @@ export function useMatrixView() {
     refreshData,
     loadMoreMatrixPage,
     runDeviceOp,
+    applyPowerBatchSnapshot,
+    refreshAfterPowerBatch,
     applyScrcpyPowerStatus,
     isDeviceOperating,
     registerDetailScrcpyRefresh,

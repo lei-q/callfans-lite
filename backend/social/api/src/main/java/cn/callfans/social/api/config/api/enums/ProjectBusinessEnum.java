@@ -32,6 +32,12 @@ public enum ProjectBusinessEnum implements BaseEnum<String> {
      * 项目简报导出（/social/dispatch/exportBriefing）使用口碑维护专用模板。
      */
     WORD_OF_MOUTH_MAINTENANCE("dispatch.project.business.word_of_mouth_maintenance"),
+    /**
+     * 账号登录。
+     * <p>批量登录时按该业务场景在应用（{@code social_app_form}）下匹配登录脚本：
+     * 命中多个时取 {@code update_time} 最接近当前时间的一条。
+     */
+    LOGIN("dispatch.project.business.login"),
 //    SOCIAL_MEDIA_CONTENT_DISTRIBUTION("dispatch.project.business.social_media_content_distribution"),
 //    CHAT_GROUP_MAINTENANCE("dispatch.project.business.chat_group_maintenance"),
     ;

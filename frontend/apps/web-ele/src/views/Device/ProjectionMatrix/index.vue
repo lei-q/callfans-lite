@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { AiboxPowerBatchView } from '#/api';
+
 import { computed, onBeforeMount, onMounted, onUnmounted, ref } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -6,6 +8,7 @@ import { $t } from '@vben/locales';
 import { DArrowLeft, DArrowRight } from '#/components/AppIcon/element-plus';
 
 import LocationForm from '#/components/LocationForm/index.vue';
+import PowerBatchProgress from '#/components/PowerBatchProgress/index.vue';
 import ResolutionRatio from '#/components/ResolutionRatio/index.vue';
 import UploadApk from '#/components/upload/apk/index.vue';
 import { useProjectionMatrixStore } from '#/store';
@@ -152,6 +155,41 @@ async function scrcpyCustomizeFn(type: string, data: Record<string, any> = {}) {
   });
 }
 
+/** 批量开机进度快照：仅 online 才回写 ONLINE（waitingIp 仍不可投屏） */
+function handlePowerBatchSnapshot(view: AiboxPowerBatchView) {
+  const onlineIds = new Set(
+    (view?.devices ?? [])
+      .filter((device) => device.state === 'online')
+      .map((device) => String(device.deviceId)),
+  );
+  if (onlineIds.size === 0) return;
+  checkDeviceList.value.forEach((el) => {
+    if (!onlineIds.has(String(el.deviceId))) return;
+    el.deviceStatus = 'ONLINE';
+    if (toggleMode.value) {
+      suiteList.value.some((suite) => {
+        const row = suite.deviceList?.find(
+          (item: Record<string, unknown>) =>
+            String(item.deviceId) === String(el.deviceId),
+        );
+        if (row) row.deviceStatus = 'ONLINE';
+        return !!row;
+      });
+    }
+  });
+  projectionStore.scrcpyRows.forEach((row) => {
+    if (onlineIds.has(String(row.deviceId))) row.deviceStatus = 'ONLINE';
+  });
+}
+
+/** 批次结束 / 手动刷新：刷新列表与投屏连接 */
+async function handlePowerBatchRefresh() {
+  await resetScrcpy();
+  if (!toggleMode.value) {
+    await projectionStore.getMatrixChipList({ silent: true });
+  }
+}
+
 function updateDetailStatus(params: Record<string, any>, res: any) {
   const deviceStatus = params.operation == 'SHUTDOWN' ? 'OFFLINE' : 'ONLINE';
   const op = params?.operation;
@@ -255,6 +293,11 @@ defineExpose({
         </div>
       </div>
     </div>
+
+    <PowerBatchProgress
+      @refresh="handlePowerBatchRefresh"
+      @snapshot="handlePowerBatchSnapshot"
+    />
 
     <UploadApk
       :visible="visibleAPK"

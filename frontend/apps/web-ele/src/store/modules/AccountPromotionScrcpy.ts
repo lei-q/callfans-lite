@@ -226,7 +226,10 @@ export const useAccountPromotionScrcpyStore = defineStore('accountPromotionScrcp
       return ids;
     },
 
-    async getDeviceUpdate(payload: { data: Record<string, unknown> }) {
+    async getDeviceUpdate(
+      payload: { data: Record<string, unknown> },
+      config?: { acceptWarn?: boolean },
+    ) {
       const deviceIds = this.resolveCheckedDeviceIds();
       const raw = (payload.data || {}) as Record<string, any>;
       const body: Record<string, any> = {
@@ -235,7 +238,7 @@ export const useAccountPromotionScrcpyStore = defineStore('accountPromotionScrcp
       };
       if (raw.ratioValue !== undefined) body.ratioValue = raw.ratioValue;
       if (raw.locationReqVo !== undefined) body.locationReqVo = raw.locationReqVo;
-      return updateDeviceApi(body as never);
+      return updateDeviceApi(body as never, config);
     },
 
     /** 保存/更新指定索引的大屏拖拽位置 */

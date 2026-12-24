@@ -37,6 +37,7 @@ import cn.callfans.mobile.server.config.api.ArmFactory;
 import cn.callfans.mobile.server.impl.arm.mapper.ArmNodesMapper;
 import cn.callfans.mobile.server.impl.arm.mapper.ArmServerMapper;
 import cn.callfans.mobile.server.impl.device.aibox.AiboxNewDeviceService;
+import cn.callfans.mobile.server.impl.device.aibox.AiboxProxyBlackholeGuard;
 import cn.callfans.mobile.server.impl.device.cloud.*;
 import cn.callfans.mobile.server.impl.device.cloud.vo.CloudInstallOutcome;
 import cn.callfans.mobile.server.impl.device.cloud.vo.CloudLocationOutcome;
@@ -68,6 +69,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.lang.Validator;
 import cn.hutool.core.net.NetUtil;
+import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
@@ -171,6 +173,10 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     @Resource
     private AppPermissionGrantService appPermissionGrantService;
 
+    /** AIBOX 代理黑洞守卫：重置后 / 一键新机后补发黑洞代理，避免流量裸奔。 */
+    @Resource
+    private AiboxProxyBlackholeGuard aiboxProxyBlackholeGuard;
+
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
 
@@ -224,6 +230,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     private BoxSnapshotProvider boxSnapshotProvider;
     @Resource
     private PowerStateTracker powerStateTracker;
+    @Resource
+    private AiboxPowerBatchTracker aiboxPowerBatchTracker;
     @Resource
     private Lease_Client leaseClient;
     @Resource
@@ -431,10 +439,14 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
         log.info("更新设备数量：【{}】，已存在设备数量：【{}】", deviceVos.size(), existingDeviceMap.size());
         for (DeviceVo deviceVo : deviceVos) {
             String deviceIp = deviceVo.getDeviceIp();
-            if (param.getChip() != ArmChipEnum.REAL_MOBILE && (param.getChip() == ArmChipEnum.AIBOX_L02 || StrUtil.isNotBlank(deviceIp))
-                    && !isDeviceIpAddress(deviceIp)) {
+            if (isSlotSyncSkipped(param.getChip(), deviceIp)) {
                 log.warn("节点 {} 的设备槽位 {} 返回了无效 IP，跳过同步", param.getNodeId(), deviceVo.getConIdx());
                 continue;
+            }
+            if (param.getChip() == ArmChipEnum.AIBOX_L02 && !isDeviceIpAddress(deviceIp)) {
+                // 盒子停机/空槽位不返回 IP：槽位本身仍要入库占位（投屏矩阵按槽位展示与操作），只是不写 device_ip
+                log.warn("节点 {} 的设备槽位 {} 未返回有效 IP，入库占位但不写入 device_ip：[{}]",
+                        param.getNodeId(), deviceVo.getConIdx(), deviceIp);
             }
             String deviceLockKey = DEVICE_UPDATE_LOCK_PREFIX.concat(param.getNodeId().toString()).concat(":").concat(String.valueOf(deviceVo.getConIdx()));
             Optional<RLock> lockOptional = deviceLockDao.tryLockWithKey(deviceLockKey, 0, 120, TimeUnit.SECONDS);
@@ -562,7 +574,7 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             device.setDeviceStatus(DeviceStateEnum.OFFLINE.name());
         }
         device.setDeviceCode(deviceVo.getContainerId());
-        device.setDeviceIp(deviceVo.getDeviceIp());
+        applySnapshotDeviceIp(device, deviceVo.getDeviceIp());
         if (StrUtil.isNotBlank(deviceVo.getWm()) && deviceVo.getWm().contains("Override size")) {
             deviceVo.setWm(deviceVo.getWm().replace("Override size", ""));
         }
@@ -641,7 +653,7 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             existingDevice.setDeviceStatus(DeviceStateEnum.OFFLINE.name());
         }
         existingDevice.setDeviceCode(deviceVo.getContainerId());
-        existingDevice.setDeviceIp(deviceVo.getDeviceIp());
+        applySnapshotDeviceIp(existingDevice, deviceVo.getDeviceIp());
         if (StrUtil.isNotBlank(deviceVo.getWm()) && deviceVo.getWm().contains("Override size")) {
             deviceVo.setWm(deviceVo.getWm().replace("Override size", ""));
         }
@@ -660,36 +672,23 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     @Override
     public Page<PageMobileDeviceDTO> selectMobilePage(IPage<PageMobileDeviceDTO> page, SelectMobileListPageParam req) {
         LoginUser loginUser = getLoginUser();
-        if (null != loginUser) {
-            boolean isAdmin = loginUser.isAdmin();
-
-            if (StrUtil.isNotBlank(req.getCondition())) {
-                String condition = req.getCondition().trim();
-                String lowCondition = condition.toLowerCase();
-
-                // 核心：前缀匹配 管/管理/管理员
-                boolean matchChinese = "管理员".startsWith(condition);
-                // 核心：前缀匹配 admin
-                boolean matchEn = "admin".startsWith(lowCondition);
-
-                // 命中前缀 → 全量查询，清空搜索条件
-                if (matchChinese || matchEn) {
-                    isAdmin = true;
-                    req.setCondition(null);
-                }
-            }
-
-            req.setIsShowAll(isAdmin);
-            if (!isAdmin) {
-                req.setUserId(loginUser.getUserId().toString());
-            }
-            if (CollUtil.isNotEmpty(req.getOrgUserIds())) {
-                List<DeviceOrg> deviceOrgs = deviceOrgMapper.selectList(Wrappers.lambdaQuery(DeviceOrg.class)
-                        .in(CollUtil.isNotEmpty(req.getOrgUserIds()), DeviceOrg::getUserId, req.getOrgUserIds()));
-                req.setDeviceIds(deviceOrgs.stream().map(d -> String.valueOf(d.getDeviceId())).collect(Collectors.toList()));
-            }
-        } else {
-            req.setIsShowAll(true);
+        if (null == loginUser || loginUser.getUserId() == null) {
+            // 无登录上下文 / 无用户ID：不再放开全量（原实现 setIsShowAll(true) 会把全部设备返回）
+            long current = page == null ? 1L : page.getCurrent();
+            long size = page == null ? 10L : page.getSize();
+            return new Page<>(current, size, 0L);
+        }
+        // 仅 admin（userId==1）看全量；普通用户只看 mobile_device_org 分配给自己的设备。
+        // 历史实现把 condition 为 "管理员"/"admin" 前缀（含 "管"/"a"）当成管理员全量旁路，已移除。
+        boolean isAdmin = loginUser.isAdmin();
+        req.setIsShowAll(isAdmin);
+        if (!isAdmin) {
+            req.setUserId(loginUser.getUserId().toString());
+        }
+        if (CollUtil.isNotEmpty(req.getOrgUserIds())) {
+            List<DeviceOrg> deviceOrgs = deviceOrgMapper.selectList(Wrappers.lambdaQuery(DeviceOrg.class)
+                    .in(CollUtil.isNotEmpty(req.getOrgUserIds()), DeviceOrg::getUserId, req.getOrgUserIds()));
+            req.setDeviceIds(deviceOrgs.stream().map(d -> String.valueOf(d.getDeviceId())).collect(Collectors.toList()));
         }
         Page<PageMobileDeviceDTO> resultPage = mobileDeviceMapper.page(page, req);
         resultPage.getRecords().forEach(record -> {
@@ -1013,10 +1012,13 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                         }
                         case AIBOX_L02 -> {
                             com.gy.android.cmdexec.ExecResult execResult = null;
+                            // 黑洞生效时 dg mock update 无法联网（实测 SIM 指纹生成报 DNS/SSL 失败），
+                            // 必须先摘黑洞、改完再补回；正式代理一律不碰。
                             if (StrUtil.isNotBlank(mobileDeviceReq.getModifyDeviceInfoReq().getBrand())
                                     && !mobileDevice.getBrand().equals(mobileDeviceReq.getModifyDeviceInfoReq().getBrand())) {
                                 try {
-                                    execResult = ExecLocal.execCommand(new AiBoxDGOneClickBrandCmd(mobileDeviceReq.getModifyDeviceInfoReq().getBrand(), mobileDevice.getDeviceIp()));
+                                    execResult = this.runAiboxBrandModelCommand(mobileDevice,
+                                            new AiBoxDGOneClickBrandCmd(mobileDeviceReq.getModifyDeviceInfoReq().getBrand(), mobileDevice.getDeviceIp()));
                                     // 更新设备信息
                                 } catch (IOException e) {
                                     log.error("更新设备信息失败，失败原因：[{}]", e.getMessage());
@@ -1025,7 +1027,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                             if (StrUtil.isNotBlank(mobileDeviceReq.getModifyDeviceInfoReq().getCategory())
                                     && !mobileDevice.getDeviceCategory().equals(mobileDeviceReq.getModifyDeviceInfoReq().getCategory())) {
                                 try {
-                                    execResult = ExecLocal.execCommand(new AiBoxDGOneClickModelCmd(mobileDeviceReq.getModifyDeviceInfoReq().getCategory(), mobileDevice.getDeviceIp()));
+                                    execResult = this.runAiboxBrandModelCommand(mobileDevice,
+                                            new AiBoxDGOneClickModelCmd(mobileDeviceReq.getModifyDeviceInfoReq().getCategory(), mobileDevice.getDeviceIp()));
                                     // 更新设备信息
                                 } catch (IOException e) {
                                     log.error("更新设备信息失败，失败原因：[{}]", e.getMessage());
@@ -2534,6 +2537,12 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                                     clearedDevice == null ? "null" : clearedDevice.getModel(),
                                     clearedDevice == null ? "null" : clearedDevice.getImei(),
                                     clearedDevice == null ? "null" : clearedDevice.getDeployed());
+                            // 重置按镜像重建容器，dg 配置（/data/misc/dg）随之清空，设备会裸奔。
+                            // 容器重启时长不可预期，必须等 adb 可连接后再补发黑洞，不能固定 sleep。
+                            // 补发失败不影响重置结果（重置本身已成功），只记日志。
+                            boolean blackhole = aiboxProxyBlackholeGuard.ensureBlackholeAfterReset(device.getDeviceIp());
+                            log.info("AIBOX_L02设备重置后补发黑洞代理, deviceId:[{}], deviceIp:[{}], result:[{}]",
+                                    device.getId(), device.getDeviceIp(), blackhole);
                         } catch (Exception e) {
                             log.error("AIBOX_L02设备重置失败，deviceId:[{}]", device.getId(), e);
                         }
@@ -3554,6 +3563,15 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             }
             updateById(device);
 //            this.callLeaseDhcp(device.getDeviceIp(), device.getDeviceMac());
+            // 一键新机链内的 STAGE_DG_PROXY 执行了 dg config -a proxy.enabled=false，
+            // 设备此时处于裸奔状态。必须在 RESTART 之前补回黑洞：
+            // 重启后 adb 断开无法下发，且 dg 配置持久化在 /data/misc/dg 能跨重启保留。
+            // 已是黑洞或正式代理时守卫内部会跳过，不会覆盖正式代理。
+            if (AiboxProxyBlackholeGuard.shouldApplyAfterNewDevice(chain.isSuccess())) {
+                boolean blackhole = aiboxProxyBlackholeGuard.ensureBlackhole(device.getDeviceIp());
+                log.info("[AIBOX新机] 重启前补发黑洞代理, deviceId={}, deviceIp={}, result={}",
+                        device.getId(), device.getDeviceIp(), blackhole);
+            }
             aiBoxL02Client.optAI_BOXDevice(AIBOXOperation.builder().opType(AIBoxOpType.RESTART)
                             .vmSN(device.getDeviceCode()).build(),
                     device.getNodeIp());
@@ -4053,6 +4071,68 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     }
 
     /**
+     * 在 AIBOX 设备上执行一条需要联网的改机命令（{@code dg mock update --brand/--model}）。
+     * <p>
+     * 黑洞代理 {@code 10.0.0.1:34567} 会掐断网络，而 {@code dg mock update} 要联网生成 SIM 指纹，
+     * 实测返回 {@code SIM/IP generation failed: DNS resolution failed} 并被静默吞掉。
+     * 因此执行期间临时摘掉黑洞，{@code finally} 无条件补回；正式代理不摘也不补。
+     * <p>
+     * 摘除失败时直接返回 null（不继续改机）：网络仍被黑洞阻断，改也只会静默失败。
+     *
+     * @param device  设备（取 deviceIp）
+     * @param command 改机命令
+     * @return 命令执行结果；黑洞摘除失败或设备 IP 为空时返回 null
+     * @throws IOException 命令执行异常
+     */
+    private com.gy.android.cmdexec.ExecResult runAiboxBrandModelCommand(MobileDevice device,
+                                                                       com.gy.android.cmd.AdbCmd command)
+            throws IOException {
+        String deviceIp = device.getDeviceIp();
+        if (StrUtil.isBlank(deviceIp)) {
+            log.warn("[AIBOX改机] 设备 IP 为空，跳过改机命令, deviceId={}", device.getId());
+            return null;
+        }
+        boolean blackholeLifted = aiboxProxyBlackholeGuard.disableBlackhole(deviceIp);
+        if (blackholeLifted) {
+            log.info("[AIBOX改机] 已临时摘除黑洞代理, deviceId={}, deviceIp={}", device.getId(), deviceIp);
+        }
+        try {
+            return ExecLocal.execCommand(command);
+        } finally {
+            if (blackholeLifted) {
+                // 无条件补回：改机成功、失败、抛异常都要恢复黑洞，否则设备裸奔
+                boolean restored = aiboxProxyBlackholeGuard.ensureBlackhole(deviceIp);
+                log.info("[AIBOX改机] 改机后补回黑洞代理, deviceId={}, deviceIp={}, result={}",
+                        device.getId(), deviceIp, restored);
+            }
+        }
+    }
+
+    /**
+     * 改品牌/型号：黑洞生效时临时摘除，改完补回。
+     * <p>
+     * 供同包测试驱动，生产路径见 {@link #updateMobileDeviceByIds} 的 AIBOX 分支。
+     *
+     * @param device   设备
+     * @param brand    新品牌；为空表示不改
+     * @param category 新型号；为空表示不改
+     * @return 是否至少下发了一条改机命令
+     * @throws IOException 命令执行异常
+     */
+    boolean applyAiboxBrandModel(MobileDevice device, String brand, String category) throws IOException {
+        boolean changed = false;
+        if (StrUtil.isNotBlank(brand)) {
+            this.runAiboxBrandModelCommand(device, new AiBoxDGOneClickBrandCmd(brand, device.getDeviceIp()));
+            changed = true;
+        }
+        if (StrUtil.isNotBlank(category)) {
+            this.runAiboxBrandModelCommand(device, new AiBoxDGOneClickModelCmd(category, device.getDeviceIp()));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
      * 批量链路的 AIBOX 单台执行：改机指令与结果解析复用 {@link AiboxNewDeviceService}，
      * 设备身份、落库与重启指令仍在本方法内完成，成功路径写入行为与改造前一致。
      *
@@ -4063,8 +4143,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
      * @param start          该设备开始执行的毫秒时间戳
      * @return 该设备的执行结果
      */
-    private BatchOneClickResult batchAiboxOneClick(MobileDevice dev, String brand, String netOperatorName,
-                                                   GenFingerDTO finger, long start) {
+    BatchOneClickResult batchAiboxOneClick(MobileDevice dev, String brand, String netOperatorName,
+                                           GenFingerDTO finger, long start) {
         AiboxNewDeviceService.AiboxChainResult chain =
                 aiboxNewDeviceService.runNewDeviceChain(dev, brand, null, null);
         if (!chain.isSuccess()) {
@@ -4121,6 +4201,13 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
 
         // 保存数据库
         mobileDeviceMapper.updateById(dev);
+
+        // 与单台链路一致：链内 STAGE_DG_PROXY 执行了 dg config -a proxy.enabled=false，设备此时裸奔。
+        // 必须在 RESTART 之前补回黑洞：重启后 adb 断开无法下发，且 dg 配置持久化在 /data/misc/dg 能跨重启保留。
+        // 已是黑洞或正式代理时守卫内部会跳过，不会覆盖正式代理；补发失败只记日志，不改批量结果。
+        boolean blackhole = aiboxProxyBlackholeGuard.ensureBlackhole(dev.getDeviceIp());
+        log.info("[批量新机] 重启前补发黑洞代理, deviceId={}, deviceIp={}, result={}",
+                dev.getId(), dev.getDeviceIp(), blackhole);
 
         // 发送重启指令
         aiBoxL02Client.optAI_BOXDevice(AIBOXOperation.builder().opType(AIBoxOpType.RESTART)
@@ -5787,6 +5874,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                 log.info("盒子 {} 正在执行其它开机操作, 本次排队, deviceId={}", nodeIp, deviceId);
                 aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_QUEUE, AiboxTraceRecorder.RESULT_QUEUE,
                         "reason=boxLockWaitTimeout, waitMs=" + ACQUIRE_BOX_LOCK_WAIT_MS);
+                recordSlotErrorQuietly(device, "boxLockWaitTimeout",
+                        "等盒子锁超时 " + ACQUIRE_BOX_LOCK_WAIT_MS + "ms, nodeIp=" + nodeIp);
                 aiboxTraceRecorder.end(DeviceSlotAcquireResultEnum.NEED_QUEUE.name(), null);
                 return DeviceSlotAcquireResultEnum.NEED_QUEUE;
             }
@@ -5800,6 +5889,380 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
         } finally {
             aiboxTraceRecorder.clear();
         }
+    }
+
+    /* ==================== 批量开机（T-019 异步受理 + 进度轮询） ==================== */
+
+    /** 批次进度原因码：设备不存在 / 未绑定节点 */
+    private static final String BATCH_REASON_DEVICE_NOT_FOUND = "deviceNotFound";
+    /** 批次进度原因码：提交后台执行器失败 */
+    private static final String BATCH_REASON_SUBMIT_FAILED = "submitFailed";
+    /** 批次进度原因码：盒子拒绝 start（非 busy / 非缺配置） */
+    private static final String BATCH_REASON_BOX_REJECTED = "boxRejected";
+    /** 批次进度原因码：盒子单线程忙碌，start 未被受理 */
+    private static final String BATCH_REASON_BOX_TASK_BLOCKING = "boxTaskBlocking";
+    /** 批次进度原因码：盒子缺该 phone 的配置 */
+    private static final String BATCH_REASON_PHONE_CONFIG_MISSING = "phoneConfigMissing";
+    /** 批次进度原因码：盒子不可达 / 回包异常 */
+    private static final String BATCH_REASON_BOX_UNREACHABLE = "boxUnreachable";
+    /** 批次进度原因码：没有空闲视窗 */
+    private static final String BATCH_REASON_NO_FREE_VM_SN = "noFreeVmSN";
+    /** 批次进度原因码：等盒子锁超时 */
+    private static final String BATCH_REASON_BOX_LOCK_TIMEOUT = "boxLockWaitTimeout";
+    /** 批次进度原因码：盒子实况读取失败 */
+    private static final String BATCH_REASON_BOX_SNAPSHOT_UNAVAILABLE = "boxSnapshotUnavailable";
+    /** 批次进度原因码：等盒子分配设备地址超时 */
+    private static final String BATCH_REASON_IP_TIMEOUT = "ipTimeout";
+    /** 批次进度原因码：已启动，等盒子分配设备地址 */
+    private static final String BATCH_REASON_WAITING_IP = "waitingIp";
+
+    /**
+     * 槽位租约：{@code aibox:slotLease:{nodeIp}:{vmSN}} = deviceId。
+     * <p>实测同一 vmSN 并发 start 必被盒子拒（{@code task is blocking}），不同 vmSN 可并发；
+     * 因此互斥粒度是槽位而不是整台盒子：盒子锁只保护「读实况 + 挑槽 + 写租约」这一小段。</p>
+     */
+    private static final String SLOT_LEASE_KEY_PREFIX = "aibox:slotLease:";
+    /** 租约 TTL：必须覆盖 start readTimeout 120s，进程崩溃时靠它自动过期 */
+    private static final long SLOT_LEASE_TTL_SECONDS = 180L;
+
+    /**
+     * 批量开机 start 执行器：按槽位并发下发。
+     * <p>实测 5 台（槽位 0..4）并发总耗时 32s，串行需 150s+；池大小覆盖满盒并发即可。</p>
+     */
+    private static final ExecutorService AIBOX_START_EXECUTOR = Executors.newFixedThreadPool(
+            MAX_RUNNING_PER_BOX * 2, r -> {
+                Thread thread = new Thread(r, "mcc-aibox-batch-start");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    /** 等盒子回填 deviceIp 的轮询间隔 */
+    private static final long IP_BACKFILL_INTERVAL_MS = 10_000L;
+    /** 等盒子回填 deviceIp 的最长时间（实测 start 成功后 60s 内 ip 仍为空，约 3 分钟才回填） */
+    private static final long IP_BACKFILL_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(5);
+    /** 待回填地址的设备：deviceId → 等待信息（一盒一个轮询线程，共用一次 info） */
+    private static final Map<Long, IpBackfillTask> AIBOX_IP_BACKFILL_TASKS = new ConcurrentHashMap<>();
+    /** 已在跑地址回填轮询的节点，避免同盒重复起轮询任务：nodeIp → 句柄（队列空时自取消） */
+    private static final Map<String, ScheduledFuture<?>> AIBOX_IP_BACKFILL_POLLERS = new ConcurrentHashMap<>();
+    private static final ScheduledExecutorService AIBOX_IP_BACKFILL_POLLER =
+            Executors.newScheduledThreadPool(2, r -> {
+                Thread thread = new Thread(r, "mcc-aibox-ip-backfill");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    /** 一台设备在盒子上的槽位分配结果 */
+    private record SlotAssignment(MobileDevice device, String vmSN, String leaseKey) { }
+
+    /** 等盒子分配设备地址的挂起任务 */
+    private record IpBackfillTask(String batchId, String nodeIp, Integer conIdx, String vmSN,
+                                  long deadlineMillis) { }
+
+    @Override
+    public String submitPowerOnBatch(List<String> deviceIds) {
+        if (CollUtil.isEmpty(deviceIds)) {
+            return "";
+        }
+        List<String> ids = deviceIds.stream().filter(StrUtil::isNotBlank).distinct().collect(Collectors.toList());
+        if (CollUtil.isEmpty(ids)) {
+            return "";
+        }
+        String batchId = IdUtil.fastSimpleUUID();
+        aiboxPowerBatchTracker.create(batchId, ids);
+        Map<Long, MobileDevice> byId = new HashMap<>();
+        for (MobileDevice d : this.listByIds(ids)) {
+            if (d != null && d.getId() != null) {
+                byId.put(d.getId(), d);
+            }
+        }
+        // 按节点分组：同盒整批在锁内挑一次槽，之后按槽位并发 start
+        Map<String, List<MobileDevice>> byNode = new LinkedHashMap<>();
+        for (String id : ids) {
+            MobileDevice device = null;
+            try {
+                device = byId.get(Long.parseLong(id));
+            } catch (NumberFormatException ignore) {
+                // 非数字 deviceId：按设备不存在处理
+            }
+            if (device == null || StrUtil.isBlank(device.getNodeIp())) {
+                aiboxPowerBatchTracker.update(batchId, id,
+                        AiboxBatchView.STATE_FAILED, BATCH_REASON_DEVICE_NOT_FOUND, null, null, null);
+                continue;
+            }
+            byNode.computeIfAbsent(device.getNodeIp(), k -> new ArrayList<>()).add(device);
+        }
+        for (Map.Entry<String, List<MobileDevice>> entry : byNode.entrySet()) {
+            List<MobileDevice> group = entry.getValue();
+            try {
+                AIBOX_START_EXECUTOR.submit(() -> powerOnBatchOnBox(batchId, group));
+            } catch (Exception e) {
+                log.error("AIBOX 批量开机提交失败, nodeIp={}", entry.getKey(), e);
+                for (MobileDevice d : group) {
+                    failOrQueue(batchId, d, AiboxBatchView.STATE_FAILED, BATCH_REASON_SUBMIT_FAILED, null);
+                }
+            }
+        }
+        return batchId;
+    }
+
+    @Override
+    public AiboxBatchView getPowerBatch(String batchId) {
+        AiboxBatchView view = aiboxPowerBatchTracker.read(batchId);
+        return view != null ? view : AiboxBatchView.unknown(batchId);
+    }
+
+    /**
+     * 同一盒子上的批量开机（后台执行）：
+     * <ol>
+     *     <li>盒子锁内读实况 + 按槽位租约挑空闲 vmSN（毫秒级临界区，锁只保护这一段）</li>
+     *     <li>锁释放后按槽位并发下发 start（实测不同槽位可并发，同槽位必被拒）</li>
+     *     <li>start 成功 ≠ 可用：ip 未回填时进 waitingIp，由回填轮询器最长等 5 分钟</li>
+     * </ol>
+     */
+    private void powerOnBatchOnBox(String batchId, List<MobileDevice> group) {
+        String nodeIp = group.get(0).getNodeIp();
+        String firstId = String.valueOf(group.get(0).getId());
+        String lockKey = ACQUIRE_BOX_LOCK_KEY + nodeIp;
+        if (!acquireBoxLock(lockKey, nodeIp, firstId)) {
+            for (MobileDevice d : group) {
+                failOrQueue(batchId, d, AiboxBatchView.STATE_QUEUED, BATCH_REASON_BOX_LOCK_TIMEOUT, null);
+            }
+            return;
+        }
+        List<SlotAssignment> assigned = new ArrayList<>();
+        try {
+            List<DeviceVo> boxDevices = readBoxDevices(nodeIp, firstId);
+            if (boxDevices == null) {
+                for (MobileDevice d : group) {
+                    failOrQueue(batchId, d, AiboxBatchView.STATE_FAILED,
+                            BATCH_REASON_BOX_SNAPSHOT_UNAVAILABLE, "盒子实况读取失败, nodeIp=" + nodeIp);
+                    recordSlotErrorQuietly(d, BATCH_REASON_BOX_SNAPSHOT_UNAVAILABLE,
+                            "盒子实况读取失败, nodeIp=" + nodeIp);
+                }
+                return;
+            }
+            assignSlotsByLease(batchId, group, nodeIp, boxDevices, assigned);
+        } catch (Exception e) {
+            log.error("AIBOX 批量开机挑槽异常, nodeIp={}", nodeIp, e);
+            for (MobileDevice d : group) {
+                failOrQueue(batchId, d, AiboxBatchView.STATE_FAILED, BATCH_REASON_BOX_REJECTED, e.getMessage());
+            }
+            return;
+        } finally {
+            releaseBoxLock(lockKey, firstId);
+        }
+        // 锁外按槽位并发下发 start：父子任务共用一个池，父任务只派发不等待，避免线程饥饿死锁
+        for (SlotAssignment assignment : assigned) {
+            try {
+                AIBOX_START_EXECUTOR.submit(() -> startOne(batchId, assignment));
+            } catch (Exception e) {
+                releaseSlotLeaseQuietly(assignment);
+                failOrQueue(batchId, assignment.device(), AiboxBatchView.STATE_FAILED,
+                        BATCH_REASON_SUBMIT_FAILED, e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * 盒子锁内挑槽：跳过实况 RUNNING、本批已占用、已被租约占用的 vmSN。
+     * <p>本 phone 已在运行的设备按幂等直接记 online；没有可用槽位的记 queued(noFreeVmSN)。</p>
+     */
+    private void assignSlotsByLease(String batchId, List<MobileDevice> group, String nodeIp,
+                                    List<DeviceVo> boxDevices, List<SlotAssignment> assigned) {
+        List<MobileDevice> ordered = new ArrayList<>(group);
+        ordered.sort(Comparator.comparingInt((MobileDevice d) ->
+                d.getConIdx() == null ? Integer.MAX_VALUE : d.getConIdx()));
+        Set<String> snapshotRunning = boxDevices.stream()
+                .filter(MobileDeviceServiceImpl::isUpOrRunning)
+                .map(DeviceVo::getContainerId)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toSet());
+        Set<String> batchUsedVmSN = new HashSet<>();
+        for (MobileDevice d : ordered) {
+            String deviceId = String.valueOf(d.getId());
+            // 幂等：本 phone 已在运行 → 直接按实况落库为 online，不再发 start
+            DeviceVo self = boxDevices.stream()
+                    .filter(vo -> Objects.equals(vo.getConIdx(), d.getConIdx()))
+                    .filter(MobileDeviceServiceImpl::isUpOrRunning)
+                    .filter(vo -> StrUtil.isNotBlank(vo.getContainerId()))
+                    .findFirst().orElse(null);
+            if (self != null) {
+                markDeviceOnline(d, self.getContainerId(), self);
+                aiboxPowerBatchTracker.update(batchId, deviceId, AiboxBatchView.STATE_ONLINE,
+                        null, null, self.getContainerId(),
+                        isDeviceIpAddress(self.getDeviceIp()) ? self.getDeviceIp() : null);
+                continue;
+            }
+            String vmSN = null;
+            String leaseKey = null;
+            for (int i = 0; i < MAX_RUNNING_PER_BOX && vmSN == null; i++) {
+                String candidate = String.valueOf(i);
+                if (snapshotRunning.contains(candidate) || batchUsedVmSN.contains(candidate)) {
+                    continue;
+                }
+                String key = SLOT_LEASE_KEY_PREFIX + nodeIp + ":" + candidate;
+                Boolean leased;
+                try {
+                    leased = redisTemplate.opsForValue()
+                            .setIfAbsent(key, deviceId, SLOT_LEASE_TTL_SECONDS, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    // Redis 抖动：降级为本批内存去重，不因锁服务不可用判死开机
+                    log.warn("获取槽位租约失败, 降级为本批内存去重, deviceId={}, key={}", deviceId, key, e);
+                    leased = Boolean.TRUE;
+                }
+                if (Boolean.TRUE.equals(leased)) {
+                    vmSN = candidate;
+                    leaseKey = key;
+                }
+            }
+            if (vmSN == null) {
+                aiboxPowerBatchTracker.update(batchId, deviceId,
+                        AiboxBatchView.STATE_QUEUED, BATCH_REASON_NO_FREE_VM_SN,
+                        "同盒 " + MAX_RUNNING_PER_BOX + " 个视窗已被占用", null, null);
+                recordSlotErrorQuietly(d, BATCH_REASON_NO_FREE_VM_SN,
+                        "同盒 " + MAX_RUNNING_PER_BOX + " 个视窗已被占用");
+                continue;
+            }
+            batchUsedVmSN.add(vmSN);
+            assigned.add(new SlotAssignment(d, vmSN, leaseKey));
+        }
+    }
+
+    /**
+     * 单台 start 下发（已持槽位租约，运行在并发执行器上）。
+     * <p>成功后按盒子实况的 ip 决定 online / waitingIp；失败按盒子原话分类并释放租约。</p>
+     */
+    private void startOne(String batchId, SlotAssignment assignment) {
+        MobileDevice device = assignment.device();
+        String deviceId = String.valueOf(device.getId());
+        String vmSN = assignment.vmSN();
+        aiboxPowerBatchTracker.update(batchId, deviceId, AiboxBatchView.STATE_STARTING, null, null, vmSN, null);
+        try {
+            powerOnDeviceDeferredOnline(device, vmSN);
+        } catch (BoxPhoneConfigMissingException e) {
+            releaseSlotLeaseQuietly(assignment);
+            failOrQueue(batchId, device, AiboxBatchView.STATE_FAILED, BATCH_REASON_PHONE_CONFIG_MISSING, boxMsgOf(e));
+            recordSlotErrorQuietly(device, BATCH_REASON_PHONE_CONFIG_MISSING, boxMsgOf(e));
+            return;
+        } catch (BoxBusyException e) {
+            releaseSlotLeaseQuietly(assignment);
+            failOrQueue(batchId, device, AiboxBatchView.STATE_QUEUED, BATCH_REASON_BOX_TASK_BLOCKING, boxMsgOf(e));
+            recordSlotErrorQuietly(device, BATCH_REASON_BOX_TASK_BLOCKING, boxMsgOf(e));
+            return;
+        } catch (BoxCommandException e) {
+            releaseSlotLeaseQuietly(assignment);
+            failOrQueue(batchId, device, AiboxBatchView.STATE_FAILED, BATCH_REASON_BOX_REJECTED, boxMsgOf(e));
+            recordSlotErrorQuietly(device, BATCH_REASON_BOX_REJECTED, boxMsgOf(e));
+            return;
+        } catch (Exception e) {
+            releaseSlotLeaseQuietly(assignment);
+            failOrQueue(batchId, device, AiboxBatchView.STATE_FAILED, BATCH_REASON_BOX_REJECTED, e.getMessage());
+            recordSlotErrorQuietly(device, BATCH_REASON_BOX_REJECTED, e.getMessage());
+            return;
+        }
+        // start 成功 ≠ 可用：只有盒子实况给出有效 ip 才算 online，否则进 waitingIp 等回填
+        DeviceVo self = findRunningDeviceOfPhone(device);
+        if (self != null && isDeviceIpAddress(self.getDeviceIp())) {
+            markDeviceOnline(device, self.getContainerId(), self);
+            aiboxPowerBatchTracker.update(batchId, deviceId, AiboxBatchView.STATE_ONLINE,
+                    null, null, self.getContainerId(), self.getDeviceIp());
+        } else {
+            aiboxPowerBatchTracker.update(batchId, deviceId, AiboxBatchView.STATE_WAITING_IP,
+                    BATCH_REASON_WAITING_IP, null, vmSN, device.getDeviceIp());
+            scheduleIpBackfill(batchId, device, vmSN);
+        }
+    }
+
+    /** 登记等待 ip 回填的设备，并确保该盒子有一个轮询任务在跑。 */
+    private void scheduleIpBackfill(String batchId, MobileDevice device, String vmSN) {
+        AIBOX_IP_BACKFILL_TASKS.put(device.getId(),
+                new IpBackfillTask(batchId, device.getNodeIp(), device.getConIdx(), vmSN,
+                        System.currentTimeMillis() + IP_BACKFILL_TIMEOUT_MS));
+        AIBOX_IP_BACKFILL_POLLERS.computeIfAbsent(device.getNodeIp(),
+                k -> AIBOX_IP_BACKFILL_POLLER.scheduleWithFixedDelay(() -> pollIpBackfill(k),
+                        IP_BACKFILL_INTERVAL_MS, IP_BACKFILL_INTERVAL_MS, TimeUnit.MILLISECONDS));
+    }
+
+    /**
+     * 同盒一次 info，逐台核对等待中的设备：ip 出现 → 落库 + online；超时 → 停止等待（保持 waitingIp + ipTimeout）。
+     */
+    private void pollIpBackfill(String nodeIp) {
+        try {
+            List<Map.Entry<Long, IpBackfillTask>> mine = AIBOX_IP_BACKFILL_TASKS.entrySet().stream()
+                    .filter(e -> nodeIp.equals(e.getValue().nodeIp()))
+                    .collect(Collectors.toList());
+            if (mine.isEmpty()) {
+                ScheduledFuture<?> poller = AIBOX_IP_BACKFILL_POLLERS.remove(nodeIp);
+                if (poller != null) {
+                    poller.cancel(false);
+                }
+                return;
+            }
+            List<DeviceVo> boxDevices;
+            try {
+                boxDevices = aiBoxL02Client.devices_AiBox(nodeIp,
+                        AIBOXOperation.builder().opType(AIBoxOpType.INFO).status("all").build());
+            } catch (Exception e) {
+                log.warn("等待设备地址回填读盒子失败, nodeIp={}", nodeIp, e);
+                return;
+            }
+            long now = System.currentTimeMillis();
+            for (Map.Entry<Long, IpBackfillTask> entry : mine) {
+                Long deviceId = entry.getKey();
+                IpBackfillTask task = entry.getValue();
+                DeviceVo self = boxDevices == null ? null : boxDevices.stream()
+                        .filter(vo -> Objects.equals(vo.getConIdx(), task.conIdx()))
+                        .filter(MobileDeviceServiceImpl::isUpOrRunning)
+                        .filter(vo -> isDeviceIpAddress(vo.getDeviceIp()))
+                        .findFirst().orElse(null);
+                if (self != null) {
+                    AIBOX_IP_BACKFILL_TASKS.remove(deviceId);
+                    try {
+                        MobileDevice fresh = this.getById(deviceId);
+                        if (fresh != null) {
+                            markDeviceOnline(fresh, self.getContainerId(), self);
+                        }
+                    } catch (Exception e) {
+                        log.warn("设备地址回填落库失败, deviceId={}", deviceId, e);
+                    }
+                    boxSnapshotProvider.invalidate(nodeIp);
+                    aiboxPowerBatchTracker.update(task.batchId(), String.valueOf(deviceId),
+                            AiboxBatchView.STATE_ONLINE, null, null, task.vmSN(), self.getDeviceIp());
+                    log.info("设备地址已回填, deviceId={}, ip={}, vmSN={}", deviceId, self.getDeviceIp(), task.vmSN());
+                } else if (now >= task.deadlineMillis()) {
+                    AIBOX_IP_BACKFILL_TASKS.remove(deviceId);
+                    aiboxPowerBatchTracker.update(task.batchId(), String.valueOf(deviceId),
+                            AiboxBatchView.STATE_WAITING_IP, BATCH_REASON_IP_TIMEOUT, null, task.vmSN(), null);
+                    log.warn("等待设备地址回填超时({}ms), deviceId={}", IP_BACKFILL_TIMEOUT_MS, deviceId);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("设备地址回填轮询异常, nodeIp={}", nodeIp, e);
+        }
+    }
+
+    private void releaseSlotLeaseQuietly(SlotAssignment assignment) {
+        try {
+            redisTemplate.delete(assignment.leaseKey());
+        } catch (Exception e) {
+            log.warn("释放槽位租约失败(有 TTL 兜底), key={}", assignment.leaseKey(), e);
+        }
+    }
+
+    /** 批次进度写入（boxMsg 截断到 500，避免盒子异常报文撑爆 Redis 值）。 */
+    private void failOrQueue(String batchId, MobileDevice device, String state, String reason, String boxMsg) {
+        aiboxPowerBatchTracker.update(batchId, String.valueOf(device.getId()), state, reason,
+                StrUtil.maxLength(StrUtil.nullToEmpty(boxMsg), 500), null, null);
+    }
+
+    /** 从异常 message 里抠出 {@code boxMsg=} 段（start 失败时盒子原话在这里），没有则用原文。 */
+    private static String boxMsgOf(Throwable e) {
+        String msg = e == null ? null : e.getMessage();
+        if (StrUtil.isBlank(msg)) {
+            return null;
+        }
+        int idx = msg.indexOf("boxMsg=");
+        return idx >= 0 ? msg.substring(idx + "boxMsg=".length()) : msg;
     }
 
     /**
@@ -5816,6 +6279,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             log.error("盒子实况读取失败, 无法抢占槽位, deviceId={}, nodeIp={}", deviceId, nodeIp);
             aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_FAILURE, AiboxTraceRecorder.RESULT_FAIL,
                     "reason=boxSnapshotUnavailable");
+            recordSlotErrorQuietly(device, "boxSnapshotUnavailable",
+                    "盒子实况读取失败, nodeIp=" + nodeIp);
             return DeviceSlotAcquireResultEnum.FAILURE;
         }
         aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_BOX_SNAPSHOT, AiboxTraceRecorder.RESULT_INFO,
@@ -5882,6 +6347,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                     nodeIp, onlineCount, MAX_RUNNING_PER_BOX, deviceId);
             aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_QUEUE, AiboxTraceRecorder.RESULT_QUEUE,
                     "reason=freeSlotButStartFailed, running=" + onlineCount + "/" + MAX_RUNNING_PER_BOX);
+            recordSlotErrorQuietly(device, "freeSlotButStartFailed",
+                    "仍有空闲容器(RUNNING " + onlineCount + "/" + MAX_RUNNING_PER_BOX + ")但开机未成功");
             return DeviceSlotAcquireResultEnum.NEED_QUEUE;
         }
 
@@ -6397,6 +6864,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             log.info("盒子 {} RUNNING 列表为空, 任务保留队列, deviceId={}", nodeIp, deviceId);
             aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_QUEUE, AiboxTraceRecorder.RESULT_QUEUE,
                     "reason=noRunningIp, running=" + runningDevices.size());
+            recordSlotErrorQuietly(device, "noRunningIp",
+                    "盒子 RUNNING 列表为空, running=" + runningDevices.size());
             return DeviceSlotAcquireResultEnum.NEED_QUEUE;
         }
         aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_SWAP_START, AiboxTraceRecorder.RESULT_INFO,
@@ -6500,6 +6969,8 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
         aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_QUEUE, AiboxTraceRecorder.RESULT_QUEUE,
                 "reason=allRunningBusy, running=" + runningDevices.size()
                         + ", candidateFromDb=" + sameBoxRunning.size());
+        recordSlotErrorQuietly(device, "allRunningBusy",
+                "同盒 " + runningDevices.size() + " 台 RUNNING 设备均在执行任务");
         return DeviceSlotAcquireResultEnum.NEED_QUEUE;
     }
 
@@ -6834,6 +7305,33 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     }
 
     /**
+     * 槽位同步的过滤口径。
+     * <p>
+     * AIBOX 与真机一律入库：AIBOX 的停机/空槽位不返回 IP，但槽位本身必须存在
+     * （投屏矩阵按槽位展示与操作，缺一条就少一台设备）；真机由 {@code conn_ip} 寻址，
+     * 不按 {@code device_ip} 校验。其余芯片仅「非空且非法」的 IP 跳过，
+     * 避免把 {@code 1}/{@code 67} 这类脏值当地址入库。
+     */
+    static boolean isSlotSyncSkipped(ArmChipEnum chip, String deviceIp) {
+        if (chip == ArmChipEnum.REAL_MOBILE || chip == ArmChipEnum.AIBOX_L02) {
+            return false;
+        }
+        return StrUtil.isNotBlank(deviceIp) && !isDeviceIpAddress(deviceIp);
+    }
+
+    /**
+     * 用盒子快照里的地址覆盖实体的 {@code deviceIp}，仅接受合法 IPv4/IPv6。
+     * <p>
+     * 空值与 {@code 1}/{@code 67} 这类脏值一律忽略：新建槽位保持 {@code null}，
+     * 已有槽位保留库里原来的有效地址，不会被快照清空。
+     */
+    static void applySnapshotDeviceIp(MobileDevice entity, String snapshotIp) {
+        if (isDeviceIpAddress(snapshotIp)) {
+            entity.setDeviceIp(snapshotIp);
+        }
+    }
+
+    /**
      * 把准备阶段异常包装成给前端的失败原因文案。
      * <p>
      * 优先用 i18n key {@code error.device.operation.prepare.failed} 解析（命中 bundle 即得到本地化文案）；
@@ -6942,7 +7440,15 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
     }
 
     private void powerOnDevice(MobileDevice device, String slotVmSN) {
-        doPowerOn(device, slotVmSN);
+        doPowerOn(device, slotVmSN, true);
+    }
+
+    /**
+     * 批量开机用：start 成功也**不写 ONLINE**（盒子的 ip 要几分钟才回填，
+     * 期间写 ONLINE 会让任务连到空/旧 IP），由批次进度承接 started/waitingIp/online。
+     */
+    private void powerOnDeviceDeferredOnline(MobileDevice device, String slotVmSN) {
+        doPowerOn(device, slotVmSN, false);
     }
 
     /**
@@ -6956,18 +7462,23 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
      *         由调用方（如 {@link #acquireDeviceSlot(String)}）走 NEED_QUEUE 路径</li>
      * </ol>
      */
+    /** 兼容既有单台路径与单测（反射按二参签名调用）：默认 start 成功后落 ONLINE。 */
     private void doPowerOn(MobileDevice device, String slotVmSN) {
+        doPowerOn(device, slotVmSN, true);
+    }
+
+    private void doPowerOn(MobileDevice device, String slotVmSN, boolean markOnline) {
         // 中间态：容器冷启动可能阻塞数十秒，期间 DB 仍是 OFFLINE。
         // 登记 STARTING 让前端显示"开机中 Ns"而不是无限加载；无论成功失败都在 finally 清除。
         powerStateTracker.markStarting(device.getId());
         try {
-            doPowerOnInternal(device, slotVmSN);
+            doPowerOnInternal(device, slotVmSN, markOnline);
         } finally {
             powerStateTracker.clear(device.getId());
         }
     }
 
-    private void doPowerOnInternal(MobileDevice device, String slotVmSN) {
+    private void doPowerOnInternal(MobileDevice device, String slotVmSN, boolean markOnline) {
         AIBOXOperation op = AIBOXOperation.builder()
                 .opType(AIBoxOpType.START)
                 .phoneSN(device.getConIdx() != null ? device.getConIdx().toString() : null)
@@ -6992,7 +7503,9 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                             "action=pollAdopt, vmSN=" + slotVmSN);
                     DeviceVo adopted = awaitPhoneRunning(device);
                     if (adopted != null) {
-                        markDeviceOnline(device, adopted.getContainerId(), adopted);
+                        if (markOnline) {
+                            markDeviceOnline(device, adopted.getContainerId(), adopted);
+                        }
                         aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_START_ADOPTED, AiboxTraceRecorder.RESULT_OK,
                                 "after=rpcTimeout, vmSN=" + adopted.getContainerId());
                         return;
@@ -7011,12 +7524,14 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             if (resp != null && resp.isSuccess()) {
                 aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_POWER_ON_OK, AiboxTraceRecorder.RESULT_OK,
                         "vmSN=" + slotVmSN);
-                markDeviceOnline(device, slotVmSN);
-                // 开机成功后必须按 phoneSN 校准一次 deviceIp/wsPort：
-                // 容器重启后 IP 可能变化（新录入设备首次开机更是从空变成实际 IP），
-                // 而任务执行（phones_run）用的是库里的 deviceIp —— 只在"缺 IP 或端口"时回查，
-                // 会让漂移后的旧 IP 一直被沿用，任务连到一台不存在/已换主的设备上。
-                calibrateEndpointAfterPowerOn(device);
+                if (markOnline) {
+                    markDeviceOnline(device, slotVmSN);
+                    // 开机成功后必须按 phoneSN 校准一次 deviceIp/wsPort：
+                    // 容器重启后 IP 可能变化（新录入设备首次开机更是从空变成实际 IP），
+                    // 而任务执行（phones_run）用的是库里的 deviceIp —— 只在"缺 IP 或端口"时回查，
+                    // 会让漂移后的旧 IP 一直被沿用，任务连到一台不存在/已换主的设备上。
+                    calibrateEndpointAfterPowerOn(device);
+                }
                 // 盒子容器已变化，丢弃写前快照，后续投屏/对账读取拿到的是启动后的实况。
                 boxSnapshotProvider.invalidate(device.getNodeIp());
                 log.info("设备已开机, deviceId={}, phoneSN={}, slotVmSN={}",
@@ -7032,7 +7547,9 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
             if (runningDevice != null) {
                 log.warn("开机被盒子拒绝但回查显示设备已在运行, 按幂等成功处理, deviceId={}, phoneSN={}, 请求槽位={}, 实际运行槽位={}",
                         device.getId(), device.getConIdx(), slotVmSN, runningDevice.getContainerId());
-                markDeviceOnline(device, runningDevice.getContainerId(), runningDevice);
+                if (markOnline) {
+                    markDeviceOnline(device, runningDevice.getContainerId(), runningDevice);
+                }
                 aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_POWER_ON_OK, AiboxTraceRecorder.RESULT_OK,
                         "idempotent, requestedVmSN=" + slotVmSN
                                 + ", actualVmSN=" + runningDevice.getContainerId() + ", boxMsg=" + boxMsg);
@@ -7060,7 +7577,9 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                         "action=pollAdopt, reason=alreadyRunning, vmSN=" + slotVmSN);
                 DeviceVo adopted = awaitPhoneRunning(device);
                 if (adopted != null) {
-                    markDeviceOnline(device, adopted.getContainerId(), adopted);
+                    if (markOnline) {
+                        markDeviceOnline(device, adopted.getContainerId(), adopted);
+                    }
                     aiboxTraceRecorder.record(AiboxTraceRecorder.STAGE_START_ADOPTED, AiboxTraceRecorder.RESULT_OK,
                             "after=alreadyRunning, vmSN=" + adopted.getContainerId());
                     return;
@@ -7081,6 +7600,14 @@ public class MobileDeviceServiceImpl extends ServiceImpl<MobileDeviceMapper, Mob
                         + ", slotVmSN=" + slotVmSN + ", boxMsg=" + boxMsg);
             }
             if (boxMsg != null && boxMsg.contains("task is blocking")) {
+                // 批量异步路径（markOnline=false）：不在这里阻塞 60s 重试。
+                // 盒子忙代表本次 start 未执行，直接抛 BoxBusyException 让上层记 queued 并立即释放租约，
+                // 由前端进度看到"盒子正在执行其他任务"后重新排队。
+                if (!markOnline) {
+                    throw new BoxBusyException("powerOn box busy: deviceId=" + device.getId()
+                            + ", phoneSN=" + device.getConIdx() + ", slotVmSN=" + slotVmSN
+                            + ", boxMsg=" + boxMsg);
+                }
                 // 盒子单线程忙碌：本次 start 被直接拒绝（并没有执行），同 (phoneSN, vmSN) 参数退避重试，
                 // 绝不换槽——换了只会再被拒，且在"无空闲容器"路径上还会白白换掉别人正在跑的设备。
                 long now = System.currentTimeMillis();

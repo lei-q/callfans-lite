@@ -1,5 +1,7 @@
 import type { ComputedRef } from 'vue';
 
+import type { DeviceUpdateRequestConfig } from '#/api/core/device';
+
 import { patchProjectionDeviceUpdate } from '#/api/projection-matrix';
 import { isDeviceUpdateRowOk } from '#/utils/device-update-response';
 import {
@@ -47,11 +49,18 @@ export function useScrcpyDeviceStatus(options: UseScrcpyDeviceStatusOptions) {
     updateDetailStatus,
   } = options;
 
-  async function patchDeviceUpdate(data: Record<string, any>) {
+  async function patchDeviceUpdate(
+    data: Record<string, any>,
+    config?: DeviceUpdateRequestConfig,
+  ) {
     const deviceIds = resolveDeviceIdsForUpdate
       ? resolveDeviceIdsForUpdate()
       : promotionStore.resolveCheckedDeviceIds();
-    return patchProjectionDeviceUpdate(deviceIds as (number | string)[], data);
+    return patchProjectionDeviceUpdate(
+      deviceIds as (number | string)[],
+      data,
+      config,
+    );
   }
 
   function patchProjectionSuiteRowFromWebAdb(

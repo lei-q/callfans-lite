@@ -1,13 +1,14 @@
 import { rpaClient, socialClient } from '#/api/request';
 
 export interface TaskPageParams {
-  appIds?: number | number[];
+  appIds?: number | number[] | string[];
   current?: number;
   deviceIp?: string;
   /** 矩阵带入：按设备 id 集合筛选 */
   deviceIds?: string[];
   executionTimeRange?: string[];
   failReason?: string;
+  failureCategory?: string;
   groupId?: number;
   programId?: number | string;
   projectName?: string;
@@ -83,6 +84,10 @@ export interface AppDuplicateParams extends AppPageParams {
 
 export async function getTaskPageApi(data: TaskPageParams) {
   return socialClient.post('/task/page', data);
+}
+
+export async function getTaskFailureSummaryApi(data: TaskPageParams) {
+  return socialClient.post('/task/failure-summary', data);
 }
 
 export async function getTaskLogPageApi(data: TaskLogPageParams) {

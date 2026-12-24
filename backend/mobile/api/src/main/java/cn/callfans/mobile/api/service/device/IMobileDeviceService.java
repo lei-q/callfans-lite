@@ -344,6 +344,26 @@ public interface IMobileDeviceService extends IService<MobileDevice> {
     DeviceSlotAcquireResultEnum acquireDeviceSlot(String deviceId);
 
     /**
+     * 提交 AIBOX 批量开机（异步受理，见 T-019）。
+     * <p>
+     * 接口只负责建批次并返回批次号，真实开机由后台并发下发；
+     * 盒子的 {@code start success} 不代表设备可用（实测 ip 要几分钟才回填），
+     * 因此批次进度里区分 started / waitingIp / online，由 {@link #getPowerBatch(String)} 轮询。
+     *
+     * @param deviceIds 待开机设备 ID（AIBOX_L02 OFFLINE）
+     * @return 批次号；入参为空时返回空串
+     */
+    String submitPowerOnBatch(List<String> deviceIds);
+
+    /**
+     * 读取批量开机进度（只读 Redis，绝不触发 start/stop）。
+     *
+     * @param batchId 批次号
+     * @return 进度快照；批次不存在/已过期时返回 status=unknown 的空视图
+     */
+    cn.callfans.mobile.api.service.device.dto.AiboxBatchView getPowerBatch(String batchId);
+
+    /**
      * 查询盒子实况中 RUNNING/Up 的设备 IP 集合（只发一次 INFO 请求，不重试）。
      * <p>供准入侧在"占槽计数已达容量"时复核：计数是缓存，可能因开机换 IP 未平移、
      * 任务终态未释放而虚高；实况里 RUNNING 数小于容量说明存在虚占，清理后即可放行。

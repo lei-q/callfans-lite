@@ -19,6 +19,11 @@ callfans:
     # 任务日志跳转地址前缀
     logUrl: ${RPA_LOG_URL:https://nginx-web/mobile_web/tasklog?task_id=}
 
+  # ---------------- 平台回调（RPA 回传登录状态等） ----------------
+  callback:
+    # 平台对 RPA 暴露的回调基地址；留空自动推导：当前登录请求的 Origin/主机 → rpa.logUrl 的协议+主机
+    base-url: ${CALLFANS_CALLBACK_BASE_URL:}
+
   # ---------------- 网络协议（端口映射） ----------------
   protocol:
     host: ${PROTOCOL_HOST:nginx-web}

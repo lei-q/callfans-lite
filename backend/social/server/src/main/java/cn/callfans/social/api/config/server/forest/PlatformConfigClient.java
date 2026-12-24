@@ -36,4 +36,12 @@ public interface PlatformConfigClient {
      */
     @Get(url = "/config/model/scene/AI_REVIEW/resolve?appId={appId}&appName={appName}", connectTimeout = 3000, readTimeout = 5000)
     ForestResponse<String> resolveAiReviewModel(@Var("appId") String appId, @Var("appName") String appName);
+
+    /**
+     * 查询自动化模型配置列表（model-automation.json 的当前内容）。
+     *
+     * @return 配置中心原始响应，data 为配置项数组
+     */
+    @Get(url = "/config/model/automation", connectTimeout = 3000, readTimeout = 5000)
+    ForestResponse<String> getModelAutomationConfig();
 }

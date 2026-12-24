@@ -37,6 +37,7 @@ import cn.callfans.social.api.config.api.service.account.AccountAdminService;
 import cn.callfans.social.api.config.api.service.datacenter.DataCenterCoreService;
 import cn.callfans.social.api.config.api.vo.*;
 import cn.callfans.social.api.config.api.vo.account.AccountBindDeviceVO;
+import cn.callfans.social.api.config.api.vo.account.AccountDeviceAccountVO;
 import cn.callfans.social.api.config.api.vo.account.AccountDeviceInfoVO;
 import cn.callfans.social.api.config.api.vo.account.AccountNumVO;
 import cn.callfans.social.api.config.api.vo.account.reverseVO;
@@ -49,6 +50,7 @@ import cn.callfans.social.api.config.server.forest.RpaClient;
 import cn.callfans.social.api.config.server.forest.vo.rpa.AccountInfoVo;
 import cn.callfans.social.api.config.server.forest.vo.rpa.JobResultVo;
 import cn.callfans.social.api.config.server.forest.vo.rpa.RunProcessVo;
+import cn.callfans.social.api.config.server.listener.AccountExcelListener;
 import cn.callfans.social.api.config.server.listener.excel.model.AccountExcelModel;
 import cn.callfans.social.api.config.server.listener.excel.model.ExcelLineResult;
 import cn.callfans.social.api.config.server.listener.excel.utils.ExcelUtil;
@@ -98,6 +100,12 @@ import java.util.stream.Collectors;
 public class AccountController {
 
     private static final Logger log = LoggerFactory.getLogger(AccountController.class);
+
+    /**
+     * 按设备批量查询账号时 {@code deviceIds} 的单次上限（文档要求至少支持 200 个）
+     */
+    private static final int DEVICE_QUERY_MAX_SIZE = 200;
+
     @Resource
     private AccountAdminService accountAdminService;
 
@@ -210,6 +218,13 @@ public class AccountController {
                 // 处理每一行数据的回调
             }, uploadMangerService, accountRepository, byId.getApplicationName());
         } catch (Exception e) {
+            // 模板表头不对必须直接报错：宽松模式按列下标映射，缺列会静默错位（例如把「验证密钥」读成「设备IP」）
+            if (AccountExcelListener.isHeaderMismatch(e)) {
+                log.warn("账号导入模板表头不一致，拒绝导入: {}", e.getMessage());
+                String message = messageSource.getMessage("account.import.file.format.error",
+                        null, "上传文件格式错误", LocaleContextHolder.getLocale());
+                return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR, message);
+            }
             log.warn("Excel读取出现异常，尝试使用宽松模式读取: {}", e.getMessage());
         }
 
@@ -248,7 +263,7 @@ public class AccountController {
             AccountExcelModel target = model.getTarget();
             AccountDTO dto = new AccountDTO();
             dto.setId(IdUtil.getSnowflakeNextId());
-//            dto.setTwiceCheck(target.getTwiceCheck());
+            dto.setTwiceCheck(target.getTwiceCheck());
             dto.setRemark(target.getRemark());
             dto.setVerifiedKey(target.getVerifiedKey());
             dto.setVerifiedLink(target.getVerifiedLink());
@@ -430,7 +445,9 @@ public class AccountController {
         final int ACCOUNT_PASSWD_MAX_LENGTH = 100;
         final int EMAIL_ADDR_MAX_LENGTH = 100;
         final int EMAIL_PASSWD_MAX_LENGTH = 100;
-        final int TWICE_CHECK_MAX_LENGTH = 380;
+        final int VERIFIED_LINK_MAX_LENGTH = 380;
+        final int VERIFIED_KEY_MAX_LENGTH = 255;
+        final int TWICE_CHECK_MAX_LENGTH = 80;
 
         // 收集所有待导入的账号，用于批量查询数据库中是否已存在
         Set<String> importAccounts = new HashSet<>();
@@ -463,7 +480,8 @@ public class AccountController {
 
             // 检查字段长度和必填项
             checkFieldLength(target, lineNum, ACCOUNT_MAX_LENGTH, ACCOUNT_PASSWD_MAX_LENGTH,
-                    EMAIL_ADDR_MAX_LENGTH, EMAIL_PASSWD_MAX_LENGTH, TWICE_CHECK_MAX_LENGTH);
+                    EMAIL_ADDR_MAX_LENGTH, EMAIL_PASSWD_MAX_LENGTH,
+                    VERIFIED_LINK_MAX_LENGTH, VERIFIED_KEY_MAX_LENGTH, TWICE_CHECK_MAX_LENGTH);
 
             // 检查账号是否与已处理的行重复，或数据库中已存在
             if (StrUtil.isNotBlank(target.getAccount())) {
@@ -507,11 +525,14 @@ public class AccountController {
      * @param accountPasswdMaxLength 账号密码最大长度
      * @param emailAddrMaxLength     邮箱地址最大长度
      * @param emailPasswdMaxLength   邮箱密码最大长度
+     * @param verifiedLinkMaxLength  验证连接最大长度
+     * @param verifiedKeyMaxLength   验证密钥最大长度
      * @param twiceCheckMaxLength    二次验证最大长度
      */
     private void checkFieldLength(AccountExcelModel target, int lineNum,
                                   int accountMaxLength, int accountPasswdMaxLength,
                                   int emailAddrMaxLength, int emailPasswdMaxLength,
+                                  int verifiedLinkMaxLength, int verifiedKeyMaxLength,
                                   int twiceCheckMaxLength) {
         // 检查账号字段长度
         if (StrUtil.isNotBlank(target.getAccount()) && target.getAccount().length() > accountMaxLength) {
@@ -541,10 +562,24 @@ public class AccountController {
             throw new BusinessException(message);
         }
 
-        // 检查二次验证字段长度
-        if (StrUtil.isNotBlank(target.getVerifiedLink()) && target.getVerifiedLink().length() > twiceCheckMaxLength) {
-            String message = String.format("第%d 行：验证链接 字段输入长度超出最大限制%d个字符（当前：%d）",
-                    lineNum, twiceCheckMaxLength, target.getVerifiedLink().length());
+        // 检查验证连接字段长度（DB: verified_link varchar(380)）
+        if (StrUtil.isNotBlank(target.getVerifiedLink()) && target.getVerifiedLink().length() > verifiedLinkMaxLength) {
+            String message = String.format("第%d 行：验证连接字段输入长度超出最大限制%d个字符（当前：%d）",
+                    lineNum, verifiedLinkMaxLength, target.getVerifiedLink().length());
+            throw new BusinessException(message);
+        }
+
+        // 检查验证密钥字段长度（DB: verified_key varchar(255)）
+        if (StrUtil.isNotBlank(target.getVerifiedKey()) && target.getVerifiedKey().length() > verifiedKeyMaxLength) {
+            String message = String.format("第%d 行：验证密钥字段输入长度超出最大限制%d个字符（当前：%d）",
+                    lineNum, verifiedKeyMaxLength, target.getVerifiedKey().length());
+            throw new BusinessException(message);
+        }
+
+        // 检查二次验证字段长度（DB: twice_check varchar(80)）
+        if (StrUtil.isNotBlank(target.getTwiceCheck()) && target.getTwiceCheck().length() > twiceCheckMaxLength) {
+            String message = String.format("第%d 行：二次验证字段输入长度超出最大限制%d个字符（当前：%d）",
+                    lineNum, twiceCheckMaxLength, target.getTwiceCheck().length());
             throw new BusinessException(message);
         }
     }
@@ -707,6 +742,40 @@ public class AccountController {
     public AjaxResult<IPage<AccountVO>> accountList(@RequestBody @Validated AccountQueryDTO accountQueryDTO) {
         IPage<AccountVO> accountVoIPage = accountAdminService.accountList(accountQueryDTO);
         return AjaxResult.success(accountVoIPage);
+    }
+
+    /**
+     * 按设备 ID 批量 + 应用 ID 查询绑定的账号（登录任务回填用）。
+     * <p>
+     * 投屏矩阵「执行任务」弹窗选登录任务时，按所选设备回填账号 / 密码 / 2FA 密钥。
+     * 只返回当前用户数据权限内的账号；无命中/无权限的设备不出现在结果里，全部未命中返回空数组。
+     * 不做 {@code @PreAuthorize} 权限码校验——该弹窗位于矩阵页，用户未必有 {@code account:list}；
+     * 数据权限在 service 内按 {@code accountList} 同口径过滤。
+     *
+     * @param dto deviceIds + appId
+     * @return 命中的设备账号记录
+     */
+    @PostMapping("/device/list")
+    public AjaxResult<List<AccountDeviceAccountVO>> accountListByDevice(@RequestBody AccountDeviceQueryDTO dto) {
+        if (dto == null) {
+            return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR, "请求参数不能为空");
+        }
+        if (CollUtil.isEmpty(dto.getDeviceIds())) {
+            return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR, "deviceIds 不能为空");
+        }
+        if (dto.getDeviceIds().size() > DEVICE_QUERY_MAX_SIZE) {
+            return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR,
+                    "deviceIds 单次最多 " + DEVICE_QUERY_MAX_SIZE + " 个");
+        }
+        if (StrUtil.isBlank(dto.getAppId())) {
+            return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR, "appId 不能为空");
+        }
+        try {
+            Long.parseLong(dto.getAppId().trim());
+        } catch (NumberFormatException e) {
+            return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR, "appId 格式错误");
+        }
+        return AjaxResult.success(accountAdminService.accountListByDevice(dto));
     }
 
     /**
@@ -920,6 +989,30 @@ public class AccountController {
         });
         accountAdminService.delayQueue(dtos);
         log.info("批量登录账户结束,任务执行中");
+        return AjaxResult.success();
+    }
+
+    /**
+     * RPA 登录作业终态回调（RPA 平台无 token，匿名访问，SecurityConfig + JwtFilter 双放行）。
+     * <p>
+     * 登录作业通过 {@code callback_url} 变量把本地址下发给 RPA；RPA 登录结束后回调，
+     * 平台按 {@code rpaJobId} 定位仍处于「登录中」的账号并落库终态。
+     * <p>
+     * 幂等：只更新 {@code login_status = BE_LOGIN} 的记录，重复回调与回调/轮询并发都安全。
+     * 无论 jobId 是否存在都返回成功，避免向无 token 的调用方泄露内部状态。
+     *
+     * @param dto 回调请求（rpaJobId 必填）
+     * @return 处理结果
+     */
+    @PostMapping("/login/callback")
+    public AjaxResult<Void> loginStatusCallback(@RequestBody LoginStatusCallbackDTO dto) {
+        if (dto == null || StrUtil.isBlank(dto.getRpaJobId())) {
+            log.warn("RPA 登录回调：rpaJobId 为空");
+            return AjaxResult.error(BusinessCode.PARAM_MESSAGE_ERROR, "rpaJobId 不能为空");
+        }
+        log.info("收到 RPA 登录回调, rpaJobId={}, state={}, endTime={}",
+                dto.getRpaJobId(), dto.getState(), dto.getEndTime());
+        accountAdminService.loginStatusCallback(dto);
         return AjaxResult.success();
     }
 

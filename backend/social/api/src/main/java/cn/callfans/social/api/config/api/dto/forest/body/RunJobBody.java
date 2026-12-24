@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -36,6 +37,11 @@ public class RunJobBody extends BaseDO {
     private List<String> phones_run;
 
     private List<Variable> variables = new ArrayList<>();
+
+    /**
+     * 临时环境变量（仅对本次任务拉起的子进程生效）
+     */
+    private Map<String, String> env;
 
     public Snippet varFull() {
         return new Snippet();

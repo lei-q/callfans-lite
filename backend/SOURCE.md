@@ -43,3 +43,8 @@
 - 同日对照 platformweb = gitee callfans-platform-admin `test` 8b09690e（a647d09f → 8b09690e，17 个提交）：Lite 的 Platform 页面是自己重写的 Lite 版，按功能手工带入：应用管理脚本执行优先级配置、AIBOX 无效设备 IP 隐藏（`device-ip-display` + DeviceBoard/ContainerPool）、AppIcon 扩展图标导出；iconfont 资源与 socialweb 同步已更新。关联中心 Q01 统计口径 / 模型管理配置表单在 Lite 后端已按统一口径实现或 Lite 无对应页面，未逐行移植。
 
 - 2026-12-21：补齐 platform `2026-12-11-v0.9.5` 中此前漏带的关联中心执行记录后端：`auto_associate_log` 表（Lite SQLite 迁移 V41），`/platform/asset/auto-associate/log`、`/page`、`/{id}` 接口（`PlatformAutoAssociateLogService`），供前端记录自动关联与正式启用过程。platform 的模型管理仍位于 license 模块，Lite 无该模块未合并。
+
+- 2026-12-24：从 gitee callfans-standard `test` 同步到 6ffefa35c（基线 13da1b386 → 该提交，42 个提交）。
+  新增：AIBOX 批量开机异步受理/进度轮询/槽位租约、设备权限收口（普通用户仅见已分配设备）、批量登录按「登录」业务场景匹配脚本、RPA 登录终态回调与账号登录自动回填、账号导入二次验证列（verified_link/verified_key）、模型自动化配置环境变量透传、AIBOX 重置/一键新机黑洞代理、投屏矩阵未分配设备可见性等。
+  Lite 适配：SecurityConfig 保留飞书回调、平台账号登录、集群 /team/**，并加入上游登录终态匿名回调 `/social/account/login/callback`；admin/pom.xml 不带入 license-api 依赖（Lite 无 license 模块）；i18n 合并保留 Lite 既有词条；`social_account.job_id` 索引转成 SQLite 迁移 V44（verified 两列 V1 基线已有）。
+- 2026-12-24 对照：gitee callfans-platform-admin / callfans-platform 最新 tag 仍为 `2026-12-11-v0.9.5`（此前已同步）；最新 test 分支有「正式启用改为异步任务并新增任务中心」(`7e175209` / `49682df`) 与模型管理环境变量导入导出 (`21aa0498` / `53395ce`) 等未打 tag 提交，本次未合并，待确认是否接入 Lite。

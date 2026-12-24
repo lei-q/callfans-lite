@@ -345,7 +345,9 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
         // 开销:多一次"全候选节点设备"的加载 + 一次过滤链;
         //      设备级筛选里带账号 / 任务 / 分组 join 的项,IN 子句会覆盖全部候选设备
         //      (节点数通常 < 1k,设备数千,单次 IN 可接受)。
-        boolean deviceFilterActive = hasDeviceLevelFilter(q);
+        // 设备权限过滤：非管理员（allowedDeviceIds != null）视作一层设备级筛选，
+        // 走 1.4 的 chip 级预筛：未分配设备不出现在槽位，无命中设备的 chip 被裁掉、total 一致。
+        boolean deviceFilterActive = hasDeviceLevelFilter(q) || allowedDeviceIds != null;
         Map<Long, ArmServer> candidateServerMap = null;
         Map<Long, List<MobileDevice>> candidateDevices = null;
         Map<Long, List<MobileDevice>> candidateFiltered = null;
@@ -356,6 +358,7 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             // keyword 的芯片级匹配(nodeId → armId → armName)需要覆盖全候选节点
             this.cachedArmNodes = allMatchingNodes;
             candidateDevices = loadDevicesByNode(allMatchingNodes);
+            candidateDevices = restrictDevicesByAllowed(candidateDevices, allowedDeviceIds);
             List<MobileDevice> candidateDeviceList = candidateDevices.values().stream()
                     .flatMap(List::stream)
                     .toList();
@@ -916,10 +919,13 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                                 .eq(cn.callfans.social.api.config.api.entities.workstation.ProjectSlot::getProjectId, projectId)
                 );
         if (slots == null || slots.isEmpty()) return Collections.emptyList();
+        // 设备权限：非管理员只返回分配给自己的设备 ID（管理员 allowedDeviceIds == null 全量）
+        Set<String> allowedDeviceIds = loadAllowedDeviceIdsForCurrentUser();
         return slots.stream()
                 .map(ProjectSlot::getDeviceId)
-                .map(String::valueOf)
                 .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .filter(id -> allowedDeviceIds == null || allowedDeviceIds.contains(id))
                 .toList();
     }
 
@@ -2003,17 +2009,17 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
     // ============================================================
 
     /**
-     * 加载当前登录用户被分配的设备 ID 集合(用于 hasPermission 派生)。
+     * 加载当前登录用户被分配的设备 ID 集合(用于可见性过滤与 hasPermission 派生)。
      * <p>数据源 {@code mobile_device_org}({@link DeviceOrg}),userId 与 sys_user.user_id 对齐。
      * <ul>
-     *   <li>currentUserId 为 null / 空 → 返回 null(未登录或调试,所有设备 hasPermission=true)</li>
-     *   <li>当前用户是管理员({@link SecurityUtils#isAdmin}) → 返回 null(管理员看全部)</li>
-     *   <li>查不到任何分配 → 返回空 Set(该用户无任何设备,所有设备 hasPermission=false)</li>
+     *   <li>currentUserId 为 null / 空 → 返回 null(无限制：内部调用/未传当前用户；HTTP 入口由登录鉴权保证非空)</li>
+     *   <li>当前用户是管理员({@link SecurityUtils#isAdmin}) → 返回 null(管理员看不限制)</li>
+     *   <li>查不到任何分配 → 返回空 Set(该用户无任何设备)</li>
      * </ul>
      */
     private Set<String> loadAllowedDeviceIds(String currentUserId) {
         if (currentUserId == null || currentUserId.isBlank()) return null;
-        // 管理员:直接返 null,MatrixQueryServiceImpl 里判 null 时给所有设备 hasPermission=true
+        // 管理员:直接返 null,表示不做设备权限限制
         try {
             Long uid = Long.parseLong(currentUserId.trim());
             if (SecurityUtils.isAdmin(uid)) return null;
@@ -2031,6 +2037,41 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             if (o.getDeviceId() != null) out.add(String.valueOf(o.getDeviceId()));
         }
         return out;
+    }
+
+    /**
+     * 当前登录用户的可见设备集合：{@code null} = 不限制（管理员），空集合 = 无任何设备。
+     */
+    private Set<String> loadAllowedDeviceIdsForCurrentUser() {
+        Long userId = SecurityUtils.getUserId();
+        return loadAllowedDeviceIds(userId == null ? null : String.valueOf(userId));
+    }
+
+    /**
+     * 按可见设备集合过滤「节点 → 设备」分组；{@code allowedDeviceIds == null}（管理员）时原样返回。
+     * <p>过滤后空节点直接丢弃，调用方据此裁掉无命中设备的 chip。
+     */
+    static Map<Long, List<MobileDevice>> restrictDevicesByAllowed(Map<Long, List<MobileDevice>> devicesByNode,
+                                                                  Set<String> allowedDeviceIds) {
+        if (devicesByNode == null || devicesByNode.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        if (allowedDeviceIds == null) {
+            return devicesByNode;
+        }
+        Map<Long, List<MobileDevice>> filtered = new LinkedHashMap<>();
+        devicesByNode.forEach((nodeId, devs) -> {
+            if (devs == null || devs.isEmpty()) {
+                return;
+            }
+            List<MobileDevice> keep = devs.stream()
+                    .filter(d -> d != null && d.getId() != null && allowedDeviceIds.contains(String.valueOf(d.getId())))
+                    .collect(Collectors.toList());
+            if (!keep.isEmpty()) {
+                filtered.put(nodeId, keep);
+            }
+        });
+        return filtered;
     }
 
     /**
@@ -3617,6 +3658,11 @@ private static boolean probeAdbAlive(String target) {
         if (device == null) {
             throw new BusinessException(I18nUtils.getMessage("error.workstation.device.not.exists", deviceId));
         }
+        // 设备权限：非管理员只能看分配给自己的设备；未分配按“不存在”返回，避免泄露设备是否存在
+        Set<String> allowedDeviceIds = loadAllowedDeviceIdsForCurrentUser();
+        if (allowedDeviceIds != null && !allowedDeviceIds.contains(String.valueOf(device.getId()))) {
+            throw new BusinessException(I18nUtils.getMessage("error.workstation.device.not.exists", deviceId));
+        }
         ArmNodes node = device.getNodeId() == null ? null
                 : armNodesService.getById(device.getNodeId());
         ArmServer server = (node != null && node.getArmId() != null)
@@ -3814,6 +3860,13 @@ private static boolean probeAdbAlive(String target) {
 
         // 1. 入参解析:List<String> → Set<Long>(去空 / 去重 / 跳非法)
         Set<Long> deviceIdSet = parseLongIdSet(q.getDeviceIds());
+        // 设备权限：非管理员只能看到分配给自己的设备（未分配的入参直接忽略）
+        Set<String> allowedDeviceIds = loadAllowedDeviceIdsForCurrentUser();
+        if (allowedDeviceIds != null && !deviceIdSet.isEmpty()) {
+            deviceIdSet = deviceIdSet.stream()
+                    .filter(id -> id != null && allowedDeviceIds.contains(String.valueOf(id)))
+                    .collect(Collectors.toSet());
+        }
         if (deviceIdSet.isEmpty()) {
             // 无候选 → 仅返回 0 统计 + 空网格
             return vo;
@@ -4121,6 +4174,8 @@ private static boolean probeAdbAlive(String target) {
         // 1. 解析入参:deviceIds → selectedIds(去重保序),fillCount 归一化
         Set<Long> selectedIdSet = parseLongIdSet(q.getDeviceIds());
         int requestedTotal = q.getFillCount() == null ? 0 : Math.max(0, q.getFillCount());
+        // 设备权限：非管理员只能选中/补选分配给自己的设备
+        Set<String> allowedDeviceIds = loadAllowedDeviceIdsForCurrentUser();
 
         // 2. 已选归一化:List<String>(去重保序;按入参出现顺序)
         List<String> selectedIds = new ArrayList<>();
@@ -4134,6 +4189,9 @@ private static boolean probeAdbAlive(String target) {
                 try {
                     parsed = Long.parseLong(t);
                 } catch (NumberFormatException ignore) {
+                    continue;
+                }
+                if (allowedDeviceIds != null && !allowedDeviceIds.contains(String.valueOf(parsed))) {
                     continue;
                 }
                 if (selectedSet.add(parsed)) {
@@ -4151,6 +4209,11 @@ private static boolean probeAdbAlive(String target) {
 
         // 4. 加载全库"可用"候选设备(走与 previewDeviceSelector 一致的 5 条规则)
         List<MobileDevice> allAvailable = loadAllAvailableDevices();
+        if (allowedDeviceIds != null) {
+            allAvailable = allAvailable.stream()
+                    .filter(d -> d != null && d.getId() != null && allowedDeviceIds.contains(String.valueOf(d.getId())))
+                    .collect(Collectors.toList());
+        }
 
         // 一次查入选设备的 nodeId(避免从 allAvailable 里 N×M 找)
         Map<Long, Integer> occupied = new HashMap<>();

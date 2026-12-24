@@ -60,7 +60,7 @@ public interface RpaClient {
      * @param body
      * @return
      */
-    @Post(url = "/jobs/run", connectTimeout = 10000, readTimeout = 15000)
+    @Post(url = "/jobs/run", connectTimeout = 10000, readTimeout = 15000, interceptor = RpaJobEnvInterceptor.class)
     RunProcessVo<AccountInfoVo> runProcess(@JSONBody RunJobBody body);
 
     /**

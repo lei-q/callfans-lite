@@ -86,7 +86,14 @@ public class DeviceOrgServiceImpl extends ServiceImpl<DeviceOrgMapper, DeviceOrg
             return;
         }
 
-        if (StrUtil.equals(Objects.requireNonNull(SecurityUtils.getUserId()).toString(), orgReq.getUserId())) {
+        // 自分配校验：覆盖 userIds 与单个 userId 两种入参（原实现只比单个 userId，传 userIds 可绕过）
+        Long currentUserId = null;
+        try {
+            currentUserId = SecurityUtils.getUserId();
+        } catch (Exception ignore) {
+            // 无登录上下文（内部调用）时不拦，由上层鉴权保证
+        }
+        if (currentUserId != null && targetUserIds.contains(currentUserId.toString())) {
             throw new BusinessException(I18nUtils.getMessage("error.admin.resources.allocation"));
         }
 
@@ -126,7 +133,7 @@ public class DeviceOrgServiceImpl extends ServiceImpl<DeviceOrgMapper, DeviceOrg
     private void processContainerAssignUser(UpdateDeviceOrgParam dto) {
         LOGGER.info("容器分配给用户模式");
 
-        Set<String> keepUserIds = new HashSet<>(dto.getUserIds());
+        Set<String> keepUserIds = new HashSet<>(Optional.ofNullable(dto.getUserIds()).orElse(Collections.emptyList()));
         Set<String> delUserIds = new HashSet<>(Optional.ofNullable(dto.getDelIds())
                 .orElse(Collections.emptyList()));
 

@@ -31,6 +31,20 @@
   box-shadow: none !important;
 }
 
+/* 下拉按钮跟随菜单状态旋转，保留普通方向图标的行为。 */
+.el-dropdown .el-button .el-icon--right {
+  margin-inline-start: 6px;
+}
+
+:is(.el-dropdown .el-button, .filter-ref, .task-trigger) .icon-ui-chevron-down {
+  transition: transform 160ms ease;
+}
+
+.el-dropdown .el-button[aria-expanded='true'] .icon-ui-chevron-down,
+:is(.filter-ref, .task-trigger)[aria-describedby] .icon-ui-chevron-down {
+  transform: rotate(180deg);
+}
+
 /* 表格操作列：英文不换行、不挤到下一行 */
 .table-action-cell,
 .action-cell,

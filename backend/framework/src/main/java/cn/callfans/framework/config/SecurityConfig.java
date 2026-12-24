@@ -131,6 +131,8 @@ public class SecurityConfig {
                                 "/auth/cloud/**",
                                 // 集群节点间对外接口（只在集群 HTTPS 端口放行 /team/**；控制器自己校验节点令牌）
                                 "/team/**",
+                                // RPA 登录作业终态回调：RPA 平台无 token，只能匿名回调
+                                "/social/account/login/callback",
                                 // AIBOX 容器 adbd(5555) 重启：供任务执行侧/运维不带 token 直接调用
                                 "/social/device/adbd/restart",
                                 // 飞书 OAuth 授权回调由飞书服务端/手机浏览器直接访问，无法携带登录 JWT，需匿名放行

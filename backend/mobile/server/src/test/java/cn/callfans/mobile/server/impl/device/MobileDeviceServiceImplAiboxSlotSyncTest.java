@@ -23,7 +23,10 @@ import java.util.List;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -64,6 +67,41 @@ class MobileDeviceServiceImplAiboxSlotSyncTest {
         s.setDeviceIp("172.26.11.51");
         MobileDeviceServiceImpl.repairOfflineBoxIp(d, s);
         org.junit.jupiter.api.Assertions.assertEquals("172.26.11.50", d.getDeviceIp());
+    }
+
+    @Test
+    @DisplayName("槽位过滤口径: AIBOX/真机恒入库, 其它芯片仅非空非法 IP 跳过")
+    void slotSyncSkipPolicy() {
+        // AIBOX 的停机/空槽位没有 IP, 但必须入库占位, 否则投屏矩阵看不到这些槽位
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.AIBOX_L02, null));
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.AIBOX_L02, ""));
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.AIBOX_L02, "1"));
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.AIBOX_L02, "172.26.11.50"));
+        // 其它芯片维持原口径: 空 IP 照常入库, 非空非法 IP 跳过
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.ARM_3588, null));
+        assertTrue(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.ARM_3588, "67"));
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.ARM_3588, "172.26.11.50"));
+        // 真机由 conn_ip 寻址, 不按 device_ip 校验
+        assertFalse(MobileDeviceServiceImpl.isSlotSyncSkipped(ArmChipEnum.REAL_MOBILE, "1"));
+    }
+
+    @Test
+    @DisplayName("快照 IP 落库: 空/脏值保留原值, 只有合法地址才覆盖")
+    void snapshotDeviceIpOnlyAppliesValidAddress() {
+        MobileDevice existing = new MobileDevice();
+        existing.setDeviceIp("172.26.11.50");
+        MobileDeviceServiceImpl.applySnapshotDeviceIp(existing, null);
+        assertEquals("172.26.11.50", existing.getDeviceIp(), "空 IP 不得清掉已有有效地址");
+        MobileDeviceServiceImpl.applySnapshotDeviceIp(existing, "1");
+        assertEquals("172.26.11.50", existing.getDeviceIp(), "脏 IP 不得覆盖已有有效地址");
+        MobileDeviceServiceImpl.applySnapshotDeviceIp(existing, "172.26.11.51");
+        assertEquals("172.26.11.51", existing.getDeviceIp(), "合法地址应更新");
+
+        MobileDevice created = new MobileDevice();
+        MobileDeviceServiceImpl.applySnapshotDeviceIp(created, "67");
+        assertNull(created.getDeviceIp(), "新建槽位拿到脏 IP 时不得写入");
+        MobileDeviceServiceImpl.applySnapshotDeviceIp(created, "172.26.11.52");
+        assertEquals("172.26.11.52", created.getDeviceIp());
     }
 
     private static final Long DEVICE_ID = 2077602031437783042L;

@@ -19,6 +19,28 @@ export function getAccountPageApi(data: AccountPageParams) {
   return socialClient.post('/account/list', data);
 }
 
+export interface AccountByDeviceParams {
+  deviceIds: Array<number | string>;
+  appId: number | string;
+}
+
+export interface AccountByDeviceItem {
+  accountId: number | string;
+  accountPasswd: string;
+  appAccount: string;
+  appId: number | string;
+  appName?: string;
+  deviceId: number | string;
+  deviceIdx?: string;
+  deviceIp?: string;
+  twiceCheck?: null | string;
+}
+
+/** 按设备 ID 批量查询绑定账号（登录任务回填） */
+export function getAccountByDeviceListApi(data: AccountByDeviceParams) {
+  return socialClient.post('/account/device/list', data);
+}
+
 export function getAccountManageDetailApi(accountId: number | string) {
   return socialClient.get(`/account/detail/${accountId}`);
 }

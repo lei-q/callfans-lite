@@ -10,7 +10,10 @@ import {
   refreshProjectionDevices,
 } from '#/api/projection-matrix';
 import AppIcon from '#/components/AppIcon/index.vue';
-import { useProjectionMatrixStore } from '#/store';
+import {
+  useAiboxPowerBatchStore,
+  useProjectionMatrixStore,
+} from '#/store';
 import { isDeviceUpdateRowOk } from '#/utils/device-update-response';
 
 const props = defineProps<{
@@ -26,6 +29,7 @@ const emit = defineEmits([
 ]);
 
 const projectionStore = useProjectionMatrixStore();
+const powerBatchStore = useAiboxPowerBatchStore();
 
 const menuItems = [
   { key: 'SHUTDOWN', title: 'scrcpy.shutdown', icon: 'icon-guanjioff' },
@@ -66,6 +70,10 @@ async function oneClick(operation: string) {
   if (isActionDisabled(operation)) return;
   const deviceId = props.device?.deviceId;
   if (deviceId === undefined || deviceId === null) return;
+  if (operation === 'POWER_ON' && powerBatchStore.isLocked) {
+    ElMessage.warning($t('powerBatch.operationInProgress'));
+    return;
+  }
 
   if (operation === 'REFRESH') {
     try {
@@ -83,9 +91,32 @@ async function oneClick(operation: string) {
   if (isPowerCycle) emit('powerTransition', operation);
 
   try {
-    const res: any = await patchProjectionDeviceUpdate([deviceId], {
-      operation,
-    });
+    const isPowerOn = operation === 'POWER_ON';
+    const res: any = await patchProjectionDeviceUpdate(
+      [deviceId],
+      { operation },
+      isPowerOn ? { acceptWarn: true } : undefined,
+    );
+    if (isPowerOn && res?.data?.batchId) {
+      if (res?.code !== 200 && res?.msg) {
+        ElMessage.warning(res.msg);
+      }
+      powerBatchStore.startBatch(
+        {
+          batchId: String(res.data.batchId),
+          total: Number(res.data.total) || 1,
+          deviceIds: Array.isArray(res.data.deviceIds)
+            ? res.data.deviceIds.map(String)
+            : [String(deviceId)],
+        },
+        { rows: [props.device] },
+      );
+      return;
+    }
+    if (res?.code === 601) {
+      ElMessage.error(res?.msg || $t('common.operationFailed'));
+      return;
+    }
     if (!isDeviceUpdateRowOk(res, deviceId)) {
       return;
     }

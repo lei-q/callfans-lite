@@ -6,6 +6,7 @@ import { $t } from '@vben/locales';
 import { Loading, User } from '#/components/AppIcon/element-plus';
 
 import { resolveAccountAvatarSrc } from '#/utils/account-avatar';
+import { deviceIpDisplay } from '#/utils/device-ip-display';
 
 import {
   CURRENT_TASK_STATUS,
@@ -278,7 +279,7 @@ function handleClick(e: MouseEvent) {
     </div>
     <div class="card-header">
       <span class="slot">#{{ `${device.slotNumber}`.padStart(2, '0') }}</span>
-      <span class="ip">{{ device.deviceIp }}</span>
+      <span class="ip">{{ device.id ? deviceIpDisplay(device.deviceIp, device.chipCode) : device.deviceIp }}</span>
       <!-- 关机：右上角关机图标，悬浮展示原因（cornerHintText 有值时） -->
       <el-tooltip
         v-if="isOffline"

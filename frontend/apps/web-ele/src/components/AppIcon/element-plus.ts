@@ -23,10 +23,10 @@ function createIcon(name: string): Component {
   });
 }
 
-export const ArrowDown = createIcon('ui-arrow-down');
+export const ArrowDown = createIcon('ui-chevron-down');
 export const ArrowLeft = createIcon('ui-arrow-left');
 export const ArrowRight = createIcon('ui-arrow-right');
-export const ArrowUp = createIcon('ui-arrow-up');
+export const ArrowUp = createIcon('ui-chevron-up');
 export const Bell = createIcon('ui-bell');
 export const Box = createIcon('ui-box');
 export const CaretBottom = createIcon('ui-caret-bottom');

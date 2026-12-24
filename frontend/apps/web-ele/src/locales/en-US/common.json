@@ -99,6 +99,7 @@
       "device": "Device",
       "account": "Account",
       "proxy": "Proxy"
-    }
+    },
+    "licenseNearExpireTip": "The system license expires at {date}. Please update your license in time to avoid affecting normal system operation."
   }
 }

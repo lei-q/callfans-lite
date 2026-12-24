@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { createUpdater, withCacheBust } = require('../updater');
+const { createUpdater, releasesListUrl, selectRelease, withCacheBust } = require('../updater');
 
 const NAME = 'CallFans-Lite-1.0.99-mac-arm64.dmg';
 const BODY = Buffer.alloc(300000, 7);
@@ -131,4 +131,25 @@ test('GitHub 更新源加缓存破坏参数，避免刚发布时读到旧版本'
   const html = new URL(withCacheBust('https://github.com/lei-q/callfans-lite/releases/latest'));
   assert.ok(html.searchParams.get('_'));
   assert.equal(withCacheBust('http://127.0.0.1:123/feed'), 'http://127.0.0.1:123/feed');
+});
+
+test('releases 列表跳过没有安装包的自动 Release，选最新的完整 Release', () => {
+  const platform = 'win32';
+  const arch = 'x64';
+  const empty = { tag_name: 'v1.0.95', draft: false, prerelease: false, assets: [{ name: 'v1.0.95.zip' }] };
+  const full = {
+    tag_name: 'v1.0.94', draft: false, prerelease: false,
+    assets: [
+      { name: 'CallFans-Lite-1.0.94-win-x64.exe' },
+      { name: 'SHA256SUMS.txt' },
+    ],
+  };
+  assert.equal(selectRelease([empty, full], platform, arch), full);
+  assert.equal(selectRelease(empty, platform, arch), empty, '单对象兼容旧 feed');
+  assert.equal(selectRelease([empty], platform, arch), null);
+  assert.equal(
+    releasesListUrl('https://api.github.com/repos/lei-q/callfans-lite/releases/latest'),
+    'https://api.github.com/repos/lei-q/callfans-lite/releases?per_page=20',
+  );
+  assert.equal(releasesListUrl('http://127.0.0.1:123/feed'), 'http://127.0.0.1:123/feed');
 });

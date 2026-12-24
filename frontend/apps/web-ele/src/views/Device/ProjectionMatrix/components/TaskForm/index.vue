@@ -30,6 +30,8 @@
 </template>
 
 <script setup lang="ts">
+import type { AccountByDeviceItem } from '#/api';
+
 import { computed, nextTick, ref, watch } from 'vue';
 
 import { $t } from '@vben/locales';
@@ -47,13 +49,22 @@ import {
   normalizeElInputNumberValue,
   type DynamicFormColumnCtx,
 } from '#/components/TaskForm/taskFormDynamicColumns';
-import { getApplicationManagementPageApi, postApplicationManagementTypeApi, postProjectionTaskSaveApi } from '#/api';
+import {
+  getAccountByDeviceListApi,
+  getApplicationManagementPageApi,
+  postApplicationManagementTypeApi,
+  postProjectionTaskSaveApi,
+} from '#/api';
 import SubmitForm from '#/components/SubmitForm/index.vue';
 import TagCascader from '#/components/TagCascader/index.vue';
 import ComplianceAiButton from '#/compliance/components/ComplianceAiButton.vue';
 import { useDictStore, useProjectionMatrixStore } from '#/store';
 
 import { columns as baseColumns } from './config.js';
+import {
+  buildLoginAccountPatch,
+  resolveLoginAccountFields,
+} from './loginAccount';
 
 const props = withDefaults(
   defineProps<{
@@ -77,11 +88,75 @@ const taskType = ref<Record<string, any[]>>({});
 const appList = ref<any[]>([]);
 const tagNameValue = ref<any>(undefined);
 const formTemplateList = ref<FormTemplateItem[]>([]);
+/** 账号信息预填请求序号：切换任务类型/关闭弹窗后丢弃过期响应 */
+let accountPrefillSeq = 0;
 
 const projectionStore = useProjectionMatrixStore();
 const dictStore = useDictStore();
 
 const checkDeviceList = computed(() => projectionStore.checkDeviceList);
+
+function getSelectedDeviceIds() {
+  return checkDeviceList.value
+    .filter(
+      (el: any) =>
+        el.check ||
+        (el.deviceId !== null &&
+          el.deviceId !== undefined &&
+          projectionStore.largeDeviceIds.has(el.deviceId)),
+    )
+    .map((el: any) => el.deviceId);
+}
+
+/**
+ * 登录任务动态字段回填：
+ * 调用 POST /account/device/list（deviceIds + appId），取返回的第一条账号信息写入
+ * 账号 / 密码 / 2FA 密钥字段。只填充当前为空的字段，不覆盖用户已输入内容。
+ */
+async function prefillLoginAccount(seq: number) {
+  const fields = resolveLoginAccountFields(otherColumns.value);
+  if (!fields.account || !fields.password || !fields.twiceCheck) return;
+
+  const { appId, programId } = submitData.value;
+  const deviceIds = getSelectedDeviceIds();
+  if (
+    appId === undefined ||
+    appId === null ||
+    appId === '' ||
+    programId === undefined ||
+    programId === null ||
+    programId === '' ||
+    deviceIds.length === 0
+  ) {
+    return;
+  }
+
+  try {
+    const res = (await getAccountByDeviceListApi({ appId, deviceIds })) as
+      | AccountByDeviceItem[]
+      | undefined
+      | { data?: AccountByDeviceItem[] };
+    if (seq !== accountPrefillSeq) return;
+    if (
+      String(submitData.value.programId) !== String(programId) ||
+      String(submitData.value.appId) !== String(appId)
+    ) {
+      return;
+    }
+    const payload = Array.isArray(res) ? res : res?.data;
+    const record = Array.isArray(payload) ? payload[0] : undefined;
+    const patch = buildLoginAccountPatch(fields, record, submitData.value);
+    const filledProps = Object.keys(patch);
+    if (filledProps.length === 0) return;
+    Object.assign(submitData.value, patch);
+    await nextTick();
+    submitFormRef.value?.clearValidate?.(filledProps);
+  } catch (error) {
+    if (seq === accountPrefillSeq) {
+      console.error('[TaskForm] prefillLoginAccount failed:', error);
+    }
+  }
+}
 
 const dynamicCtx = computed(
   (): DynamicFormColumnCtx => ({
@@ -149,6 +224,7 @@ function initFormData(type: string | number) {
 }
 
 function cancelFn() {
+  accountPrefillSeq += 1;
   visible.value = false;
   submitData.value = {};
   columns.value = [];
@@ -223,6 +299,7 @@ async function applicationTypeChange(val: any) {
 }
 
 async function programChangeFn(type: unknown) {
+  const prefillSeq = ++accountPrefillSeq;
   let dyn: any[] = [];
   const { programId } = submitData.value;
   formTemplateList.value = [];
@@ -237,6 +314,7 @@ async function programChangeFn(type: unknown) {
   rebuildFormColumns();
   await nextTick();
   submitFormRef.value?.clearValidate?.();
+  void prefillLoginAccount(prefillSeq);
 }
 
 async function submitFn() {
@@ -248,9 +326,7 @@ async function submitFn() {
       return;
     }
     const data = JSON.parse(JSON.stringify(submitData.value || {}));
-    data.deviceIds = checkDeviceList.value
-      .filter((el: any) => el.check || (el.deviceId != null && projectionStore.largeDeviceIds.has(el.deviceId)))
-      .map((el: any) => el.deviceId);
+    data.deviceIds = getSelectedDeviceIds();
     await postProjectionTaskSaveApi(data);
     visible.value = false;
     cancelFn();

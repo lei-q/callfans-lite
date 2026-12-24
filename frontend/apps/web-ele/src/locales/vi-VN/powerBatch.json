@@ -1,0 +1,47 @@
+{
+  "powerBatch": {
+    "title": "Tiến độ bật nguồn hàng loạt",
+    "summary": "Tổng {total} thiết bị: thành công {success}, thất bại {failed}, đang xử lý {running}",
+    "onlineCount": "{online} thiết bị sẵn sàng trình chiếu",
+    "batchId": "Mã lô",
+    "deviceUnknown": "Thiết bị {id}",
+    "boxMsg": "Phản hồi từ hộp",
+    "vmSN": "Khe",
+    "deviceIp": "IP thiết bị",
+    "updatedAt": "Cập nhật lúc",
+    "retry": "Thử bật lại",
+    "retryAll": "Thử lại các thiết bị có thể",
+    "retrying": "Đang thử lại...",
+    "queuedRetryable": "Đang xếp hàng, có thể thử lại",
+    "expired": "Lô đã hết hạn, vui lòng làm mới để xem trạng thái thiết bị",
+    "timeout": "Đã dừng kiểm tra sau khi hết thời gian, giữ lại ảnh chụp tiến độ cuối cùng",
+    "finished": "Lô đã kết thúc",
+    "waitingIpHint": "Hộp đã nhận yêu cầu bật, đang chờ cấp địa chỉ IP; trạng thái sẽ chuyển sang Trực tuyến khi sẵn sàng trình chiếu",
+    "operationInProgress": "Đang bật nguồn hàng loạt, vui lòng chờ lô hiện tại kết thúc hoặc đóng hộp thoại tiến độ",
+    "refresh": "Làm mới danh sách thiết bị",
+    "close": "Đóng",
+    "retryStarted": "Đã bắt đầu lại bật nguồn",
+    "state": {
+      "pending": "Đang chờ",
+      "starting": "Đang bật",
+      "started": "Hộp đã khởi động",
+      "waitingIp": "Chờ cấp IP",
+      "online": "Trực tuyến",
+      "queued": "Đang xếp hàng",
+      "failed": "Bật nguồn thất bại",
+      "unknown": "Không rõ"
+    },
+    "reason": {
+      "deviceNotFound": "Không tìm thấy thiết bị hoặc chưa gắn nút",
+      "submitFailed": "Gửi tác vụ nền thất bại",
+      "boxRejected": "Hộp từ chối bật nguồn",
+      "boxSnapshotUnavailable": "Không đọc được trạng thái hộp",
+      "phoneConfigMissing": "Hộp thiếu cấu hình của thiết bị này",
+      "boxTaskBlocking": "Hộp đang thực hiện tác vụ khác",
+      "noFreeVmSN": "Cả 5 khe trên hộp đã được sử dụng",
+      "boxLockWaitTimeout": "Hết thời gian chờ khóa hộp",
+      "waitingIp": "Hộp đã khởi động, đang chờ hộp cấp địa chỉ IP cho thiết bị",
+      "ipTimeout": "Hộp không cấp địa chỉ IP, vui lòng thử lại sau"
+    }
+  }
+}

@@ -114,4 +114,22 @@ class LocalJobSchedulerTest {
             assertTrue(res.startsWith("error"), res);
         }
     }
+
+    @Test void acceptsQuartzFullWeekdayAndNormalizesWeeklyCron(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        assertEquals("0 0 0 ? * MON", LocalJobScheduler.normalizeCron("0 0 0 ? * MONDAY"));
+        assertEquals("0 0 12 * * TUE", LocalJobScheduler.normalizeCron("0 0 12 * * tuesday"));
+        assertEquals("0 0 0 ? * SUN", LocalJobScheduler.normalizeCron("0 0 0 ? * SUNDAY *"));
+        Path db = dir.resolve("t3.sqlite"); createTable(db);
+        try (var c = start(db)) {
+            LocalJobScheduler s = c.getBean(LocalJobScheduler.class);
+            int id = s.add("echo", null, "0 0 0 ? * MONDAY", "weekly");
+            String stored = c.getBean(JdbcTemplate.class).queryForObject("SELECT cron FROM lite_job WHERE id=?", String.class, id);
+            assertEquals("0 0 0 ? * MON", stored);
+            assertDoesNotThrow(() -> s.start(id));
+            s.stop(id);
+            s.remove(id);
+        }
+        var monday = java.time.LocalDateTime.of(2026, 12, 28, 0, 0, 0); // 2026-12-28 是周一
+        assertEquals("0 0 0 ? * MON", cn.callfans.commons.utils.CronUtils.toCronExpression(monday, cn.callfans.commons.utils.CronUtils.TimeCycle.WEEK));
+    }
 }

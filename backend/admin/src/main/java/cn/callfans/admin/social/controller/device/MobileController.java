@@ -18,7 +18,6 @@ import cn.callfans.framework.file.FileDownloadService;
 import cn.callfans.mobile.api.entities.ApkUploadRecord;
 import cn.callfans.mobile.api.entities.ArmServer;
 import cn.callfans.mobile.api.entities.MobileDevice;
-import cn.callfans.mobile.api.enums.DeviceSlotAcquireResultEnum;
 import cn.callfans.mobile.api.enums.UploadStatusEnum;
 import cn.callfans.mobile.api.service.app.IApkUploadRecordService;
 import cn.callfans.mobile.api.service.app.dto.SelectAPKDTO;
@@ -26,6 +25,7 @@ import cn.callfans.mobile.api.service.app.util.ApkObjectNameUtil;
 import cn.callfans.mobile.api.service.arm.IArmServerService;
 import cn.callfans.mobile.api.service.device.IMobileDeviceService;
 import cn.callfans.mobile.api.service.device.dto.AiboxAdbdRestartResultVO;
+import cn.callfans.mobile.api.service.device.dto.AiboxBatchView;
 import cn.callfans.mobile.api.service.device.dto.DevicePowerStatusVO;
 import cn.callfans.mobile.api.service.device.dto.PageMobileDeviceDTO;
 import cn.callfans.mobile.api.service.device.dto.PageUnusedDeviceDTO;
@@ -906,9 +906,15 @@ public class MobileController {
             AiboxOfflinePartition partition = partitionAiboxOfflinePowerOn(
                     updDTO.getOperation(), updDTO.getDeviceIds(), allDevices, chipByArmId);
 
-            // 3. 换机路径（AIBOX OFFLINE POWER_ON）：接口只做受理，后台按盒子串行执行开机
-            MobilePantJobResult<List<String>, List<String>, String> swapResult = submitAiboxOfflinePowerOn(
-                    partition.aiboxOfflineIds(), allDevices);
+            // 3. 换机路径（AIBOX OFFLINE POWER_ON）：异步受理，立即返回批次号（T-019）
+            //    盒子 start 成功时 ip 仍为空（实测约 3 分钟才回填），同步等待只会把页面卡住；
+            //    进度由 GET /power-batch/{batchId} 轮询，success++ 只发生在盒子回 code=0 时。
+            List<String> aiboxOfflineIds = partition.aiboxOfflineIds();
+            String aiboxBatchId = CollUtil.isEmpty(aiboxOfflineIds)
+                    ? "" : mobileDeviceService.submitPowerOnBatch(aiboxOfflineIds);
+            if (StrUtil.isNotBlank(aiboxBatchId)) {
+                scheduleAiboxBatchOrgSync(aiboxBatchId);
+            }
 
             // 4. 既有路径（其余子集）；remainingIds 为空时跳过调用
             MobilePantJobResult<List<String>, List<String>, String> existingResult;
@@ -924,32 +930,25 @@ public class MobileController {
                 existingResult = mobileDeviceService.updateMobileDeviceByIds(deviceParam);
             }
 
-            // 5. 合并：swap 的 ex（NEED_QUEUE 友好文案）优先于 existing 的 ex
-            List<String> mergedSuccessIds = new ArrayList<>();
-            mergedSuccessIds.addAll(swapResult.getSuccessIds());
-            mergedSuccessIds.addAll(existingResult.getSuccessIds());
-            List<String> mergedFailIds = new ArrayList<>();
-            mergedFailIds.addAll(swapResult.getFailIds());
-            mergedFailIds.addAll(existingResult.getFailIds());
-            String mergedEx = swapResult.getEx() != null ? swapResult.getEx() : existingResult.getEx();
+            // 5. 既有路径结果（AIBOX 子集已异步受理，不走 synC 结果合并）
+            List<String> mergedSuccessIds = new ArrayList<>(existingResult.getSuccessIds());
+            List<String> mergedFailIds = new ArrayList<>(existingResult.getFailIds());
+            String mergedEx = existingResult.getEx();
             MobilePantJobResult<List<String>, List<String>, String> mergedResult = new MobilePantJobResult<>();
             mergedResult.setSuccessIds(mergedSuccessIds);
             mergedResult.setFailIds(mergedFailIds);
             mergedResult.setEx(mergedEx);
 
-            // 6. 按结果写 org 状态 + 发上线事件
-            // AIBOX 离线开机是异步受理的："受理"不等于"已开机"，这部分设备的上线状态与
-            // 上线事件由后台任务在真实 READY 后逐台写入，避免伪上线和代理待办提前补发。
-            List<String> syncSuccessIds = new ArrayList<>(mergedSuccessIds);
-            syncSuccessIds.removeAll(partition.aiboxOfflineIds());
+            // 6. 按既有路径结果写 org 状态 + 发上线事件
+            // AIBOX 子集已异步受理：其真实结果由批次进度承担（GET /power-batch/{batchId}），
+            // 这里不再做乐观写入，避免"start 尚未回包就写 ONLINE / 失败"。
             switch (updDTO.getOperation()) {
                 case "RESTART", "POWER_ON" -> {
-                    if (CollUtil.isNotEmpty(syncSuccessIds)) {
+                    if (CollUtil.isNotEmpty(mergedSuccessIds)) {
                         orgService.update(Wrappers.lambdaUpdate(MobileSuiteOrg.class)
-                                .in(MobileSuiteOrg::getDeviceId, syncSuccessIds)
+                                .in(MobileSuiteOrg::getDeviceId, mergedSuccessIds)
                                 .set(MobileSuiteOrg::getDeviceState, DeviceStateEnum.ONLINE));
-                        // 仅对真正成功的设备发上线事件（修复原"全输入设备都发事件"的伪上线）
-                        applicationEventPublisher.publishEvent(new DeviceOnlineEvent(syncSuccessIds));
+                        applicationEventPublisher.publishEvent(new DeviceOnlineEvent(mergedSuccessIds));
                     }
                     // 失败设备显式写回 OFFLINE，关闭"乐观 ONLINE 错状态"窗口
                     if (CollUtil.isNotEmpty(mergedFailIds)) {
@@ -975,21 +974,107 @@ public class MobileController {
                 }
             }
 
-            // 7. 失败响应：既有路径失败在此调度延迟对账；换机路径的执行期失败由后台任务自行对账
+            // 7. 响应：AIBOX 子集返回批次号（前端轮询进度），既有路径维持原响应结构
+            Map<String, Object> batchData = new LinkedHashMap<>();
+            if (StrUtil.isNotBlank(aiboxBatchId)) {
+                batchData.put("batchId", aiboxBatchId);
+                batchData.put("total", aiboxOfflineIds.size());
+                batchData.put("deviceIds", aiboxOfflineIds);
+            }
             if (!mergedFailIds.isEmpty()) {
-                String resultMessage = getMessage("device.operation.result") +
-                        StrUtil.format(getMessage("device.operation.detail"),
-                                mergedFailIds.size(),
-                                mergedSuccessIds.size(),
-                                resolveOperationFailureMessage(messageSource, mergedEx));
-                if (CollUtil.isNotEmpty(existingResult.getFailIds())) {
-                    scheduleAiboxOrgStateReconcile(existingResult.getFailIds());
-                }
-                return AjaxResult.warn(resultMessage);
+                scheduleAiboxOrgStateReconcile(existingResult.getFailIds());
+                String detail = buildBatchPowerOnDetail(messageSource, mergedFailIds, Collections.emptyMap(),
+                        StrUtil.isBlank(mergedEx) ? null : resolveOperationFailureMessage(messageSource, mergedEx));
+                String resultMessage = getMessage("device.operation.result")
+                        + StrUtil.format(getMessage("device.operation.detail"),
+                        mergedFailIds.size(), mergedSuccessIds.size(), detail);
+                return StrUtil.isNotBlank(aiboxBatchId)
+                        ? AjaxResult.warn(resultMessage, batchData)
+                        : AjaxResult.warn(resultMessage);
             }
             logger.info("更新云手机设备运行状态结束");
-            return AjaxResult.success(mergedResult);
+            return StrUtil.isNotBlank(aiboxBatchId)
+                    ? AjaxResult.success(batchData)
+                    : AjaxResult.success(mergedResult);
         }
+    }
+
+    /**
+     * 异步批次的 org 状态 / 上线事件同步：每 5s 读一次批次进度，把新变成 online 的设备写
+     * ONLINE 并推 {@link DeviceOnlineEvent}（补发代理），failed 的写 OFFLINE；
+     * 批次结束或超过 6 分钟自动取消。避免"start 未回包就乐观写 ONLINE"。
+     */
+    private void scheduleAiboxBatchOrgSync(String batchId) {
+        final Set<String> onlineDone = ConcurrentHashMap.newKeySet();
+        final Set<String> offlineDone = ConcurrentHashMap.newKeySet();
+        final ScheduledFuture<?>[] holder = new ScheduledFuture<?>[1];
+        final long maxPolls = 72L;
+        final long[] polls = {0L};
+        holder[0] = scheduledExecutorService.scheduleWithFixedDelay(() -> {
+            try {
+                AiboxBatchView view = mobileDeviceService.getPowerBatch(batchId);
+                if (view == null || AiboxBatchView.STATUS_UNKNOWN.equals(view.getStatus())) {
+                    cancelQuietly(holder);
+                    return;
+                }
+                List<String> newlyOnline = new ArrayList<>();
+                List<String> newlyOffline = new ArrayList<>();
+                for (AiboxBatchView.Device device : view.getDevices()) {
+                    String id = device.getDeviceId();
+                    if (StrUtil.isBlank(id)) {
+                        continue;
+                    }
+                    if (AiboxBatchView.STATE_ONLINE.equals(device.getState())) {
+                        if (onlineDone.add(id)) {
+                            newlyOnline.add(id);
+                        }
+                    } else if (AiboxBatchView.STATE_FAILED.equals(device.getState())
+                            || AiboxBatchView.STATE_QUEUED.equals(device.getState())) {
+                        if (offlineDone.add(id)) {
+                            newlyOffline.add(id);
+                        }
+                    }
+                }
+                if (CollUtil.isNotEmpty(newlyOnline)) {
+                    orgService.update(Wrappers.lambdaUpdate(MobileSuiteOrg.class)
+                            .in(MobileSuiteOrg::getDeviceId, newlyOnline)
+                            .set(MobileSuiteOrg::getDeviceState, DeviceStateEnum.ONLINE));
+                    applicationEventPublisher.publishEvent(new DeviceOnlineEvent(newlyOnline));
+                }
+                if (CollUtil.isNotEmpty(newlyOffline)) {
+                    orgService.update(Wrappers.lambdaUpdate(MobileSuiteOrg.class)
+                            .in(MobileSuiteOrg::getDeviceId, newlyOffline)
+                            .set(MobileSuiteOrg::getDeviceState, DeviceStateEnum.OFFLINE));
+                }
+                polls[0]++;
+                if (!AiboxBatchView.STATUS_RUNNING.equals(view.getStatus()) || polls[0] >= maxPolls) {
+                    cancelQuietly(holder);
+                }
+            } catch (Exception e) {
+                logger.warn("AIBOX 批次 org 状态同步异常, batchId={}", batchId, e);
+            }
+        }, 5L, 5L, TimeUnit.SECONDS);
+    }
+
+    private static void cancelQuietly(ScheduledFuture<?>[] holder) {
+        ScheduledFuture<?> future = holder[0];
+        if (future != null) {
+            future.cancel(false);
+        }
+    }
+
+    /**
+     * 批量开机进度（T-019，只读，不触发任何 start/stop）。
+     * <p>盒子的 {@code start success} 不代表设备可用（实测 ip 要几分钟才回填），
+     * 因此进度里区分 {@code started / waitingIp / online}；{@code success++} 只发生在盒子回 {@code code=0}，
+     * 失败原因码 {@code reason} 与盒子原文 {@code boxMsg} 一并返回。</p>
+     *
+     * @param batchId 批次号（{@code PATCH /social/device/update} 返回）
+     * @return 批次进度快照；批次过期/非法时 {@code status=unknown}
+     */
+    @GetMapping("/power-batch/{batchId}")
+    public AjaxResult<AiboxBatchView> powerBatch(@PathVariable("batchId") String batchId) {
+        return AjaxResult.success(mobileDeviceService.getPowerBatch(batchId));
     }
 
     /**
@@ -1054,6 +1139,71 @@ public class MobileController {
     }
 
     /**
+     * 批量开机原因码 → i18n 文案分支。
+     * <p>service 层给出的是细粒度原因码（{@code boxLockWaitTimeout} / {@code phoneConfigMissing} …），
+     * 前端只需要"哪一类原因"，因此按语义归并成 6 个分支，避免 5 种语言各维护 20+ 个键。
+     */
+    private static final Map<String, String> BATCH_REASON_BUCKET = Map.ofEntries(
+            Map.entry("boxLockWaitTimeout", "timeout"),
+            Map.entry("batchTimeout", "timeout"),
+            Map.entry("slotProbeTimeout", "timeout"),
+            Map.entry("startRetriesExhausted", "timeout"),
+            Map.entry("boxTaskBlocking", "boxBusy"),
+            Map.entry("freeSlotButStartFailed", "boxBusy"),
+            Map.entry("containerOwnerBusy", "boxBusy"),
+            Map.entry("allRunningBusy", "boxBusy"),
+            Map.entry("noFreeVmSN", "noSlot"),
+            Map.entry("noRunningIp", "noSlot"),
+            Map.entry("boxSnapshotUnavailable", "boxUnreachable"),
+            Map.entry("phoneConfigMissing", "configMissing"),
+            Map.entry("configPinnedStartFailed", "configMissing"),
+            Map.entry("containerSwitchFailed", "configMissing"),
+            Map.entry("zombieStopFailed", "configMissing"),
+            Map.entry("zombieRestartFailed", "configMissing"),
+            Map.entry("failure", "unknown"),
+            Map.entry("needQueue", "unknown"),
+            Map.entry("submitFailed", "unknown"),
+            Map.entry("deviceNotFound", "unknown"));
+
+    /**
+     * 把"失败设备 + 原因码"汇总成去重后的原因文案，供 {@code device.operation.detail} 填充。
+     * <p>同一分支的多台设备合并成一条并标注台数，不同分支用分号分隔；
+     * 原因码缺失时按 unknown 处理，i18n 键缺失时回退到调用方给的兜底文案。
+     *
+     * @param messageSource   Spring i18n 源
+     * @param failIds         失败设备 ID（决定总条数与统计）
+     * @param reasons         deviceId → 原因码；value 为空串表示已开机（调用方不应放入 failIds）
+     * @param fallbackMessage i18n 键缺失时的兜底文案（可为 null）
+     * @return 去重后的原因摘要；无失败设备时返回兜底文案或通用错误
+     */
+    static String buildBatchPowerOnDetail(MessageSource messageSource, Collection<String> failIds,
+                                          Map<String, String> reasons, String fallbackMessage) {
+        Map<String, Integer> buckets = new LinkedHashMap<>();
+        if (failIds != null) {
+            for (String id : failIds) {
+                String code = reasons == null ? null : reasons.get(id);
+                String bucket = BATCH_REASON_BUCKET.getOrDefault(StrUtil.blankToDefault(code, "unknown"), "unknown");
+                buckets.merge(bucket, 1, Integer::sum);
+            }
+        }
+        if (buckets.isEmpty()) {
+            return StrUtil.isNotBlank(fallbackMessage)
+                    ? fallbackMessage
+                    : safeGetMessage(messageSource, "device.operation.unknown.error");
+        }
+        List<String> parts = new ArrayList<>(buckets.size());
+        for (Map.Entry<String, Integer> entry : buckets.entrySet()) {
+            String key = "device.batch.power.reason." + entry.getKey();
+            String text = safeGetMessage(messageSource, key);
+            if (text.equals(key) && StrUtil.isNotBlank(fallbackMessage)) {
+                text = fallbackMessage;
+            }
+            parts.add(text + "(" + entry.getValue() + ")");
+        }
+        return String.join("; ", parts);
+    }
+
+    /**
      * AIBOX OFFLINE+POWER_ON 子集切分结果。
      *
      * @param aiboxOfflineIds 需走 acquireDeviceSlot 换机路径的 deviceId 列表（AIBOX_L02 OFFLINE + POWER_ON）
@@ -1108,132 +1258,11 @@ public class MobileController {
     }
 
     /**
-     * AIBOX 各盒子开机执行器：key=nodeIp，单线程保证同一盒子串行、不同盒子并行。
-     * <p>
-     * 盒子是单任务模型，单台冷启动 60~120s；若像原来那样在 HTTP 请求线程里逐台同步等待，
-     * 一批 N 台必然把接口拖到网关/前端超时，后面的设备连 start 都发不出去
-     * （现场表现：勾选多台只有一台起来，只能一台台点）。
-     * <p>
-     * 跨实例互斥仍由 {@code acquireBoxLock:{nodeIp}} 分布式锁保证，这里只消除同实例内
-     * 无谓的等锁与请求线程占用。
-     */
-    private static final Map<String, ExecutorService> AIBOX_BOX_EXECUTORS = new ConcurrentHashMap<>();
-
-    private static ExecutorService aiboxBoxExecutor(String nodeIp) {
-        String key = StrUtil.isBlank(nodeIp) ? "unknown" : nodeIp;
-        return AIBOX_BOX_EXECUTORS.computeIfAbsent(key, k -> Executors.newSingleThreadExecutor(r -> {
-            Thread thread = new Thread(r, "aibox-power-on-" + k);
-            thread.setDaemon(true);
-            return thread;
-        }));
-    }
-
-    /**
-     * 把 AIBOX_L02 OFFLINE POWER_ON 子集提交到后台按盒子串行执行，接口立即受理。
-     * <p>
-     * 返回的 successIds 语义是"已受理"，真实结果由 {@code /power-status}（中间态）
-     * 与 DB 状态回显；接受即登记"开机中"，排队中的设备也能看到进度。
-     * 执行失败时把 org 状态回写成盒子实况，避免列表一直停留在乐观 ONLINE。
-     * 仅"提交失败"（执行器异常）才直接计入 failIds。
-     *
-     * @param aiboxOfflineIds 需走换机路径的 deviceId 列表
-     * @param devices         本次请求涉及的设备（用于取 nodeIp 做盒子维度串行）
-     */
-    private MobilePantJobResult<List<String>, List<String>, String> submitAiboxOfflinePowerOn(
-            List<String> aiboxOfflineIds,
-            List<MobileDevice> devices) {
-        MobilePantJobResult<List<String>, List<String>, String> r = new MobilePantJobResult<>();
-        r.setFailIds(new ArrayList<>());
-        r.setSuccessIds(new ArrayList<>());
-        r.setEx(null);
-        if (CollUtil.isEmpty(aiboxOfflineIds)) {
-            return r;
-        }
-        Map<String, String> nodeIpById = new HashMap<>();
-        for (MobileDevice d : devices) {
-            if (d.getId() != null) {
-                nodeIpById.put(String.valueOf(d.getId()), d.getNodeIp());
-            }
-        }
-        for (String deviceId : aiboxOfflineIds) {
-            markPowerStateQuietly(deviceId);
-            try {
-                aiboxBoxExecutor(nodeIpById.get(deviceId))
-                        .execute(() -> runAiboxPowerOn(deviceId));
-                r.getSuccessIds().add(deviceId);
-            } catch (Exception e) {
-                logger.error("AIBOX 开机任务提交失败, deviceId={}", deviceId, e);
-                clearPowerStateQuietly(deviceId);
-                r.getFailIds().add(deviceId);
-                if (r.getEx() == null) {
-                    String msg = safeGetMessage(messageSource, "device.aibox.slot.acquire.failed");
-                    r.setEx(msg != null ? msg : safeGetMessage(messageSource, "device.operation.unknown.error"));
-                }
-            }
-        }
-        return r;
-    }
-
-    /**
-     * 后台执行单台 AIBOX 开机（同盒子串行），并按真实结果回写 org 状态与上线事件。
-     * <p>
-     * NEED_QUEUE/FAILURE 不再只给前端一句"节点全忙"就丢弃：先回写 OFFLINE，
-     * 再走延迟对账按盒子实况修正，避免设备长期停在错误状态。
-     */
-    private void runAiboxPowerOn(String deviceId) {
-        DeviceSlotAcquireResultEnum slot;
-        try {
-            slot = mobileDeviceService.acquireDeviceSlot(deviceId);
-        } catch (Exception e) {
-            logger.error("AIBOX 异步开机异常, deviceId={}", deviceId, e);
-            slot = DeviceSlotAcquireResultEnum.FAILURE;
-        } finally {
-            clearPowerStateQuietly(deviceId);
-        }
-        try {
-            if (DeviceSlotAcquireResultEnum.READY == slot) {
-                logger.info("AIBOX 异步开机成功, deviceId={}", deviceId);
-                orgService.update(Wrappers.lambdaUpdate(MobileSuiteOrg.class)
-                        .in(MobileSuiteOrg::getDeviceId, Collections.singletonList(deviceId))
-                        .set(MobileSuiteOrg::getDeviceState, DeviceStateEnum.ONLINE));
-                applicationEventPublisher.publishEvent(new DeviceOnlineEvent(Collections.singletonList(deviceId)));
-                return;
-            }
-            logger.warn("AIBOX 异步开机未成功, 回写 org 离线并延迟对账, deviceId={}, result={}", deviceId, slot);
-            orgService.update(Wrappers.lambdaUpdate(MobileSuiteOrg.class)
-                    .in(MobileSuiteOrg::getDeviceId, Collections.singletonList(deviceId))
-                    .set(MobileSuiteOrg::getDeviceState, DeviceStateEnum.OFFLINE));
-        } catch (Exception e) {
-            logger.warn("AIBOX 异步开机结果回写 org 状态异常, deviceId={}, result={}", deviceId, slot, e);
-        }
-        if (DeviceSlotAcquireResultEnum.READY != slot) {
-            scheduleAiboxOrgStateReconcile(Collections.singletonList(deviceId));
-        }
-    }
-
-    private void markPowerStateQuietly(String deviceId) {
-        try {
-            powerStateTracker.markStarting(Long.valueOf(deviceId));
-        } catch (Exception e) {
-            logger.warn("登记开机中状态失败(不影响开机), deviceId={}", deviceId, e);
-        }
-    }
-
-    private void clearPowerStateQuietly(String deviceId) {
-        try {
-            powerStateTracker.clear(Long.valueOf(deviceId));
-        } catch (Exception e) {
-            logger.warn("清理开机中状态失败, deviceId={}", deviceId, e);
-        }
-    }
-
-    /**
      * 失败路径调度延迟对账：覆盖接口线程里的乐观写入，
      * 把失败的 AIBOX_L02 设备按盒子实时设备列表回写到真实状态。
      * <p>
      * 两类失败都会进入：既有路径的同步失败（resolve fail / lock occupied /
-     * RESTART-while-offline 等），以及异步开机任务在 {@link #runAiboxPowerOn} 里
-     * 判定为 NEED_QUEUE/FAILURE 的设备。
+     * RESTART-while-offline 等），以及批量开机返回的原因码非空的设备（T-018）。
      */
     private void scheduleAiboxOrgStateReconcile(Collection<String> failIds) {
         if (!Boolean.TRUE.equals(aiboxOrgReconcileOnFail) || CollUtil.isEmpty(failIds)) {

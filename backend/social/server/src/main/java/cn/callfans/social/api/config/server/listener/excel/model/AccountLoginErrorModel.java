@@ -18,7 +18,7 @@ import java.util.Set;
 public class AccountLoginErrorModel extends AccountExcelModel{
 
     @ContentFontStyle(color = Font.COLOR_RED)
-    @ExcelProperty(value = "错误原因", index = 6)
+    @ExcelProperty(value = "错误原因", index = 11)
     private String error;
 
     public void setError(Set<String> error) {

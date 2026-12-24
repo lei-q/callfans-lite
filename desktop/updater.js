@@ -18,8 +18,24 @@ const DEFAULT_MIRRORS = ['https://ghfast.top/', 'https://gh-proxy.com/'];
 
 /** 从 GitHub Releases API 地址解析 owner/repo；API 被限流时回退到 releases/latest 页面。 */
 function githubRepoFromApi(url) {
-  const m = /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/releases\/latest\/?$/.exec(String(url || ''));
+  const m = /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/?]+)\/releases(?:\/latest)?\/?(?:\?.*)?$/.exec(String(url || ''));
   return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** 默认 feed 是 releases/latest：改成 releases 列表，才能跳过没有安装包的自动 Release（如仅带源码包的 tag release）。 */
+function releasesListUrl(url) {
+  return String(url || '').replace(/\/releases\/latest\/?(\?.*)?$/, '/releases?per_page=20');
+}
+
+/** 从 API 返回值里选最新一个「非草稿/非预发布且含当前平台安装包和 SHA256SUMS」的 Release。 */
+function selectRelease(data, platform, arch) {
+  if (!Array.isArray(data)) return data;
+  for (const rel of data) {
+    if (!rel || rel.draft || rel.prerelease) continue;
+    const picked = core.pickAssets(rel.assets, platform, arch);
+    if (picked && picked.sums) return rel;
+  }
+  return null;
 }
 
 /** GitHub API / releases 页面有 CDN 缓存：刚发布新版本后立即点「检查更新」可能读到旧结果，加时间戳绕过缓存。 */
@@ -95,15 +111,28 @@ function createUpdater(o) {
       const noCache = { 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
       let rel;
       try {
-        rel = JSON.parse(await dl.getText(withCacheBust(url), { headers: { Accept: 'application/vnd.github+json', ...noCache } }));
+        const data = JSON.parse(await dl.getText(withCacheBust(releasesListUrl(url)), { headers: { Accept: 'application/vnd.github+json', ...noCache } }));
+        rel = selectRelease(data, o.platform, o.arch);
+        if (!rel) throw new Error('API 返回里没有包含安装包的 Release');
       } catch (apiErr) {
-        const repo = githubRepoFromApi(url);
+        const repo = githubRepoFromApi(url) || githubRepoFromApi(releasesListUrl(url));
         if (!repo) throw apiErr;
         // 未登录 GitHub API 容易 403 限流：回退到 releases/latest 页面解析最新 tag
-        const html = await dl.getText(withCacheBust(`https://github.com/${repo}/releases/latest`), {
-          headers: { Accept: 'text/html', ...noCache }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
-        });
-        const m = /\/releases\/tag\/([^"'?#\s<>]+)/.exec(html);
+        let html = null;
+        try {
+          html = await dl.getText(withCacheBust(`https://github.com/${repo}/releases/latest`), {
+            headers: { Accept: 'text/html', ...noCache }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
+          });
+        } catch { /* 再试 atom */ }
+        let m = html ? /\/releases\/tag\/([^"'?#\s<>]+)/.exec(html) : null;
+        if (!m) {
+          try {
+            const atom = await dl.getText(withCacheBust(`https://github.com/${repo}/releases.atom`), {
+              headers: { Accept: 'application/atom+xml', ...noCache }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
+            });
+            m = /\/releases\/tag\/([^"'<#\s]+)/.exec(atom);
+          } catch { /* ignore */ }
+        }
         rel = m ? fallbackRelease(repo, decodeURIComponent(m[1]), o.platform, o.arch) : null;
         if (!rel) throw apiErr;
       }
@@ -157,7 +186,14 @@ function createUpdater(o) {
     const target = path.join(updDir, name);
     set({ status: 'downloading', progress: 0, error: '' });
     try {
-      const sums = core.parseSums(await dl.getText(release.sums.browser_download_url, { timeout: 30000 }));
+      let sumsText = '';
+      let sumsErr = null;
+      for (const u of downloadUrls(release.sums.browser_download_url)) {
+        try { sumsText = await dl.getText(typeof u === 'string' ? u : u.url, { timeout: 30000 }); sumsErr = null; break; }
+        catch (e) { sumsErr = e; }
+      }
+      if (sumsErr || !sumsText) throw sumsErr || new Error('无法下载校验和文件');
+      const sums = core.parseSums(sumsText);
       const want = sums.get(name);
       if (!want) throw new Error('校验和文件里没有这个安装包');
       let lastEmit = 0;
@@ -254,4 +290,4 @@ function createUpdater(o) {
   return { check, download, getState: () => ({ ...state }), installNow, skip, start, stop, _isIdle: isIdle, _internals: { watchIdle } };
 }
 
-module.exports = { createUpdater, DEFAULT_FEED, githubRepoFromApi, fallbackRelease, withCacheBust };
+module.exports = { createUpdater, DEFAULT_FEED, githubRepoFromApi, fallbackRelease, withCacheBust, releasesListUrl, selectRelease };

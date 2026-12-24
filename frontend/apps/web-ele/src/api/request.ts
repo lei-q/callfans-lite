@@ -187,6 +187,7 @@ function showErrorToast(msg: string, ctx?: ErrorSolveContext) {
 
 import { APP_LOGIN_PATH } from '#/constants/auth';
 import { clearDynamicRoutes } from '#/router/guard';
+import { useLicenseStore } from '#/store/license';
 import { getAppRouter } from '#/utils/app-router';
 import { clearAccessTokenAndCookies } from '#/utils/cloud-token';
 
@@ -390,6 +391,16 @@ function requestInterceptorFulfilled(config: any) {
 async function responseInterceptorFulfilled(response: any) {
   const { data: responseData, status } = response;
 
+  // 后端响应携带 licenseState 时同步到 store，用于顶部到期提示
+  if (
+    responseData &&
+    typeof responseData === 'object' &&
+    responseData.licenseState !== undefined &&
+    responseData.licenseState !== null
+  ) {
+    useLicenseStore().setLicenseState(responseData);
+  }
+
   if (status >= 200 && status < 400) {
     // 文件下载：返回完整 response（含 headers、Blob）
     if (isFileDownloadResponse(response)) {
@@ -427,6 +438,12 @@ async function responseInterceptorFulfilled(response: any) {
             isBusiness401: true,
           }),
         );
+      }
+
+      // 业务 601（WARN）：默认按失败处理；调用方显式 acceptWarn 时自行处理 601。
+      // 典型场景：AIBOX 批量开机同时有既有路径设备失败，data 仍带 batchId 需继续轮询。
+      if (code === 601 && response.config?.acceptWarn === true) {
+        return responseData;
       }
 
       // 非 200 业务错误：统一 reject

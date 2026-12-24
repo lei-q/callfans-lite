@@ -89,6 +89,16 @@ public class AccountDetailVO extends BaseDTO<Account> {
     private String twiceCheck;
 
     /**
+     * 验证连接
+     */
+    private String verifiedLink;
+
+    /**
+     * 验证密钥
+     */
+    private String verifiedKey;
+
+    /**
      * 备注
      */
     private String remark;

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type { TaskPageParams } from '#/api/core/task';
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 
 import {
@@ -52,6 +53,7 @@ import {
 import { openAiBot } from '#/components/AiBot/bot-bus';
 
 import { getTaskLogPageTaskId } from './task-log-nav';
+import FailureSummary from './component/FailureSummary.vue';
 import Promotion from './component/Promotion/index.vue';
 import FeishuExport from './component/FeishuExport/index.vue';
 import TaskLogViewer from './component/TaskLogViewer/index.vue';
@@ -60,10 +62,11 @@ import TaskDetailDrawer from './component/TaskDetailDrawer/index.vue';
 type DictNode = { children?: OptionItem[] };
 type FormValues = {
   appIds?: number | number[];
-  appTaskType?: number[][];
+  appTaskType?: Array<[string, string]>;
   deviceIp?: string;
   executionTimeRange?: string[];
   failReason?: string;
+  failureCategory?: string;
   groupId?: number;
   projectName?: string;
   taskStatus?: string;
@@ -168,6 +171,7 @@ const noticeFilter = useNoticeDeepLinkFilter<{
   taskName?: string;
   taskStatus?: string;
 }>('task');
+const failureQuery = ref<TaskPageParams>();
 const [Grid, gridApi] = useVbenVxeGrid({
   formOptions: getFormOptions([], [], {}),
   showSearchForm: true,
@@ -210,11 +214,12 @@ const [Grid, gridApi] = useVbenVxeGrid({
           const { appTaskType: _, ...rest } = formValues;
 
           const cascaderRaw = formValues.appTaskType || [];
-          const cascaderValue: number[][] = Array.isArray(cascaderRaw)
+          const cascaderValue = Array.isArray(cascaderRaw)
             ? cascaderRaw
             : [];
 
-          const response: any = await getTaskPageApi({
+          failureQuery.value = undefined;
+          const request: TaskPageParams = {
             ...rest,
             ...(route.query.noticeTaskStatus === 'FAIL' ? { taskStatus: 'FAIL' } : {}),
             appIds:
@@ -238,7 +243,9 @@ const [Grid, gridApi] = useVbenVxeGrid({
                 : undefined,
             current: page.currentPage,
             size: page.pageSize,
-          });
+          };
+          const response: any = await getTaskPageApi(request);
+          failureQuery.value = request;
           const payload = response?.data;
           return {
             items: payload.records || [],
@@ -869,6 +876,13 @@ onActivated(() => {
   applyIncomingFromMatrix();
 });
 
+async function filterFailure(failureCategory: string) {
+  await gridApi.formApi.setValues({ failureCategory });
+  const values = await gridApi.formApi.getValues();
+  gridApi.formApi.setLatestSubmissionValues(values);
+  await gridApi.reload(values);
+}
+
 /** 通知深链筛选落到表单，保证状态下拉可见、重置可清。 */
 async function applyNoticeFilter(incoming?: { taskName?: string; taskStatus?: string }) {
   const filter = incoming ?? noticeFilter.value;
@@ -984,6 +998,7 @@ onDeactivated(disposeTaskEmbeddedScrcpy);
           <el-button type="warning" plain @click="batchCancel">
             {{ $t('task.batchCancel') }}
           </el-button>
+          <FailureSummary :query="failureQuery" @filter="filterFailure" />
           <el-tooltip :content="$t('task.exportTip')" placement="top">
             <el-button type="primary" plain @click="exportTasks">
               {{ $t('task.export') }}

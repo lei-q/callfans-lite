@@ -3,6 +3,7 @@ package cn.callfans.commons.utils;
 import cn.callfans.commons.enums.ScheduleType;
 import cn.hutool.core.date.LocalDateTimeUtil;
 
+import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
@@ -80,13 +81,26 @@ public class CronUtils {
             case MONTH -> String.format("%d %d %d %d * ?", dateTime.getSecond(),
                     dateTime.getMinute(), dateTime.getHour(), dateTime.getDayOfMonth());
             case WEEK -> String.format("%d %d %d ? * %s", dateTime.getSecond(),
-                    dateTime.getMinute(), dateTime.getHour(), dateTime.getDayOfWeek()/*.getValue() % 7*/);
+                    dateTime.getMinute(), dateTime.getHour(), dayOfWeekShort(dateTime.getDayOfWeek()));
             case DAY -> String.format("%d %d %d * * ?", dateTime.getSecond(),
                     dateTime.getMinute(), dateTime.getHour());
             case HOUR -> String.format("%d %d * * * ?", dateTime.getSecond(),
                     dateTime.getMinute());
             case SECOND -> "0/1 * * * * ?";
             default -> throw new IllegalArgumentException("Unknown time cycle: " + timeCycle);
+        };
+    }
+
+    /** Spring CronExpression 只认 3 字母星期缩写（MON..SUN），DayOfWeek.toString() 会输出 MONDAY 导致校验失败 */
+    static String dayOfWeekShort(DayOfWeek day) {
+        return switch (day) {
+            case MONDAY -> "MON";
+            case TUESDAY -> "TUE";
+            case WEDNESDAY -> "WED";
+            case THURSDAY -> "THU";
+            case FRIDAY -> "FRI";
+            case SATURDAY -> "SAT";
+            case SUNDAY -> "SUN";
         };
     }
 

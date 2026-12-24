@@ -155,17 +155,20 @@ export const useProjectionMatrixStore = defineStore('ProjectionMatrix', {
         return el.check || this.largeDeviceIds.has(String(el.deviceId));
       });
     },
-    async getDeviceUpdate(params: {
-      data: Record<string, any>;
-      pageType?: 'account' | 'default';
-    }) {
+    async getDeviceUpdate(
+      params: {
+        data: Record<string, any>;
+        pageType?: 'account' | 'default';
+      },
+      config?: { acceptWarn?: boolean },
+    ) {
       const pageType = params?.pageType || 'default';
       const raw = params?.data || {};
       const checkedRows = this.resolveCheckedRows(pageType);
       const deviceIds = checkedRows
         .map((el) => el.deviceId)
         .filter((id) => id !== undefined && id !== null);
-      return patchProjectionDeviceUpdate(deviceIds, raw);
+      return patchProjectionDeviceUpdate(deviceIds, raw, config);
     },
     async openApp(params: {
       data: Record<string, any>;

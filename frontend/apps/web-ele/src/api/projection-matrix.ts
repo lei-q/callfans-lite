@@ -1,3 +1,5 @@
+import type { DeviceUpdateRequestConfig } from '#/api/core/device';
+
 import { socialClient } from '#/api/request';
 
 export type ProjectionDevicePageParams = {
@@ -10,10 +12,14 @@ export async function getProjectionDevicePageApi(params: ProjectionDevicePagePar
   return socialClient.get('/device/page', { params });
 }
 
-export async function updateProjectionDeviceApi(data: Record<string, any>) {
+export async function updateProjectionDeviceApi(
+  data: Record<string, any>,
+  config?: DeviceUpdateRequestConfig,
+) {
   return socialClient.request('/device/update', {
     data,
     method: 'PATCH',
+    ...config,
   });
 }
 
@@ -34,8 +40,12 @@ export function buildProjectionDeviceUpdateBody(
 export async function patchProjectionDeviceUpdate(
   deviceIds: (string | number)[],
   raw: Record<string, any>,
+  config?: DeviceUpdateRequestConfig,
 ) {
-  return updateProjectionDeviceApi(buildProjectionDeviceUpdateBody(deviceIds, raw));
+  return updateProjectionDeviceApi(
+    buildProjectionDeviceUpdateBody(deviceIds, raw),
+    config,
+  );
 }
 
 export async function postProjectionDeviceOpenAppApi(data: Record<string, any>) {
