@@ -15,16 +15,18 @@
 
 ## 2. 工作流结构
 
-触发：push 到 `main`、`pull_request`、`workflow_dispatch`（可输入版本号）、推送 `v*` tag。
+触发：push 到 `main`、`pull_request`、`workflow_dispatch`（可输入版本号与 `uiauto_ref`）、推送 `v*` tag。
 
 ```
 version ──┐
-          ├─> package (matrix ×4) ──> release（仅 v* tag）
-core ─────┘
+          ├─> uiauto-wheel (matrix ×4) ──> core ──┐
+          │                                       ├─> package (matrix) ──> release（仅 v* tag）
+          └───────────────────────────────────────┘
 ```
 
-- **version**：计算并校验版本号。
-- **core**（ubuntu）：缓存 pnpm store → `scripts/build-frontend.sh`（pnpm 10.12.4，**强制公网 npm 源**）→ 缓存 Maven 仓库（`m2-ubuntu-v1-*`）与 `backend/libs/maven-repo` → `scripts/ci/fetch-private-deps.sh`（取内部依赖 + 构建 tools-oss 桩）→ `mvn -pl admin -am package` → 检查 jar（含前端 index.html、不含 tools-oss/credentials.json，且包含随包内置的 sma-autoui wheel）→ 上传 `backend-jar`。前后端是平台无关的，只构建一次，四个平台共用。
+- **version**：计算并校验版本号，并生成 package 矩阵（PR 只跑 win-x64 + mac-arm64，其余事件四平台）。
+- **uiauto-wheel**（四平台）：从 Gitee 拉取 `sma_autoui`（需要 Secrets `GITEE_USER` / `GITEE_TOKEN`），原生用 Nuitka 编译全部模块产出加固 wheel。缓存 `sma_autoui/dist` 与模块级增量编译缓存 `.uiauto-build-cache`（`SMA_AUTOUI_BUILD_CACHE`）：同一 uiauto 提交直接命中；新提交通过 `restore-keys` 复用上次缓存，只重编改动模块。
+- **core**（ubuntu）：需要 `uiauto-wheel`；缓存 pnpm store → `scripts/build-frontend.sh`（pnpm 10.12.4，**强制公网 npm 源**）→ 缓存 Maven 仓库（`m2-ubuntu-v1-*`）与 `backend/libs/maven-repo` → `scripts/ci/fetch-private-deps.sh`（取内部依赖 + 构建 tools-oss 桩）→ 下载四个平台 uiauto wheel 覆盖内置 → `mvn -pl admin -am package` → 检查 jar（含前端 index.html、不含 tools-oss/credentials.json，且包含四个平台的 sma-autoui wheel）→ 上传 `backend-jar`。前后端是平台无关的，只构建一次，平台共用。
 - **package**（矩阵）：下载 jar → 装对应架构的 JDK → 打包 → 上传 `installer-<id>`（保留 14 天）。
   `pull_request` 只跑 `win-x64` 与 `mac-arm64`；main / tag / 手动运行跑四平台全量（`matrix.pr` 标记控制）。
 - **release**（仅 tag，唯一有 `contents: write` 的 job）：校验四个安装包齐全，生成 `SHA256SUMS.txt`，用 `gh release create` 创建 Release（版本带 `-` 则标预发布）。
@@ -69,6 +71,7 @@ tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `
 
 | 名称 | 类型 | 用途 |
 |---|---|---|
+| `GITEE_USER`、`GITEE_TOKEN` | Secrets（**必需**，uiauto-wheel job 使用） | Gitee 私有仓库 `sma_autoui` 只读令牌 |
 | `GY_TOOLS_ARCHIVE_URL`、`GY_TOOLS_ARCHIVE_SHA256` | Variables（**必需**，见第 7 节） | 内部依赖归档的地址与 SHA256 |
 | `GY_TOOLS_TOKEN` | Secret（下载私有归档时需要） | 只经环境变量传给 curl |
 | `WIN_ARM64_RUNNER` | Variable | 覆盖 win-arm64 的 runner；设为 `windows-latest` 即启用交叉打包 |
@@ -86,7 +89,7 @@ tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `
 - **Windows 的 Redis 是 5.0.x，macOS 是 6.2.14**：PLAN 里的兼容性验证（Redisson 锁、4 段 Lua）是在 6.2.11 上做的，5.0.14.1 **未验证**；后端生成的 redis 配置（bind/requirepass/appendonly/save）5.0 都支持。
 - **win-arm64 runner**：`windows-11-arm` 对公开仓库免费，私有仓库是否可用/计费请在 Settings → Actions → Runners 和账单页确认。回退：仓库变量 `WIN_ARM64_RUNNER=windows-latest` → 在 x64 机器上用 arm64 JDK 的 jmods 做 jlink 交叉打包，electron-builder 用 `--arm64`（在 macOS 上已验证 electron-builder 能产出 arm64 的 NSIS 安装包；jlink 交叉未实测，两个 JDK 必须同一发行版/版本，所以都用 Zulu）。交叉产物在 CI 里无法运行冒烟测试。
 - 打包时不跑后端单元测试（`-DskipTests`）。
-- CI 缓存：pnpm store 按 `frontend/pnpm-lock.yaml` 缓存；Maven 本地仓库用 `m2-ubuntu-v1-<pom hash>` 独立缓存；内部依赖 `backend/libs/maven-repo` 按脚本哈希与归档 SHA256 缓存。
+- CI 缓存：pnpm store 按 `frontend/pnpm-lock.yaml` 缓存；Maven 本地仓库用 `m2-ubuntu-v1-<pom hash>` 独立缓存；内部依赖 `backend/libs/maven-repo` 按脚本哈希与归档 SHA256 缓存；uiauto wheel 按 uiauto commit 缓存，并用 `.uiauto-build-cache` 在 uiauto 提交间复用未改动模块的 Nuitka 编译产物。
 - fork 来的 PR 拿不到 secrets，内部依赖下载会失败（私有仓库一般不涉及）。
 
 ## 7. 阻塞点排查结果（公网 Maven 依赖）
