@@ -15,16 +15,16 @@
 
 ## 2. 工作流结构
 
-触发：push 到 `main`、`pull_request`、`workflow_dispatch`（可输入版本号、uiauto 分支/提交）、推送 `v*` tag。
+触发：push 到 `main`、`pull_request`、`workflow_dispatch`（可输入版本号）、推送 `v*` tag。
 
 ```
-version ──────────────────────┐
-uiauto-wheel (matrix ×4) -> core ┴─> package (matrix ×4) ──> release（仅 v* tag）
+version ──┐
+          ├─> package (matrix ×4) ──> release（仅 v* tag）
+core ─────┘
 ```
 
 - **version**：计算并校验版本号。
-- **uiauto-wheel**（4 个平台 job：win-x64 / win-arm64 / mac-arm64 / mac-x64）：在各自平台 runner 上从 Gitee `sma_autoui`（默认 `master`，可手动填 `uiauto_ref`）拉源码，清掉 `build/dist` 后执行 `tools/desktop/build/step_framework.py`（Nuitka 原生编译），生成对应平台的 `sma_autoui-1.5.0-cp312-cp312-*.whl` 并上传 `uiauto-wheel-<id>` artifact。需要 Secrets `GITEE_USER`、`GITEE_TOKEN`。
-- **core**（ubuntu）：下载四个 uiauto wheel → `scripts/build-frontend.sh`（pnpm 10.12.4，**强制公网 npm 源**）→ `scripts/ci/fetch-private-deps.sh`（取内部依赖 + 构建 tools-oss 桩）→ 把自动编译的 wheel 放入 `backend/admin/src/main/resources/lite/python/` → `mvn -pl admin -am package` → 检查 jar（含前端 index.html、不含 tools-oss/credentials.json，且包含四个平台 wheel）→ 上传 `backend-jar`。前后端是平台无关的，只构建一次，四个平台共用。
+- **core**（ubuntu）：`scripts/build-frontend.sh`（pnpm 10.12.4，**强制公网 npm 源**）→ `scripts/ci/fetch-private-deps.sh`（取内部依赖 + 构建 tools-oss 桩）→ `mvn -pl admin -am package` → 检查 jar（含前端 index.html、不含 tools-oss/credentials.json，且包含随包内置的 sma-autoui wheel）→ 上传 `backend-jar`。前后端是平台无关的，只构建一次，四个平台共用。
 - **package**（四个 job）：下载 jar → 装对应架构的 JDK → 打包 → 上传 `installer-<id>`（保留 14 天）。
 - **release**（仅 tag，唯一有 `contents: write` 的 job）：校验四个安装包齐全，生成 `SHA256SUMS.txt`，用 `gh release create` 创建 Release（版本带 `-` 则标预发布）。
 
@@ -69,7 +69,6 @@ tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `
 | 名称 | 类型 | 用途 |
 |---|---|---|
 | `GY_TOOLS_ARCHIVE_URL`、`GY_TOOLS_ARCHIVE_SHA256` | Variables（**必需**，见第 7 节） | 内部依赖归档的地址与 SHA256 |
-| `GITEE_USER`、`GITEE_TOKEN` | Secrets（**必需**） | 从 Gitee 私有仓库 `callfans/sma_autoui` 拉取 `master` 源码编译加固 wheel（只读令牌即可） |
 | `GY_TOOLS_TOKEN` | Secret（下载私有归档时需要） | 只经环境变量传给 curl |
 | `WIN_ARM64_RUNNER` | Variable | 覆盖 win-arm64 的 runner；设为 `windows-latest` 即启用交叉打包 |
 | `MAC_CERT_P12_BASE64`、`MAC_CERT_PASSWORD`、`MAC_SIGN_IDENTITY` | Secrets | Developer ID Application 证书（base64 的 .p12）、密码、证书名 |
@@ -84,7 +83,6 @@ tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `
 - **Windows 未签名**：SmartScreen 会提示「未知发布者」，点「更多信息 → 仍要运行」。
 - **Windows arm64 的 Redis**：Windows 官方没有 Redis，现成构建只有 x64 的 tporadowski 5.0.14.1，arm64 靠 Windows 11 的 x64 模拟运行（Windows 10 arm64 不支持 x64 模拟）。原生 arm64 Redis 需要自行构建（PLAN §4.2.17 的待办）。
 - **Windows 的 Redis 是 5.0.x，macOS 是 6.2.14**：PLAN 里的兼容性验证（Redisson 锁、4 段 Lua）是在 6.2.11 上做的，5.0.14.1 **未验证**；后端生成的 redis 配置（bind/requirepass/appendonly/save）5.0 都支持。
-- **uiauto wheel 自动编译**：在 win-x64 / win-arm64 / mac-arm64 / mac-x64 各自 runner 上原生 Nuitka 编译；`sma_autoui` master 版本号必须为 `1.5.0`（与 Lite 内置版本一致），否则任务失败；`WIN_ARM64_RUNNER=windows-latest` 的交叉打包配置不适用于 wheel 编译（Windows ARM64 wheel 需要 ARM64 Python/MSVC）。
 - **win-arm64 runner**：`windows-11-arm` 对公开仓库免费，私有仓库是否可用/计费请在 Settings → Actions → Runners 和账单页确认。回退：仓库变量 `WIN_ARM64_RUNNER=windows-latest` → 在 x64 机器上用 arm64 JDK 的 jmods 做 jlink 交叉打包，electron-builder 用 `--arm64`（在 macOS 上已验证 electron-builder 能产出 arm64 的 NSIS 安装包；jlink 交叉未实测，两个 JDK 必须同一发行版/版本，所以都用 Zulu）。交叉产物在 CI 里无法运行冒烟测试。
 - 打包时不跑后端单元测试（`-DskipTests`）。
 - fork 来的 PR 拿不到 secrets，内部依赖下载会失败（私有仓库一般不涉及）。
