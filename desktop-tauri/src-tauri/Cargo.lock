@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "callfans-lite-desktop"
-version = "1.0.94"
+version = "1.0.95"
 dependencies = [
  "hex",
  "reqwest 0.12.28",
