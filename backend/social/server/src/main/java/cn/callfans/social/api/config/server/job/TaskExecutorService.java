@@ -222,21 +222,36 @@ public class TaskExecutorService {
      * @param app     应用（用于解析 taskType 等扩展字段，可为 null）
      */
     public void execute(SystemTaskMessageDTO msg, MobileDevice device, ApplicationManagement app) {
-        // 0) 槽位准入（快速决策 + 预占槽位），全局统一入口
-        SlotAdmissionService.AdmissionResult admission;
-        try {
-            admission = slotAdmissionService.admit(device);
-        } catch (Exception admEx) {
-            log.error("槽位准入异常, 回队重试, deviceId={}, deviceIp={}",
-                    device.getId(), device.getDeviceIp(), admEx);
-            releaseOccupy(device.getDeviceIp());
-            enqueue(msg, device, ProjectAccountStatusEnum.QUEUE, TaskQueueReasonEnum.BOARD_UNREACHABLE);
-            return;
-        }
-        if (!admission.isRunNow()) {
-            releaseOccupy(device.getDeviceIp());
-            enqueue(msg, device, ProjectAccountStatusEnum.QUEUE, admission.getReason());
-            return;
+        execute(msg, device, app, false);
+    }
+
+    /**
+     * 执行任务（可声明槽位准入已由调用方完成）。
+     * <p>
+     * {@link SlotDispatchListener} 在派发前已经调用过 {@code slotAdmissionService.admit(device)}
+     * 并预占了槽位；如果这里再调用一次，会把自己的预占当成"已满"：
+     * 板卡只剩最后一个槽位（或容量为 1）时永远无法放行，任务被反复回队。
+     *
+     * @param slotAdmitted true 表示调用方已完成准入并预占槽位，这里不再重复准入
+     */
+    public void execute(SystemTaskMessageDTO msg, MobileDevice device, ApplicationManagement app, boolean slotAdmitted) {
+        // 0) 槽位准入（快速决策 + 预占槽位），非派发入口统一在此完成
+        if (!slotAdmitted) {
+            SlotAdmissionService.AdmissionResult admission;
+            try {
+                admission = slotAdmissionService.admit(device);
+            } catch (Exception admEx) {
+                log.error("槽位准入异常, 回队重试, deviceId={}, deviceIp={}",
+                        device.getId(), device.getDeviceIp(), admEx);
+                releaseOccupy(device.getDeviceIp());
+                enqueue(msg, device, ProjectAccountStatusEnum.QUEUE, TaskQueueReasonEnum.BOARD_UNREACHABLE);
+                return;
+            }
+            if (!admission.isRunNow()) {
+                releaseOccupy(device.getDeviceIp());
+                enqueue(msg, device, ProjectAccountStatusEnum.QUEUE, admission.getReason());
+                return;
+            }
         }
 
         // 1) AIBOX_L02 设备：执行前必须先抢占 AI Box 槽位（容量/换机）

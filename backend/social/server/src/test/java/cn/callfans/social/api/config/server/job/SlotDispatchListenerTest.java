@@ -79,7 +79,7 @@ class SlotDispatchListenerTest {
 
         listener.onSlotReleased(event());
 
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).execute(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         verify(boardQueueService, times(1)).requeueTail(eq(NODE_IP), eq(msg));
         // 没有占到位就不该去准入、更不该白白释放别人的占位
         verify(slotAdmissionService, never()).admit(any());
@@ -94,7 +94,7 @@ class SlotDispatchListenerTest {
 
         listener.onSlotReleased(event());
 
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).execute(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         verify(taskExecutorService, times(1)).releaseOccupy(DEVICE_IP);
         verify(boardQueueService, times(1)).requeueTail(eq(NODE_IP), eq(msg));
         verify(slotAdmissionService, never()).admit(any());
@@ -110,11 +110,11 @@ class SlotDispatchListenerTest {
         doAnswer(inv -> {
             msg.getSystemTask().setTaskStatus(TaskStatusEnum.IN_EXECUTION);
             return null;
-        }).when(taskExecutorService).execute(any(), any(), any());
+        }).when(taskExecutorService).execute(any(), any(), any(), eq(true));
 
         listener.onSlotReleased(event());
 
-        verify(taskExecutorService, times(1)).execute(any(), any(), any());
+        verify(taskExecutorService, times(1)).execute(any(), any(), any(), eq(true));
         verify(boardQueueService, times(1)).clearMeta(123L);
         verify(taskExecutorService, never()).releaseOccupy(anyString());
         verify(boardQueueService, never()).requeueTail(anyString(), any());
@@ -130,7 +130,7 @@ class SlotDispatchListenerTest {
 
         listener.onSlotReleased(event());
 
-        verify(taskExecutorService, never()).execute(any(), any(), any());
+        verify(taskExecutorService, never()).execute(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         verify(taskExecutorService, times(1)).releaseOccupy(DEVICE_IP);
         verify(boardQueueService, times(1)).requeueHead(eq(NODE_IP), eq(msg));
         // 仍拿不到槽位要把原因写进排队诊断，否则前端只能看到"队列中"
@@ -144,7 +144,7 @@ class SlotDispatchListenerTest {
         when(taskExecutorService.isDeviceBusyInDb(eq(DEVICE_ID), anyString())).thenReturn(false);
         when(slotAdmissionService.admit(any())).thenReturn(AdmissionResult.runNow());
         org.mockito.Mockito.doThrow(new RuntimeException("boom"))
-                .when(taskExecutorService).execute(any(), any(), any());
+                .when(taskExecutorService).execute(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
 
         listener.onSlotReleased(event());
 

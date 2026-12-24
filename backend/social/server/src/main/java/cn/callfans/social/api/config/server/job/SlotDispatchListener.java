@@ -116,7 +116,8 @@ public class SlotDispatchListener {
                 break;
             }
             try {
-                taskExecutorService.execute(msg, device, null);
+                // 本监听器已在上方完成准入并预占槽位，execute 不能再准入一次（否则最后1个槽位永远放不进来）
+                taskExecutorService.execute(msg, device, null, true);
                 Long logId = logIdOf(msg);
                 // execute 可能因槽位未就绪把任务重新入队（enqueue 刚写过 taskQueueMeta），
                 // 只有任务真正离开队列时才清 meta，否则排队原因/盒子报错会被当场抹掉。

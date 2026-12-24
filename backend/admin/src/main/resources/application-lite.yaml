@@ -88,6 +88,12 @@ callfans:
 spring:
   lifecycle:
     timeout-per-shutdown-phase: 5s
+  task:
+    scheduling:
+      # 多个 @Scheduled 任务（任务扫描、派发窗口 200ms、通知扫描等）不能共用 1 个线程：
+      # 任意一个慢任务会阻塞派发窗口，导致板卡队列里的任务一直停在“排队中”
+      pool:
+        size: 4
   datasource:
     dynamic:
       # 关闭 dynamic-datasource：Lite 只有一个库，@DS 注解不再起作用（见 SqliteDataSourceConfig）

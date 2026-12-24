@@ -283,6 +283,24 @@ class TaskExecutorServiceTest {
     }
 
     @Test
+    @DisplayName("execute - 派发侧已准入(slotAdmitted=true)：不再重复准入，避免自己占的槽位被判满")
+    void execute_slotAdmitted_shouldNotAdmitAgain() {
+        MobileDevice device = mockDevice(1L);
+        ArmServer armServer = mockArmServer(1L, ArmChipEnum.AIBOX_L02);
+        SystemTaskMessageDTO msg = mockSystemTaskMsg("t1", 100L);
+        ApplicationManagement app = mockApp();
+
+        when(armServerService.getById(1L)).thenReturn(armServer);
+        when(mobileDeviceService.acquireDeviceSlot("100")).thenReturn(DeviceSlotAcquireResultEnum.READY);
+        stubNormalExecutePath(device, msg);
+
+        executor.execute(msg, device, app, true);
+
+        verify(slotAdmissionService, never()).admit(any());
+        verify(rpaClient).runProcess(any(RunJobBody.class));
+    }
+
+    @Test
     @DisplayName("execute - AIBOX_L02 + acquireDeviceSlot=READY → 正常执行任务")
     void execute_aiboxReady_shouldExecute() {
         MobileDevice device = mockDevice(1L);
