@@ -216,7 +216,10 @@ jobs:
           [ -n "${found:-}" ] || { echo "没有缓存或生成预期 wheel：$pats"; exit 1; }
           echo "wheel: $found"
 
-      - uses: actions/upload-artifact@v6
+      - name: 上传 uiauto wheel
+        id: upload_uiauto
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
         with:
           name: uiauto-wheel-${{ matrix.id }}
           path: |
@@ -224,6 +227,23 @@ jobs:
             sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-macosx_*.whl
           retention-days: 1
           if-no-files-found: error
+
+      - name: 等待后重试上传 uiauto wheel
+        if: steps.upload_uiauto.outcome == 'failure'
+        shell: bash
+        run: sleep 15
+
+      - name: 上传 uiauto wheel（重试）
+        if: steps.upload_uiauto.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: uiauto-wheel-${{ matrix.id }}
+          path: |
+            sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-win_*.whl
+            sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-macosx_*.whl
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
   # ------------------------------------------------------------------ 前端 + 后端（平台无关，只构建一次）
   core:
@@ -531,7 +551,10 @@ jobs:
             if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
           done
 
-      - uses: actions/upload-artifact@v6
+      - name: 上传安装包
+        id: upload_installer
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
         with:
           name: installer-${{ matrix.id }}
           path: |
@@ -539,6 +562,23 @@ jobs:
             dist/CallFans-Lite-*-win-*.exe
           retention-days: 14
           if-no-files-found: error
+
+      - name: 等待后重试上传安装包
+        if: steps.upload_installer.outcome == 'failure'
+        shell: bash
+        run: sleep 15
+
+      - name: 上传安装包（重试）
+        if: steps.upload_installer.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: installer-${{ matrix.id }}
+          path: |
+            dist/CallFans-Lite-*-mac-*.dmg
+            dist/CallFans-Lite-*-win-*.exe
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
 
   # ------------------------------------------------------------------ 发布（仅 v* tag）
   release:
