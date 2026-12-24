@@ -75,6 +75,44 @@ class SqliteDataSourceConfigTest {
     }
 
     @Test
+    void immediateTransactionModeWaitsInsteadOfBusySnapshot(@TempDir Path tmp) throws Exception {
+        try (ConfigurableApplicationContext ctx = start(tmp.resolve("busy.sqlite"));
+             Connection a = ctx.getBean(DataSource.class).getConnection();
+             Connection b = ctx.getBean(DataSource.class).getConnection()) {
+            try (Statement s = a.createStatement()) {
+                s.execute("create table t(id integer primary key, v integer)");
+                s.execute("insert into t values (1, 1)");
+            }
+            assertEquals("30000", one(a, "PRAGMA busy_timeout"));
+            // IMMEDIATE 事务模式：setAutoCommit(false) 立即开启写事务并拿到写锁
+            a.setAutoCommit(false);
+            one(a, "select v from t where id=1");
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                java.util.concurrent.Future<String> second = pool.submit(() -> {
+                    // 第二个事务在 BEGIN IMMEDIATE 上等待写锁，而不是先读快照再升级失败
+                    b.setAutoCommit(false);
+                    one(b, "select v from t where id=1");
+                    try (Statement s = b.createStatement()) { s.executeUpdate("update t set v=2 where id=1"); }
+                    b.commit();
+                    b.setAutoCommit(true);
+                    return "ok";
+                });
+                Thread.sleep(250);
+                assertFalse(second.isDone(), "第二个事务应等待写锁，而不是先读快照后升级失败");
+                try (Statement s = a.createStatement()) { s.executeUpdate("update t set v=1 where id=1"); }
+                a.commit();
+                // sqlite-jdbc 在 autoCommit=false 下 commit 后会立刻重新开启下一个写事务（BEGIN IMMEDIATE），
+                // 事务管理器提交后会把连接 autoCommit 重置为 true，这里同样释放连接
+                a.setAutoCommit(true);
+                assertEquals("ok", second.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
     void failedMigrationRollsBackAndRefusesToStart(@TempDir Path tmp) throws Exception {
         // 预先放一张与基线里某个索引同名的表 → 基线执行到该索引时必然失败，整个脚本应回滚
         Path db = tmp.resolve("bad.sqlite");

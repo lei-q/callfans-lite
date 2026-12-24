@@ -130,6 +130,10 @@ public class TaskServiceJob {
     public String execute() {
         String scheduleId = XxlJobHelper.getJobParam();
         logger.info("开始执行任务, scheduleId:{}", scheduleId);
+        if (StrUtil.isBlank(scheduleId)) {
+            logger.warn("日程触发器缺少 scheduleId 参数, 跳过");
+            return "schedule id empty";
+        }
         SystemTaskSchedule taskBean = scheduleRepository.getById(scheduleId);
         if (ObjectUtil.isEmpty(taskBean)) {
             logger.warn("日程不存在, scheduleId={}", scheduleId);
@@ -138,7 +142,8 @@ public class TaskServiceJob {
         if (ObjectUtil.isNotEmpty(taskBean.getAccountId())) {
             Account account = accountRepository.getById(taskBean.getAccountId());
             if (ObjectUtil.isNotEmpty(account) && Boolean.TRUE.equals(account.getIsLock())) {
-                throw new BusinessException("账号被锁定,无法执行任务");
+                logger.warn("账号被锁定, 跳过日程执行, scheduleId={}, accountId={}", scheduleId, taskBean.getAccountId());
+                return "account locked";
             }
         }
 
@@ -171,7 +176,8 @@ public class TaskServiceJob {
             delayMinutes = ThreadLocalRandom.current().nextInt(1, delayRange + 1);
         }
 
-        switch (taskBean.getScheduleType()) {
+        String scheduleType = StrUtil.blankToDefault(taskBean.getScheduleType(), "");
+        switch (scheduleType) {
             case "MINUTE" -> {
                 taskBean.setNextTime(CronUtils.getNextExecTime(taskBean.getExecutionTime(), CronUtils.TimeCycle.MINUTE, taskBean.getRepeatInterval() + taskBean.getDurationTime() + delayMinutes));
                 // 针对分钟计算下一次独立执行时间
@@ -192,10 +198,16 @@ public class TaskServiceJob {
             case "SINGLE" -> logger.info("---->单次执行日程不需要计算下次执行时间");
             default -> logger.info("其他日程类型暂未实现");
         }
-        logger.info("日程：{} 下次执行时间:{}", taskBean.getId(), LocalDateTimeUtil.format(taskBean.getNextTime(), "yyyy-MM-dd HH:mm:ss"));
-        if (SINGLE.name().equals(taskBean.getScheduleType()) || taskBean.getNextTime().isAfter(taskBean.getEndTime())) {
+        logger.info("日程：{} 下次执行时间:{}", taskBean.getId(),
+                taskBean.getNextTime() == null ? "无" : LocalDateTimeUtil.format(taskBean.getNextTime(), "yyyy-MM-dd HH:mm:ss"));
+        boolean singleSchedule = SINGLE.name().equals(scheduleType);
+        boolean beyondEndTime = taskBean.getNextTime() != null && taskBean.getEndTime() != null
+                && taskBean.getNextTime().isAfter(taskBean.getEndTime());
+        if (singleSchedule || beyondEndTime) {
             taskBean.setIsActive(1);
-            callfansJobService.stop(taskBean.getJobId());
+            if (taskBean.getJobId() != null) {
+                callfansJobService.stop(taskBean.getJobId());
+            }
         }
         // 先判断本期是否脱离/已过期，避免把未执行的期次写成已触发
         boolean detachedPeriod = false;
@@ -240,8 +252,8 @@ public class TaskServiceJob {
         // 获取计划下关联账号信息
         List<Account> run_phones = getPlanNextAccountInfos(taskBean);
         if (null == run_phones || run_phones.isEmpty()) {
-            logger.error("任务需执行设备为空，任务结束");
-            throw new BusinessException("设备登录状态异常：" + taskBean.getAccountId());
+            logger.warn("任务需执行设备为空, 跳过本次日程执行, scheduleId={}, accountId={}", taskBean.getId(), taskBean.getAccountId());
+            return "skip: device/account not ready";
         }
         // 获取任务信息
         String taskCacheKey = PLAN_SCHEDULE_TASK_TEMPLATE.concat(String.valueOf(taskBean.getTaskId()));
@@ -282,6 +294,10 @@ public class TaskServiceJob {
     }
 
     private void updateJobCron(SystemTaskSchedule taskBean) {
+        if (taskBean.getJobId() == null) {
+            logger.warn("日程 {} 未绑定 jobId, 跳过更新下次触发 cron", taskBean.getId());
+            return;
+        }
         // 针对MONTH计算下一次独立执行时间
         ReturnT<String> update = callfansJobService.update(JobInfo.builder().id(taskBean.getJobId()).scheduleConf(CronUtils.toCronExpression(taskBean.getNextTime()))
                 .jobDesc(taskBean.getScheduleName())
@@ -483,8 +499,10 @@ public class TaskServiceJob {
 //        }
 //        List<Long> accountIds = list.stream().filter(account -> StrUtil.isNotBlank(account.getTargetValue())
 //                /*&& !account.getTargetValue().contains("-")*/).map(SystemPlanRel::getTargetId).toList();
-        if (null == taskBean.getAccountId() || 0 == taskBean.getAccountId())
-            throw new BusinessException("日程账号ID不存在");
+        if (null == taskBean.getAccountId() || 0 == taskBean.getAccountId()) {
+            logger.warn("日程账号ID不存在, scheduleId={}", taskBean.getId());
+            return Collections.emptyList();
+        }
         return accountRepository.list(Wrappers.lambdaQuery(Account.class).in(Account::getId, taskBean.getAccountId()));
     }
 }

@@ -1,6 +1,7 @@
 package cn.callfans.social.api.config.server.job;
 
 import cn.callfans.commons.utils.EmptyUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.callfans.mobile.api.entities.MobileDevice;
 import cn.callfans.mobile.api.service.device.IMobileDeviceService;
 import cn.callfans.social.api.config.api.dto.task.SystemTaskMessageDTO;
@@ -121,10 +122,17 @@ public class TaskScheduled {
         int startedTasks = 0;
 
         while (cursor.hasNext() && startedTasks < remainingSlots) {
+            String currentKey = "";
+            SystemTaskMessageDTO currentMsg = null;
+            String occupiedIp = null;
+            boolean popped = false;
+            boolean submitted = false;
             try {
-                key = cursor.next();
+                currentKey = cursor.next();
+                key = currentKey;
                 // 获取二级缓存值
                 taskMessage = (SystemTaskMessageDTO) redisTemplate.opsForList().index(key, 0);
+                currentMsg = taskMessage;
                 if (EmptyUtil.isNullOrEmpty(taskMessage)) {
                     continue;
                 }
@@ -155,16 +163,25 @@ public class TaskScheduled {
                         continue;
                     }
 
+                    occupiedIp = mobileDevice.getDeviceIp();
+
                     // 4) 弹出队列 + 计数
                     redisTemplate.opsForList().leftPop(key);
+                    popped = true;
                     startedTasks++;
 
                     // 5) 查应用信息（applicationManagement 为空时直接返回）
                     ApplicationManagement applicationManagement =
                             applicationManagementService.getById(taskMessage.getSystemTask().getAppId());
                     if (EmptyUtil.isNullOrEmpty(applicationManagement)) {
-                        // 释放一级缓存占位，让下次扫描可以重试；同样只能跳过本条，不能中断整轮扫描
+                        // 释放一级缓存占位并放回队列头，等应用配置恢复后重试（不能把消息吞掉让任务永远排队）
                         taskExecutorService.releaseOccupy(mobileDevice.getDeviceIp());
+                        occupiedIp = null;
+                        if (popped) {
+                            redisTemplate.opsForList().leftPush(key, taskMessage);
+                            popped = false;
+                            startedTasks--;
+                        }
                         log.warn("队列消息对应应用不存在, 跳过, key={}, appId={}",
                                 key, taskMessage.getSystemTask().getAppId());
                         continue;
@@ -173,9 +190,15 @@ public class TaskScheduled {
                     // 6) 交给 TaskExecutorService 提交任务（含 AIBOX 抢占 + 跑 RPA + 保存 + 回写 + 发事件）；
                     //    AIBOX 设备会先入板卡队列，由派发窗口按优先级统一出队
                     taskExecutorService.submit(taskMessage, mobileDevice, applicationManagement);
+                    submitted = true;
+                    occupiedIp = null; // 交给下游执行/排队后占位由下游管理，失败不再重复释放
 
-                    // 9) 更新用户维度的 cacheTask（"我的任务"列表）
-                    refreshUserCacheTask(taskMessage, systemTaskLog, applicationManagement);
+                    // 9) 更新用户维度的 cacheTask（"我的任务"列表）；缓存刷新失败不能影响已提交的主流程
+                    try {
+                        refreshUserCacheTask(taskMessage, systemTaskLog, applicationManagement);
+                    } catch (Exception cacheEx) {
+                        log.warn("刷新用户任务缓存失败(不影响任务执行), key={}, err={}", key, cacheEx.getMessage());
+                    }
                 } else {
                     // ============ accountInfo 路径（systemTask 为空）============
                     AccountInfo accountInfo = taskMessage.getAccountInfo();
@@ -203,6 +226,18 @@ public class TaskScheduled {
                 }
             } catch (Exception e) {
                 log.error("代办任务执行失败: {}", e.getMessage(), e);
+                // 弹出后提交失败：释放设备占位并把消息放回队首，下一轮扫描重试，避免任务永远卡在队列中
+                if (occupiedIp != null) {
+                    try { taskExecutorService.releaseOccupy(occupiedIp); } catch (Exception ignored) { }
+                }
+                if (popped && !submitted && currentMsg != null && StrUtil.isNotBlank(currentKey)) {
+                    try {
+                        redisTemplate.opsForList().leftPush(currentKey, currentMsg);
+                        startedTasks = Math.max(0, startedTasks - 1);
+                    } catch (Exception pushEx) {
+                        log.error("代办任务回队失败, key={}, err={}", currentKey, pushEx.getMessage());
+                    }
+                }
             }
         }
 
