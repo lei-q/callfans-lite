@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { createUpdater, releasesListUrl, selectRelease, withCacheBust } = require('../updater');
+const { createUpdater, extractTag, fallbackRelease, releasesListUrl, selectRelease, withCacheBust } = require('../updater');
 
 const NAME = 'CallFans-Lite-1.0.99-mac-arm64.dmg';
 const BODY = Buffer.alloc(300000, 7);
@@ -131,6 +131,19 @@ test('GitHub 更新源加缓存破坏参数，避免刚发布时读到旧版本'
   const html = new URL(withCacheBust('https://github.com/lei-q/callfans-lite/releases/latest'));
   assert.ok(html.searchParams.get('_'));
   assert.equal(withCacheBust('http://127.0.0.1:123/feed'), 'http://127.0.0.1:123/feed');
+});
+
+test('HTML/Atom 回退只提取合法版本 tag，跳过 GitHub 路由模板 *name', () => {
+  const html = '<meta name="route-pattern" content="/:user_id/:repository/releases/tag/*name" data-turbo-transient>'
+    + '<meta property="og:url" content="/lei-q/callfans-lite/releases/tag/v1.0.97" />'
+    + '<a href="/lei-q/callfans-lite/releases/tag/v1.0.96">旧版</a>';
+  assert.equal(extractTag(html), 'v1.0.97');
+  const atom = '<feed><entry><link href="https://github.com/lei-q/callfans-lite/releases/tag/v1.0.97"/></entry>'
+    + '<entry><link href="https://github.com/lei-q/callfans-lite/releases/tag/v1.0.96"/></entry></feed>';
+  assert.equal(extractTag(atom), 'v1.0.97');
+  assert.equal(extractTag('<meta content="/releases/tag/*name">'), null);
+  assert.equal(extractTag('<a href="/releases/tag/v1.0.97&quot;">x</a>'), 'v1.0.97');
+  assert.equal(fallbackRelease('lei-q/callfans-lite', '*name', 'darwin', 'arm64'), null);
 });
 
 test('releases 列表跳过没有安装包的自动 Release，选最新的完整 Release', () => {

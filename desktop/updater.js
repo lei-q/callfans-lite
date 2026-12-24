@@ -49,14 +49,28 @@ function withCacheBust(url) {
   } catch { return url; }
 }
 
+/**
+ * 从 releases/latest HTML 页面或 releases.atom 里提取最新 tag。
+ * 页面里还会出现路由模板（如 /releases/tag/*name），必须只接受合法版本号，否则会被当成「已是最新」。
+ */
+function extractTag(text) {
+  const re = /\/releases\/tag\/([^"'?#<>\s&;]+)/g;
+  for (const m of String(text || '').matchAll(re)) {
+    let tag = m[1];
+    try { tag = decodeURIComponent(tag); } catch { /* 保持原样 */ }
+    if (core.parseVersion(tag)) return tag;
+  }
+  return null;
+}
+
 /** API 限流时按 releases/latest 的 tag 与 CI 固定命名拼出安装包 / SHA256SUMS.txt 地址。 */
 function fallbackRelease(repo, tag, platform, arch) {
   const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : null;
   if (!os || !repo || !tag) return null;
   const ext = os === 'mac' ? 'dmg' : 'exe';
   const a = arch === 'arm64' ? 'arm64' : 'x64';
-  const latest = String(tag).replace(/^v/, '');
-  if (!latest) return null;
+  const latest = String(tag).trim().replace(/^v/, '');
+  if (!core.parseVersion(latest)) return null;
   const name = `CallFans-Lite-${latest}-${os}-${a}.${ext}`;
   const base = `https://github.com/${repo}/releases/download/${tag}`;
   return {
@@ -124,20 +138,21 @@ function createUpdater(o) {
             headers: { Accept: 'text/html', ...noCache }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
           });
         } catch { /* 再试 atom */ }
-        let m = html ? /\/releases\/tag\/([^"'?#\s<>]+)/.exec(html) : null;
-        if (!m) {
+        let tag = extractTag(html);
+        if (!tag) {
           try {
             const atom = await dl.getText(withCacheBust(`https://github.com/${repo}/releases.atom`), {
               headers: { Accept: 'application/atom+xml', ...noCache }, maxBytes: 2 * 1024 * 1024, prefer: 'proxy',
             });
-            m = /\/releases\/tag\/([^"'<#\s]+)/.exec(atom);
+            tag = extractTag(atom);
           } catch { /* ignore */ }
         }
-        rel = m ? fallbackRelease(repo, decodeURIComponent(m[1]), o.platform, o.arch) : null;
+        rel = tag ? fallbackRelease(repo, tag, o.platform, o.arch) : null;
         if (!rel) throw apiErr;
       }
+      const latest = String(rel.tag_name || '').trim().replace(/^v/, '');
+      if (!core.parseVersion(latest)) throw new Error(`无法解析最新版本号：${rel.tag_name || '空'}`);
       persisted.lastCheck = Date.now(); state.lastCheck = persisted.lastCheck; save();
-      const latest = String(rel.tag_name || '').replace(/^v/, '');
       if (rel.draft || rel.prerelease || core.compareVersions(latest, o.currentVersion) <= 0) {
         release = null;
         return set({ status: 'idle', latest, notes: '', releaseUrl: '' }), { ...state };
@@ -290,4 +305,4 @@ function createUpdater(o) {
   return { check, download, getState: () => ({ ...state }), installNow, skip, start, stop, _isIdle: isIdle, _internals: { watchIdle } };
 }
 
-module.exports = { createUpdater, DEFAULT_FEED, githubRepoFromApi, fallbackRelease, withCacheBust, releasesListUrl, selectRelease };
+module.exports = { createUpdater, DEFAULT_FEED, extractTag, githubRepoFromApi, fallbackRelease, withCacheBust, releasesListUrl, selectRelease };
