@@ -303,7 +303,8 @@ public class LiteEnvService {
         j.add("安装内置框架 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "（" + wheel.getFileName() + "）及依赖…");
         // 已有环境里装的是同版本旧 wheel（缺少 OCR 子进程隔离修复）时，pip 会认为已满足而跳过安装；
         // 这里仅在缺少隔离文件时用 --force-reinstall --no-deps 替换框架本体（第三方依赖已存在，无需重装）。
-        boolean forceFrameworkReinstall = !createdVenv && !PythonRuntimeInstaller.installedHasOcrIsolation(home);
+        boolean requireOcrIsolation = PythonRuntimeInstaller.bundledWheelHasOcrIsolation(PythonRuntimeInstaller.target());
+        boolean forceFrameworkReinstall = !createdVenv && requireOcrIsolation && !PythonRuntimeInstaller.installedHasOcrIsolation(home);
         boolean ok = false;
         for (String index : PythonRuntimeInstaller.pipIndexes(source)) {
             j.add("pip 安装内置 wheel 及依赖（pip 源：" + index + "）…");
@@ -330,7 +331,7 @@ public class LiteEnvService {
             if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
             throw new IllegalStateException("安装完成但无法导入 sma_autoui " + want + "（详见日志）");
         }
-        if (!PythonRuntimeInstaller.installedHasOcrIsolation(home)) {
+        if (requireOcrIsolation && !PythonRuntimeInstaller.installedHasOcrIsolation(home)) {
             if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
             throw new IllegalStateException("安装的内置 wheel 缺少 OCR 子进程隔离文件（vision/ocr_worker.py），请使用最新安装包");
         }

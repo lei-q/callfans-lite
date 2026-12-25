@@ -191,6 +191,28 @@ public final class PythonRuntimeInstaller {
         return false;
     }
 
+    /** wheel 资源里是否带有 OCR 隔离文件（纯 Python 源码文件）。 */
+    static boolean wheelHasOcrIsolation(Resource r) {
+        if (r == null) return false;
+        try (InputStream in = r.getInputStream();
+             java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(in)) {
+            for (java.util.zip.ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                if ("sma_autoui/vision/ocr_worker.py".equals(e.getName())) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    /**
+     * 当前内置 wheel 是否包含 OCR 子进程隔离文件。
+     * <p>正式安装包由 CI 用 sma_autoui master 重新编译 wheel，包含该文件；
+     * 本地直接构建（仓库里跟踪的旧 wheel）可能没有，此时不能强制要求/自动重装旧包。</p>
+     */
+    public static boolean bundledWheelHasOcrIsolation(Target target) {
+        if (target == null) return false;
+        try { return wheelHasOcrIsolation(bundledWheel(target)); } catch (Exception e) { return false; }
+    }
+
     /** 当前虚拟环境里已安装的 sma-autoui 版本（读 dist-info/METADATA；没装返回 null）。 */
     public static String installedSmaAutouiVersion(Path home) {
         List<Path> siteDirs = sitePackageDirs(home);

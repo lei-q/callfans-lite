@@ -145,6 +145,26 @@ class PythonRuntimeInstallerTest {
     }
 
     @Test
+    void detectsOcrIsolationInsideWheelArchive() throws Exception {
+        ByteArrayOutputStream plain = new ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(plain)) {
+            z.putNextEntry(new java.util.zip.ZipEntry("sma_autoui/vision/__init__.py"));
+            z.write("x".getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+        }
+        assertFalse(PythonRuntimeInstaller.wheelHasOcrIsolation(new ByteArrayResource(plain.toByteArray())));
+
+        ByteArrayOutputStream withWorker = new ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(withWorker)) {
+            z.putNextEntry(new java.util.zip.ZipEntry("sma_autoui/vision/ocr_worker.py"));
+            z.write("# worker\n".getBytes(StandardCharsets.UTF_8));
+            z.closeEntry();
+        }
+        assertTrue(PythonRuntimeInstaller.wheelHasOcrIsolation(new ByteArrayResource(withWorker.toByteArray())));
+        assertFalse(PythonRuntimeInstaller.wheelHasOcrIsolation(null));
+    }
+
+    @Test
     void picksBundledWheelForCurrentPlatform() {
         PythonRuntimeInstaller.Target win = PythonRuntimeInstaller.target("Windows 11", "amd64");
         PythonRuntimeInstaller.Target mac = PythonRuntimeInstaller.target("Mac OS X", "aarch64");

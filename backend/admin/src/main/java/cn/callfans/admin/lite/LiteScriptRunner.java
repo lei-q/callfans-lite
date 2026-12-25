@@ -150,7 +150,8 @@ public class LiteScriptRunner {
             if (!PythonRuntimeInstaller.SMA_AUTOUI_VERSION.equals(current))
                 return "Python 运行环境框架版本不匹配（当前 " + (current == null ? "未安装" : current)
                         + "，需要 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "），请重新安装运行环境";
-            if (!PythonRuntimeInstaller.installedHasOcrIsolation(home))
+            if (PythonRuntimeInstaller.bundledWheelHasOcrIsolation(PythonRuntimeInstaller.target())
+                    && !PythonRuntimeInstaller.installedHasOcrIsolation(home))
                 return "Python 运行环境框架版本过旧（缺少 OCR 独立进程隔离修复），请重新安装运行环境";
         }
         return "";
@@ -670,7 +671,7 @@ public class LiteScriptRunner {
                             .anyMatch(x -> "Running".equals(x.state) || "Waiting".equals(x.state));
                     if (anyRunning) return;
                     PythonRuntimeInstaller.Target target = PythonRuntimeInstaller.target();
-                    if (target == null) return;
+                    if (target == null || !PythonRuntimeInstaller.bundledWheelHasOcrIsolation(target)) return;
                     Path wheel = PythonRuntimeInstaller.releaseBundledWheel(home, target);
                     Path py = PythonRuntimeInstaller.venvPython(home);
                     if (wheel == null || py == null) return;
