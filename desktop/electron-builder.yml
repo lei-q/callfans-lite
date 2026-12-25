@@ -64,12 +64,14 @@ linux:
   maintainer: CallFans
   vendor: CallFans
   executableName: callfans-lite
-  artifactName: CallFans-Lite-${version}-linux-${arch}.${ext}
+  # electron-builder 在 Linux 上会把 ${arch} 展开成 Debian 架构名（AppImage=x86_64、deb=amd64），
+  # 与打包脚本、冒烟测试和 Release 约定的 linux-x64 不一致，因此这里固定写 x64（Linux 只构建 x64）。
+  artifactName: CallFans-Lite-${version}-linux-x64.${ext}
   desktop:
     Name: CallFans Lite
     Comment: CallFans Lite 桌面版
 appImage:
-  artifactName: CallFans-Lite-${version}-linux-${arch}.AppImage
+  artifactName: CallFans-Lite-${version}-linux-x64.AppImage
 deb:
   packageName: callfans-lite
-  artifactName: CallFans-Lite-${version}-linux-${arch}.deb
+  artifactName: CallFans-Lite-${version}-linux-x64.deb
