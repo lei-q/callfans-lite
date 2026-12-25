@@ -53,8 +53,8 @@
       "folder": "Folder"
     },
     "drawer": {
-      "title": "File Manager",
-      "tooltip": "File Manager",
+      "title": "Upload Files",
+      "tooltip": "Upload Files",
       "tooltipLive": "Live Config",
       "statusGetFailed": "Failed to get live status",
       "deviceInfoMissing": "Missing device info",
@@ -91,6 +91,16 @@
     "buttons": {
       "confirm": "OK",
       "cancel": "Cancel"
+    },
+    "upload": {
+      "dropTitle": "Drag files here, or click to select",
+      "dropDesc": "Files are saved to /sdcard/Movies and the media library is refreshed so they appear in the phone gallery.",
+      "multipleHint": "You can drag or select multiple files at once",
+      "uploading": "Uploading ({done}/{total})…",
+      "stateUploading": "Uploading…",
+      "stateDone": "Uploaded",
+      "stateError": "Upload failed",
+      "mediaScanFailed": "File uploaded, but gallery refresh failed: {error}"
     }
   },
   "scrcpy": {

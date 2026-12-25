@@ -53,8 +53,8 @@
       "folder": "資料夾"
     },
     "drawer": {
-      "title": "檔案管理",
-      "tooltip": "檔案管理",
+      "title": "檔案上傳",
+      "tooltip": "檔案上傳",
       "tooltipLive": "直播配置",
       "statusGetFailed": "獲取直播狀態失敗",
       "deviceInfoMissing": "設備資訊缺失",
@@ -91,6 +91,16 @@
     "buttons": {
       "confirm": "確定",
       "cancel": "取消"
+    },
+    "upload": {
+      "dropTitle": "將檔案拖到這裡，或點擊選擇檔案",
+      "dropDesc": "檔案會自動儲存到手機 /sdcard/Movies，並重新整理媒體庫，可在手機相簿中直接查看。",
+      "multipleHint": "支援一次拖入或選擇多個檔案",
+      "uploading": "正在上傳（{done}/{total}）…",
+      "stateUploading": "上傳中…",
+      "stateDone": "已上傳",
+      "stateError": "上傳失敗",
+      "mediaScanFailed": "檔案已上傳，但重新整理相簿失敗：{error}"
     }
   },
   "scrcpy": {
@@ -192,7 +202,6 @@
     "copyToLocal": "複製到本機",
     "clipboardExpand": "查看文字",
     "clipboardCollapse": "收起文字",
-    "close": "關閉",
     "screenshotFailed": "截圖失敗，請等待畫面載入後再試",
     "groupScreenshotFailed": "共 {count} 台設備截圖失敗：{names}",
     "groupOperationFailed": "共 {count} 台設備操作失敗：{names}",

@@ -53,8 +53,8 @@
       "folder": "文件夹"
     },
     "drawer": {
-      "title": "文件管理",
-      "tooltip": "文件管理",
+      "title": "文件上传",
+      "tooltip": "文件上传",
       "tooltipLive": "直播配置",
       "statusGetFailed": "获取直播状态失败",
       "deviceInfoMissing": "设备信息缺失",
@@ -91,6 +91,16 @@
     "buttons": {
       "confirm": "确定",
       "cancel": "取消"
+    },
+    "upload": {
+      "dropTitle": "把文件拖到这里，或点击选择文件",
+      "dropDesc": "文件会自动保存到手机 /sdcard/Movies，并刷新媒体库，可在手机相册中直接查看。",
+      "multipleHint": "支持一次拖入或选择多个文件",
+      "uploading": "正在上传（{done}/{total}）…",
+      "stateUploading": "上传中…",
+      "stateDone": "已上传",
+      "stateError": "上传失败",
+      "mediaScanFailed": "文件已上传，但刷新相册失败：{error}"
     }
   },
   "scrcpy": {

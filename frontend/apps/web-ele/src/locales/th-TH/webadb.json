@@ -53,8 +53,8 @@
       "folder": "โฟลเดอร์"
     },
     "drawer": {
-      "title": "ตัวจัดการไฟล์",
-      "tooltip": "ตัวจัดการไฟล์",
+      "title": "อัปโหลดไฟล์",
+      "tooltip": "อัปโหลดไฟล์",
       "tooltipLive": "ตั้งค่าไลฟ์",
       "statusGetFailed": "ไม่สามารถดึงสถานะไลฟ์ได้",
       "deviceInfoMissing": "ขาดข้อมูลอุปกรณ์",
@@ -91,6 +91,16 @@
     "buttons": {
       "confirm": "ตกลง",
       "cancel": "ยกเลิก"
+    },
+    "upload": {
+      "dropTitle": "ลากไฟล์มาที่นี่ หรือคลิกเพื่อเลือกไฟล์",
+      "dropDesc": "ไฟล์จะถูกบันทึกไปที่ /sdcard/Movies และรีเฟรชคลังสื่อให้แสดงในแกลเลอรีของโทรศัพท์",
+      "multipleHint": "รองรับการลากหรือเลือกหลายไฟล์พร้อมกัน",
+      "uploading": "กำลังอัปโหลด ({done}/{total})…",
+      "stateUploading": "กำลังอัปโหลด…",
+      "stateDone": "อัปโหลดแล้ว",
+      "stateError": "อัปโหลดล้มเหลว",
+      "mediaScanFailed": "อัปโหลดไฟล์แล้ว แต่รีเฟรชแกลเลอรีล้มเหลว: {error}"
     }
   },
   "scrcpy": {
@@ -192,7 +202,6 @@
     "copyToLocal": "คัดลอกไปยังอุปกรณ์นี้",
     "clipboardExpand": "ดูข้อความ",
     "clipboardCollapse": "ซ่อนข้อความ",
-    "close": "ปิด",
     "screenshotFailed": "จับภาพหน้าจอไม่สำเร็จ โปรดลองอีกครั้งหลังหน้าจอโหลดเสร็จ",
     "groupScreenshotFailed": "จับภาพหน้าจอไม่สำเร็จ {count} เครื่อง: {names}",
     "groupOperationFailed": "ดำเนินการไม่สำเร็จ {count} เครื่อง: {names}",

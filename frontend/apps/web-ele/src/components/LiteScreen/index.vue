@@ -16,7 +16,7 @@ import ElFocusTrap from 'element-plus/es/components/focus-trap/index.mjs';
 import { emitErrorSolve, openErrorSolve } from '#/components/AiSolve/error-solve-bus';
 import SimulateCameraQrWithLogo from '#/components/Scrcpy/WebAdb/components/SimulateCameraQrWithLogo.vue';
 
-import DeviceFiles from './DeviceFiles.vue';
+import DeviceUpload from './DeviceUpload.vue';
 import { toolsPost } from './tools-api';
 import { powerAction, type PowerOp } from './power';
 import DeviceTools from './DeviceTools.vue';
@@ -178,7 +178,7 @@ watch(large, async (v) => {
   }
 }, { immediate: true });
 const overlayRef = ref<HTMLElement | null>(null);
-const filesOpen = ref(false);
+const uploadOpen = ref(false);
 async function cardPower(op: PowerOp) {
   await powerAction(deviceId.value, op, isLocalUsb.value, String(title.value));
 }
@@ -657,7 +657,7 @@ onMounted(() => {
 // 页面被 KeepAlive 缓存（切到别的菜单）时组件不会卸载，传送到 body 的大窗、抽屉会一直留在别的页面上：离开页面就收起
 onDeactivated(() => {
   large.value = false;
-  filesOpen.value = false;
+  uploadOpen.value = false;
 });
 onBeforeUnmount(() => {
   stopped = true;
@@ -841,7 +841,7 @@ onBeforeUnmount(() => {
             <button type="button" title="把手机剪贴板里的文字复制到本机（Cmd/Ctrl+C）" @click="copyFromDevice">复制手机内容</button>
             <button type="button" title="把本机剪贴板里的文字粘贴到手机（Cmd/Ctrl+V）" @click="pasteToDevice()">粘贴到手机</button>
           </div>
-          <DeviceTools :device-id="deviceId" :local="isLocalUsb" :title="String(title)" @files="filesOpen = true" />
+          <DeviceTools :device-id="deviceId" :local="isLocalUsb" :title="String(title)" @upload="uploadOpen = true" />
           <div class="lite-large__group">
             <span class="lite-large__label">手机观看</span>
             <button type="button" :disabled="shareBusy" @click="openShare">手机扫码观看</button>
@@ -872,7 +872,7 @@ onBeforeUnmount(() => {
     </section>
     </ElFocusTrap>
   </Teleport>
-  <DeviceFiles v-model="filesOpen" :device-id="deviceId" :title="`${title} · 文件管理`" />
+  <DeviceUpload v-model="uploadOpen" :device-id="deviceId" :title="`${title} · 文件上传`" />
 </template>
 
 <style scoped>

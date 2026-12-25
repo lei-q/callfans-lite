@@ -3,7 +3,6 @@ import { ref } from 'vue';
 
 import folderPng from '#/assets/image/folder.png';
 
-// @ts-expect-error fileManage/index.vue 为历史 JS 单文件组件，无类型声明
 import FileManager from './fileManage/index.vue';
 
 defineProps({

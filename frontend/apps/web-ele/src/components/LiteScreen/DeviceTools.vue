@@ -3,7 +3,7 @@ import type { PowerOp } from './power';
 import type { ApkLibItem } from './tools-api';
 
 /**
- * 大窗侧栏里的「设备功能」：电源（开机/关机/重启）、旋转、清理后台、截图、分辨率、定位、打开网址、安装 APK、应用列表、文件管理。
+ * 大窗侧栏里的「设备功能」：电源（开机/关机/重启）、旋转、清理后台、截图、分辨率、定位、打开网址、安装 APK、应用列表、文件上传。
  * 对应社媒前端 WebAdb 组件的「更多」菜单和底部操作；电源/定位走原来的 /device/update（AIBOX 节点接口），
  * 其余用 adb 命令，由 Lite 后端执行（/social/lite/device/{id}/action 等）。
  */
@@ -35,7 +35,7 @@ const props = defineProps<{
   title?: string;
 }>();
 const emit = defineEmits<{
-  (e: 'files'): void;
+  (e: 'upload'): void;
   (e: 'busy', v: boolean): void;
 }>();
 
@@ -453,7 +453,7 @@ async function launch(pkg: string) {
       <button :disabled="busy" type="button" @click="openInstall">
         安装应用
       </button>
-      <button type="button" @click="emit('files')">文件管理</button>
+      <button type="button" @click="emit('upload')">文件上传</button>
     </div>
     <div class="dt__group">
       <span class="dt__label">{{ $t('live.entry') }}</span>

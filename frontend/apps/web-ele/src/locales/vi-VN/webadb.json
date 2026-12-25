@@ -53,8 +53,8 @@
       "folder": "Thư mục"
     },
     "drawer": {
-      "title": "Trình quản lý tệp",
-      "tooltip": "Trình quản lý tệp",
+      "title": "Tải tệp lên",
+      "tooltip": "Tải tệp lên",
       "tooltipLive": "Cấu hình live",
       "statusGetFailed": "Không thể lấy trạng thái live",
       "deviceInfoMissing": "Thiếu thông tin thiết bị",
@@ -91,6 +91,16 @@
     "buttons": {
       "confirm": "OK",
       "cancel": "Hủy"
+    },
+    "upload": {
+      "dropTitle": "Kéo tệp vào đây hoặc nhấp để chọn",
+      "dropDesc": "Tệp được lưu tự động vào /sdcard/Movies và làm mới thư viện media để hiển thị trong thư viện ảnh của điện thoại.",
+      "multipleHint": "Hỗ trợ kéo hoặc chọn nhiều tệp cùng lúc",
+      "uploading": "Đang tải lên ({done}/{total})…",
+      "stateUploading": "Đang tải lên…",
+      "stateDone": "Đã tải lên",
+      "stateError": "Tải lên thất bại",
+      "mediaScanFailed": "Đã tải tệp lên nhưng làm mới thư viện ảnh thất bại: {error}"
     }
   },
   "scrcpy": {
@@ -192,7 +202,6 @@
     "copyToLocal": "Sao chép vào thiết bị này",
     "clipboardExpand": "Xem văn bản",
     "clipboardCollapse": "Ẩn văn bản",
-    "close": "Đóng",
     "screenshotFailed": "Chụp ảnh màn hình thất bại, vui lòng thử lại sau khi màn hình tải xong",
     "groupScreenshotFailed": "Chụp ảnh màn hình thất bại trên {count} thiết bị: {names}",
     "groupOperationFailed": "Thao tác thất bại trên {count} thiết bị: {names}",

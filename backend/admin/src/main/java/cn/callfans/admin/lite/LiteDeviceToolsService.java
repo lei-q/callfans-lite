@@ -5,9 +5,6 @@ import org.apache.commons.logging.LogFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -18,7 +15,7 @@ import java.util.regex.Pattern;
 /**
  * 设备工具：原来社媒前端的 WebAdb 组件通过浏览器里的 adb WebSocket 下发这些 shell 命令；Lite 没有那条通道，
  * 所以由后端用 adb 执行（只接受白名单操作，参数严格校验）。包含：旋转/分辨率/清理后台/截图到相册/系统设置/打开网址/启动应用、
- * 文件管理（列目录/下载/上传/新建文件夹/删除/重命名）、已安装应用列表、安装 APK。
+ * 文件上传到相册（/sdcard/Movies + 媒体扫描）、已安装应用列表、安装 APK。
  */
 @Service
 public class LiteDeviceToolsService {
@@ -224,86 +221,44 @@ public class LiteDeviceToolsService {
         return "安装成功";
     }
 
-    // ------------------------------------------------------------------ 文件管理
+    // ------------------------------------------------------------------ 文件上传（相册）
 
-    public record Entry(String name, boolean dir, boolean link, long size, String time) { }
+    /** 上传文件固定落到这个目录，并通知媒体库扫描，手机相册才能看到 */
+    public static final String UPLOAD_DIR = "/sdcard/Movies";
 
-    private static final Pattern LS = Pattern.compile(
-            "^([\\-dlcbps])[rwxsStT\\-]{9}\\S*\\s+\\d+\\s+\\S+\\s+\\S+\\s+(\\d+)\\s+(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}|\\w{3}\\s+\\d+\\s+[\\d:]{4,5})\\s+(.+)$");
-
-    /** 路径校验：绝对路径、无 NUL/换行、不含 ..、长度有限 */
-    static String cleanPath(String p) {
-        if (p == null || p.isEmpty() || p.length() > 1024 || p.charAt(0) != '/') throw new BadRequest("路径必须是以 / 开头的绝对路径");
-        if (p.indexOf('\0') >= 0 || p.indexOf('\n') >= 0 || p.indexOf('\r') >= 0) throw new BadRequest("路径含非法字符");
-        for (String seg : p.split("/")) if (seg.equals("..")) throw new BadRequest("路径不能包含 ..");
-        return p.length() > 1 && p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
+    /** 上传目标绝对路径（固定目录 + 清洗后的文件名）。 */
+    static String uploadTarget(String fileName) {
+        return UPLOAD_DIR + "/" + cleanFileName(fileName);
     }
 
-    /** 写操作（上传/新建/删除/重命名）只允许这几个位置，避免误删系统文件 */
-    private static final List<String> WRITE_ROOTS = List.of("/sdcard", "/storage/emulated/0", "/storage/self/primary", "/data/local/tmp", "/mnt/sdcard");
-    static String writablePath(String p) {
-        String c = cleanPath(p);
-        for (String r : WRITE_ROOTS) if (c.startsWith(r + "/")) return c;   // 根目录本身不允许被改
-        throw new BadRequest("出于安全，只能在 /sdcard、/storage/emulated/0、/data/local/tmp 里新建、上传、删除或重命名");
+    /** 通知媒体库扫描刚上传的文件（与手动 adb shell am broadcast ... 等价）。 */
+    static String mediaScanCommand(String remotePath) {
+        return "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d " + q("file://" + remotePath);
     }
 
-    public List<Entry> list(long deviceId, String path) {
-        String dir = cleanPath(path);
-        String out = shell(deviceId, 20, "ls -lA " + q(dir.equals("/") ? "/" : dir + "/") + " 2>&1");
-        List<Entry> res = new ArrayList<>();
-        for (String line : out.split("\\R")) {
-            if (line.startsWith("total") || line.isBlank()) continue;
-            Matcher m = LS.matcher(line.trim());
-            if (!m.matches()) {
-                if (line.contains("Permission denied") || line.contains("No such file") || line.contains("Not a directory"))
-                    throw new BadRequest(line.trim());
-                continue;
-            }
-            String name = m.group(4);
-            boolean link = m.group(1).equals("l");
-            if (link && name.contains(" -> ")) name = name.substring(0, name.indexOf(" -> "));
-            res.add(new Entry(name, m.group(1).equals("d"), link, Long.parseLong(m.group(2)), m.group(3)));
-        }
-        // 符号链接是不是目录要再问一次：一次 test -d 批量判断
-        List<Entry> links = res.stream().filter(Entry::link).toList();
-        if (!links.isEmpty()) {
-            StringBuilder cmd = new StringBuilder();
-            for (Entry e : links) cmd.append("[ -d ").append(q(dir + "/" + e.name())).append(" ] && echo D:").append(e.name().replace("\n", "")).append("; ");
-            Set<String> dirs = new HashSet<>();
-            for (String l : shell(deviceId, 15, cmd.toString()).split("\\R")) if (l.startsWith("D:")) dirs.add(l.substring(2));
-            res = new ArrayList<>(res.stream().map(e -> e.link() && dirs.contains(e.name()) ? new Entry(e.name(), true, true, e.size(), e.time()) : e).toList());
-        }
-        res.sort(Comparator.comparing((Entry e) -> !e.dir()).thenComparing(e -> e.name().toLowerCase()));
-        return res;
-    }
-
-    /** 下载：把设备文件流式写给调用方；返回字节数。 */
-    public long download(long deviceId, String path, OutputStream sink) throws IOException {
-        String p = cleanPath(path);
-        LiteDeviceScreenService.Target tg = screen.serialOf(deviceId);
-        ProcessBuilder pb = new ProcessBuilder(adb(), "-s", tg.serial(), "exec-out", "cat " + q(p)).redirectError(ProcessBuilder.Redirect.DISCARD);
-        if (tg.dedicated()) pb.environment().put("ANDROID_ADB_SERVER_PORT", String.valueOf(adbService.dedicatedPort()));
-        Process proc = pb.start();
-        long total = 0;
-        try (InputStream in = proc.getInputStream()) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) { sink.write(buf, 0, n); total += n; }
-        } finally {
-            proc.destroy();
-        }
-        return total;
-    }
-
-    public void upload(long deviceId, String dir, String fileName, Path local) {
-        String d = writablePath(dir.endsWith("/") ? dir + "x" : dir + "/x");      // 借用 writablePath 校验目录位于允许的根之下
-        d = d.substring(0, d.length() - 2);
+    /**
+     * 上传文件到固定相册目录 {@code /sdcard/Movies}，再触发媒体扫描，保证手机相册能立刻看到。
+     * 故意不提供任意目录上传/浏览，避免操作人员误碰系统文件。
+     */
+    public String uploadToGallery(long deviceId, String fileName, Path local) {
         String name = cleanFileName(fileName);
+        String target = uploadTarget(name);
+        shell(deviceId, 10, "mkdir -p " + q(UPLOAD_DIR));
         LiteDeviceScreenService.Target tg = screen.serialOf(deviceId);
-        String out = adbService.run(600, tg.dedicated(), adb(), "-s", tg.serial(), "push", local.toString(), d + "/" + name);
+        String out = adbService.run(600, tg.dedicated(), adb(), "-s", tg.serial(), "push", local.toString(), target);
         if (out == null) throw new LiteDeviceScreenService.DeviceUnavailable("上传超时或设备已断开");
-        if (out.contains("error") || out.contains("failed") || out.contains("No such")) throw new BadRequest("上传失败：" + out.trim().replaceAll("\\s+", " "));
-        log.info("已上传 " + name + " → " + d);
+        String lower = out.toLowerCase(Locale.ROOT);
+        if (lower.contains("error") || lower.contains("failed") || lower.contains("no such"))
+            throw new BadRequest("上传失败：" + out.trim().replaceAll("\\s+", " "));
+        String scan;
+        try {
+            scan = shell(deviceId, 20, mediaScanCommand(target));
+        } catch (RuntimeException e) {
+            log.warn("已上传 " + target + "，但触发媒体扫描失败：" + e.getMessage());
+            throw e;
+        }
+        log.info("已上传到相册 " + target + "（媒体扫描：" + scan.trim().replaceAll("\\s+", " ") + "）");
+        return target;
     }
 
     static String cleanFileName(String n) {
@@ -313,27 +268,4 @@ public class LiteDeviceToolsService {
         if (s.isEmpty() || s.equals(".") || s.equals("..") || s.length() > 200 || s.chars().anyMatch(c -> c < 32)) throw new BadRequest("文件名不合法");
         return s;
     }
-
-    public void mkdir(long deviceId, String path) {
-        String p = writablePath(path);
-        String out = shell(deviceId, 10, "mkdir -p " + q(p) + " 2>&1");
-        if (!out.isBlank()) throw new BadRequest(out.trim());
-    }
-
-    public void delete(long deviceId, String path) {
-        String p = writablePath(path);
-        String out = shell(deviceId, 60, "rm -rf " + q(p) + " 2>&1");
-        if (!out.isBlank()) throw new BadRequest(out.trim());
-    }
-
-    public void rename(long deviceId, String from, String toName) {
-        String f = writablePath(from);
-        String name = cleanFileName(toName);
-        String to = f.substring(0, f.lastIndexOf('/')) + "/" + name;
-        writablePath(to);
-        String out = shell(deviceId, 10, "mv " + q(f) + " " + q(to) + " 2>&1");
-        if (!out.isBlank()) throw new BadRequest(out.trim());
-    }
-
-    static byte[] utf8(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 }

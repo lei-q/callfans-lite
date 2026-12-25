@@ -36,6 +36,24 @@ class LiteDeviceToolsServiceTest {
     }
 
     @Test
+    void uploadGoesToMoviesAndBroadcastsMediaScan() {
+        assertEquals("/sdcard/Movies/demo.mp4", LiteDeviceToolsService.uploadTarget("demo.mp4"));
+        assertEquals("/sdcard/Movies/刷新的adb", LiteDeviceToolsService.uploadTarget("刷新的adb"));
+        assertEquals(
+                "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file:///sdcard/Movies/刷新的adb'",
+                LiteDeviceToolsService.mediaScanCommand("/sdcard/Movies/刷新的adb"));
+        assertEquals(
+                "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file:///sdcard/Movies/a b.mp4'",
+                LiteDeviceToolsService.mediaScanCommand("/sdcard/Movies/a b.mp4"));
+        // 路径穿越按普通文件名只取最后一段，最终仍落在固定目录
+        assertEquals("/sdcard/Movies/x.mp4", LiteDeviceToolsService.uploadTarget("../x.mp4"));
+        assertThrows(LiteDeviceToolsService.BadRequest.class,
+                () -> LiteDeviceToolsService.uploadTarget(""));
+        assertThrows(LiteDeviceToolsService.BadRequest.class,
+                () -> LiteDeviceToolsService.uploadTarget("a\nb.mp4"));
+    }
+
+    @Test
     void matchesKnowsLandscapeAndPortrait() {
         int[] base = {1080, 1920};
         assertTrue(LiteDeviceToolsService.matches(base, new int[]{1080, 1920}, 0));
