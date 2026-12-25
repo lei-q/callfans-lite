@@ -28,11 +28,11 @@ function releasesListUrl(url) {
 }
 
 /** 从 API 返回值里选最新一个「非草稿/非预发布且含当前平台安装包和 SHA256SUMS」的 Release。 */
-function selectRelease(data, platform, arch) {
+function selectRelease(data, platform, arch, flavor) {
   if (!Array.isArray(data)) return data;
   for (const rel of data) {
     if (!rel || rel.draft || rel.prerelease) continue;
-    const picked = core.pickAssets(rel.assets, platform, arch);
+    const picked = core.pickAssets(rel.assets, platform, arch, flavor);
     if (picked && picked.sums) return rel;
   }
   return null;
@@ -64,14 +64,13 @@ function extractTag(text) {
 }
 
 /** API 限流时按 releases/latest 的 tag 与 CI 固定命名拼出安装包 / SHA256SUMS.txt 地址。 */
-function fallbackRelease(repo, tag, platform, arch) {
-  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : null;
+function fallbackRelease(repo, tag, platform, arch, flavor) {
+  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : platform === 'linux' ? 'linux' : null;
   if (!os || !repo || !tag) return null;
-  const ext = os === 'mac' ? 'dmg' : 'exe';
-  const a = arch === 'arm64' ? 'arm64' : 'x64';
   const latest = String(tag).trim().replace(/^v/, '');
   if (!core.parseVersion(latest)) return null;
-  const name = `CallFans-Lite-${latest}-${os}-${a}.${ext}`;
+  const name = core.installerFileName(latest, platform, arch, flavor);
+  if (!name) return null;
   const base = `https://github.com/${repo}/releases/download/${tag}`;
   return {
     tag_name: tag,
@@ -98,7 +97,8 @@ function createUpdater(o) {
   const state = {
     status: 'idle',            // idle | checking | available | downloading | downloaded | installing | error
     current: o.currentVersion, latest: '', notes: '', releaseUrl: '',
-    progress: 0, error: '', lastCheck: persisted.lastCheck, waitingForIdle: false, supported: !!core.pickAssets([{ name: `x-${o.platform === 'darwin' ? 'mac' : 'win'}-${o.arch === 'arm64' ? 'arm64' : 'x64'}.${o.platform === 'darwin' ? 'dmg' : 'exe'}` }], o.platform, o.arch),
+    progress: 0, error: '', lastCheck: persisted.lastCheck, waitingForIdle: false,
+    supported: !!core.pickAssets([{ name: core.installerFileName('0.0.0', o.platform, o.arch, o.linuxFlavor) }], o.platform, o.arch, o.linuxFlavor),
   };
   let release = null;           // { installer, sums }
   let installerPath = '';
@@ -126,7 +126,7 @@ function createUpdater(o) {
       let rel;
       try {
         const data = JSON.parse(await dl.getText(withCacheBust(releasesListUrl(url)), { headers: { Accept: 'application/vnd.github+json', ...noCache } }));
-        rel = selectRelease(data, o.platform, o.arch);
+        rel = selectRelease(data, o.platform, o.arch, o.linuxFlavor);
         if (!rel) throw new Error('API 返回里没有包含安装包的 Release');
       } catch (apiErr) {
         const repo = githubRepoFromApi(url) || githubRepoFromApi(releasesListUrl(url));
@@ -147,7 +147,7 @@ function createUpdater(o) {
             tag = extractTag(atom);
           } catch { /* ignore */ }
         }
-        rel = tag ? fallbackRelease(repo, tag, o.platform, o.arch) : null;
+        rel = tag ? fallbackRelease(repo, tag, o.platform, o.arch, o.linuxFlavor) : null;
         if (!rel) throw apiErr;
       }
       const latest = String(rel.tag_name || '').trim().replace(/^v/, '');
@@ -157,7 +157,7 @@ function createUpdater(o) {
         release = null;
         return set({ status: 'idle', latest, notes: '', releaseUrl: '' }), { ...state };
       }
-      const picked = core.pickAssets(rel.assets, o.platform, o.arch);
+      const picked = core.pickAssets(rel.assets, o.platform, o.arch, o.linuxFlavor);
       if (!picked || !picked.sums) {
         release = null;
         return set({ status: 'error', latest, error: picked ? '新版本缺少 SHA256SUMS.txt，无法校验，已忽略' : '新版本没有适合当前系统的安装包' }), { ...state };
@@ -272,17 +272,23 @@ function createUpdater(o) {
   async function installNow() {
     if (state.status !== 'downloaded') return { ok: false, reason: 'not-downloaded' };
     if (!(await isIdle())) return { ok: false, reason: 'busy' };
-    await doInstall();
-    return { ok: true };
+    const ok = await doInstall();
+    return ok ? { ok: true } : { ok: false, reason: 'install-failed' };
   }
 
   async function doInstall() {
     clearInterval(idleTimer);
     set({ status: 'installing', waitingForIdle: false });
     try {
-      await o.install(installerPath);
+      const r = await o.install(installerPath);
+      // Linux deb：只打开系统安装器，不退出当前应用；恢复为可再次检测的状态
+      if (r && r.external) {
+        set({ status: 'idle', latest: '', notes: '', releaseUrl: '', error: '' });
+      }
+      return true;
     } catch (e) {
       set({ status: 'error', error: `安装失败：${e.message}` });
+      return false;
     }
   }
 

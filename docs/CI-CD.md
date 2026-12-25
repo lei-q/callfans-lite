@@ -1,4 +1,4 @@
-# CI/CD：构建四种安装包
+# CI/CD：构建六种安装包（Windows / macOS / Linux）
 
 工作流：`.github/workflows/build.yml`。仓库：github.com/lei-q/callfans-lite（main 分支）。
 
@@ -10,6 +10,8 @@
 | Windows arm64 | `CallFans-Lite-<版本>-win-arm64.exe` | 同上，Electron 与内置 JRE 为 arm64 原生 |
 | macOS Intel | `CallFans-Lite-<版本>-mac-x64.dmg` | |
 | macOS Apple 芯片 | `CallFans-Lite-<版本>-mac-arm64.dmg` | |
+| Linux x64 | `CallFans-Lite-<版本>-linux-x64.AppImage` | 免安装 AppImage，支持应用内自动替换更新 |
+| Linux x64 | `CallFans-Lite-<版本>-linux-x64.deb` | Debian/Ubuntu 安装包；更新时打开系统安装器安装 |
 
 版本号：tag `v1.2.3` → `1.2.3`；手动运行可填写；否则 `0.0.0-ci.<run_number>`。版本写入 Electron 应用的 `package.json`（macOS 还写入 Info.plist）。
 
@@ -24,12 +26,12 @@ version ──┐
           └───────────────────────────────────────┘
 ```
 
-- **version**：计算并校验版本号，并生成 package 矩阵（PR 只跑 win-x64 + mac-arm64，其余事件四平台）。
-- **uiauto-wheel**（四平台）：从 Gitee 拉取 `sma_autoui`（需要 Secrets `GITEE_USER` / `GITEE_TOKEN`），原生用 Nuitka 编译全部模块产出加固 wheel。缓存 `sma_autoui/dist` 与模块级增量编译缓存 `.uiauto-build-cache`（`SMA_AUTOUI_BUILD_CACHE`）：同一 uiauto 提交直接命中；新提交通过 `restore-keys` 复用上次缓存，只重编改动模块。
-- **core**（ubuntu）：需要 `uiauto-wheel`；缓存 pnpm store → `scripts/build-frontend.sh`（pnpm 10.12.4，**强制公网 npm 源**）→ 缓存 Maven 仓库（`m2-ubuntu-v1-*`）与 `backend/libs/maven-repo` → `scripts/ci/fetch-private-deps.sh`（取内部依赖 + 构建 tools-oss 桩）→ 下载四个平台 uiauto wheel 覆盖内置 → `mvn -pl admin -am package` → 检查 jar（含前端 index.html、不含 tools-oss/credentials.json，且包含四个平台的 sma-autoui wheel）→ 上传 `backend-jar`。前后端是平台无关的，只构建一次，平台共用。
+- **version**：计算并校验版本号，并生成 package 矩阵（PR 只跑 win-x64 + mac-arm64，其余事件五平台，含 linux-x64）。
+- **uiauto-wheel**（五平台，含 Linux x64）：从 Gitee 拉取 `sma_autoui`（需要 Secrets `GITEE_USER` / `GITEE_TOKEN`），原生用 Nuitka 编译全部模块产出加固 wheel。缓存 `sma_autoui/dist` 与模块级增量编译缓存 `.uiauto-build-cache`（`SMA_AUTOUI_BUILD_CACHE`）：同一 uiauto 提交直接命中；新提交通过 `restore-keys` 复用上次缓存，只重编改动模块。
+- **core**（ubuntu）：需要 `uiauto-wheel`；缓存 pnpm store → `scripts/build-frontend.sh`（pnpm 10.12.4，**强制公网 npm 源**）→ 缓存 Maven 仓库（`m2-ubuntu-v1-*`）与 `backend/libs/maven-repo` → `scripts/ci/fetch-private-deps.sh`（取内部依赖 + 构建 tools-oss 桩）→ 下载五个平台 uiauto wheel 覆盖内置 → `mvn -pl admin -am package` → 检查 jar（含前端 index.html、不含 tools-oss/credentials.json，且包含五个平台的 sma-autoui wheel）→ 上传 `backend-jar`。前后端是平台无关的，只构建一次，平台共用。
 - **package**（矩阵）：下载 jar → 装对应架构的 JDK → 打包 → 上传 `installer-<id>`（保留 14 天）。
   `pull_request` 只跑 `win-x64` 与 `mac-arm64`；main / tag / 手动运行跑四平台全量（`matrix.pr` 标记控制）。
-- **release**（仅 tag，唯一有 `contents: write` 的 job）：校验四个安装包齐全，生成 `SHA256SUMS.txt`，用 `gh release create` 创建 Release（版本带 `-` 则标预发布）。
+- **release**（仅 tag，唯一有 `contents: write` 的 job）：校验六个安装包齐全，生成 `SHA256SUMS.txt`，用 `gh release create` 创建 Release（版本带 `-` 则标预发布）。
 
 默认权限 `contents: read`。第三方 action 固定到主版本（checkout/setup-java/setup-node/cache/upload-artifact/download-artifact 的 v4）。
 
@@ -39,22 +41,24 @@ version ──┐
 | mac-x64 | `macos-15-intel` | `macos-13` 已被 GitHub 停用（2025-12），所以用最后一代 Intel runner。确认方法见 build.yml 顶部注释；标签失效时改 matrix 里的 `runner` |
 | win-x64 | `windows-latest` | |
 | win-arm64 | `windows-11-arm`（可用仓库变量 `WIN_ARM64_RUNNER` 覆盖） | 见第 6 节；PR 不跑，main/tag 跑 |
+| linux-x64 | `ubuntu-22.04` | Electron AppImage + deb；glibc 基线由 runner 决定（≥2.35，Ubuntu 22.04+/Debian 12+） |
 
 ## 3. 各平台打包做法与差异
 
-| | macOS | Windows |
-|---|---|---|
-| 脚本 | `scripts/package-desktop-mac.sh`（本机与 CI 共用；参数见脚本头注释） | `scripts/package-desktop-win.ps1` |
-| 外壳 | 复制 `Electron.app` 并改 Info.plist（不用 electron-builder，保持本机原有产出） | electron-builder（`desktop/electron-builder.yml`，NSIS，`--x64`/`--arm64`） |
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| 脚本 | `scripts/package-desktop-mac.sh`（本机与 CI 共用；参数见脚本头注释） | `scripts/package-desktop-win.ps1` | `scripts/package-desktop-linux.sh` |
+| 外壳 | 复制 `Electron.app` 并改 Info.plist（不用 electron-builder，保持本机原有产出） | electron-builder（`desktop/electron-builder.yml`，NSIS，`--x64`/`--arm64`） | electron-builder（AppImage + deb，`--x64`） |
 | JRE | `jlink` 用 runner 同架构 JDK（Temurin 17） | `jlink`；x64 用 x64 JDK，arm64 原生 runner 用 arm64 JDK（Zulu 17，Temurin 17 无 Windows aarch64） |
 | Redis | `scripts/build-redis-mac.sh` 从 Redis 6.2.14 官方源码（SHA256 钉死）编译 arm64+x86_64 通用二进制，按脚本哈希缓存 | `scripts/ci/fetch-redis-win.ps1` 下载 tporadowski/redis 5.0.14.1（x64），校验 SHA256 |
 | 签名 | 默认 ad-hoc；配置 secrets 后用 Developer ID + hardened runtime，可选公证 | 默认不签名；配置 `WIN_CSC_*` 后 electron-builder 自动签名 |
 | 安装位置 | 拖进 /Applications | 默认 `%LOCALAPPDATA%\Programs\CallFans Lite`（每用户，无需管理员；向导里可改目录），创建桌面与开始菜单快捷方式 |
 
 内置资源布局（与 `desktop/main.js` 的 `resPath()` 一致，**未改 main.js**）：
-`<resources>/backend/{runtime/bin/java[.exe], callfans-lite.jar, redis-server[.exe]}`。
+`<resources>/backend/{runtime/bin/java[.exe], callfans-lite.jar, redis-server[.exe], streaming-server/app.mjs}`。
 - macOS：`CallFans Lite.app/Contents/Resources/backend/`
-- Windows：`<安装目录>\resources\backend\`（electron-builder `extraResources`，已在本机用 `--win dir` 核对布局）
+- Windows：`<安装目录>\resources\backend\`（electron-builder `extraResources`）
+- Linux：`<安装目录或 AppImage 解包目录>/resources/backend/`（deb 安装到 `/opt/CallFans Lite/`，可执行文件 `callfans-lite`）
 
 运行时下载的 adb / scrcpy-server / xray 等由后端首次使用时按需下载（不在安装包里）：adb 的 Windows 包是 x86 二进制、xray 在 Windows 上固定取 `Xray-windows-64`，arm64 Windows 上都经系统模拟运行（后端代码如此，CI 不涉及）。
 
@@ -63,7 +67,7 @@ version ──┐
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
 ```
-tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `SHA256SUMS.txt`。普通 push / PR 只上传 artifacts（保留 14 天）。手动运行：Actions → build → Run workflow，可填版本号。
+tag 触发完整构建，成功后在 GitHub Releases 出现六个安装包与 `SHA256SUMS.txt`。普通 push / PR 只上传 artifacts（保留 14 天）。手动运行：Actions → build → Run workflow，可填版本号。
 
 ## 5. 可选 Secrets / Variables
 
@@ -83,6 +87,7 @@ tag 触发完整构建，成功后在 GitHub Releases 出现四个安装包与 `
 
 ## 6. 已知限制
 
+- **Linux 仅提供 x64**：基于 `ubuntu-22.04` runner 构建，需要 glibc ≥ 2.35（Ubuntu 22.04+ / Debian 12+）；AppImage 支持应用内自动替换更新，deb 更新时交给系统安装器（不自动提权）。
 - **macOS 未公证时**：首次打开需右键「打开」，或在「系统设置 → 隐私与安全性」里放行。
 - **Windows 未签名**：SmartScreen 会提示「未知发布者」，点「更多信息 → 仍要运行」。
 - **Windows arm64 的 Redis**：Windows 官方没有 Redis，现成构建只有 x64 的 tporadowski 5.0.14.1，arm64 靠 Windows 11 的 x64 模拟运行（Windows 10 arm64 不支持 x64 模拟）。原生 arm64 Redis 需要自行构建（PLAN §4.2.17 的待办）。
@@ -136,6 +141,12 @@ PACKAGE_ARCH=x64 PACKAGE_JDK=/path/to/x64/jdk SKIP_BACKEND_BUILD=1 OUT_DIR=/tmp/
 # Windows（PowerShell）
 scripts\ci\fetch-redis-win.ps1 -OutDir dist\redis-win
 scripts\package-desktop-win.ps1 -Arch x64 -RedisExe dist\redis-win\redis-server.exe -Version 1.0.0
+
+# Linux（x64，需在 Linux 上运行；CI 会自动执行同样的步骤 + 冒烟测试）
+scripts/build-redis-linux.sh dist/redis-server-linux-x64
+PACKAGE_JDK=/path/to/jdk17 SKIP_BACKEND_BUILD=1 SKIP_RPA_SCRIPTS_SYNC=1 \
+  scripts/package-desktop-linux.sh dist/redis-server-linux-x64 1.0.0
+bash scripts/ci/smoke-install-linux.sh 1.0.0 x64
 ```
 
 ### 随包 RPA 脚本（打包前自动同步）

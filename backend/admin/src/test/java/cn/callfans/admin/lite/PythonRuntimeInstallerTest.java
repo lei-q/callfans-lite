@@ -64,12 +64,16 @@ class PythonRuntimeInstallerTest {
         PythonRuntimeInstaller.Target macX64 = PythonRuntimeInstaller.target("Mac OS X", "x86_64");
         PythonRuntimeInstaller.Target winX64 = PythonRuntimeInstaller.target("Windows 11", "amd64");
         PythonRuntimeInstaller.Target winArm = PythonRuntimeInstaller.target("Windows 10", "aarch64");
+        PythonRuntimeInstaller.Target linuxX64 = PythonRuntimeInstaller.target("Linux", "amd64");
+        PythonRuntimeInstaller.Target linuxArm = PythonRuntimeInstaller.target("Linux", "aarch64");
         assertNotNull(macArm);
         assertNotNull(macX64);
         assertNotNull(winX64);
         assertNotNull(winArm);
-        assertNull(PythonRuntimeInstaller.target("Linux", "amd64"), "暂不支持 Linux");
-        for (PythonRuntimeInstaller.Target t : List.of(macArm, macX64, winX64, winArm)) {
+        assertNotNull(linuxX64);
+        assertNotNull(linuxArm);
+        assertNull(PythonRuntimeInstaller.target("FreeBSD", "amd64"));
+        for (PythonRuntimeInstaller.Target t : List.of(macArm, macX64, winX64, winArm, linuxX64, linuxArm)) {
             String asset = PythonRuntimeInstaller.assetName(t);
             assertTrue(asset.startsWith("cpython-3.12.16+20261215-"), asset);
             assertTrue(asset.endsWith("-install_only_stripped.tar.gz"), asset);
@@ -135,16 +139,22 @@ class PythonRuntimeInstallerTest {
     void picksBundledWheelForCurrentPlatform() {
         PythonRuntimeInstaller.Target win = PythonRuntimeInstaller.target("Windows 11", "amd64");
         PythonRuntimeInstaller.Target mac = PythonRuntimeInstaller.target("Mac OS X", "aarch64");
+        PythonRuntimeInstaller.Target linux = PythonRuntimeInstaller.target("Linux", "amd64");
         Resource winWheel = named("sma_autoui-1.5.0-cp312-cp312-win_amd64.whl", (byte) 1);
         Resource macWheel = named("sma_autoui-1.5.0-cp312-cp312-macosx_11_0_arm64.whl", (byte) 2);
+        Resource linuxWheel = named("sma_autoui-1.5.0-cp312-cp312-linux_x86_64.whl", (byte) 5);
         Resource any = named("sma_autoui-1.5.0-py3-none-any.whl", (byte) 3);
         Resource old = named("sma_autoui-1.4.0-cp312-cp312-win_amd64.whl", (byte) 4);
-        Resource[] all = {old, macWheel, any, winWheel};
+        Resource[] all = {old, macWheel, any, winWheel, linuxWheel};
 
         assertTrue(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-win_amd64.whl", win));
         assertFalse(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-macosx_11_0_arm64.whl", win));
+        assertTrue(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-linux_x86_64.whl", linux));
+        assertFalse(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-win_amd64.whl", linux));
+        assertTrue(PythonRuntimeInstaller.wheelMatchesTarget("sma_autoui-1.5.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", linux));
         assertEquals(winWheel, PythonRuntimeInstaller.pickBundledWheel(all, win), "优先平台专用 wheel");
         assertEquals(macWheel, PythonRuntimeInstaller.pickBundledWheel(all, mac));
+        assertEquals(linuxWheel, PythonRuntimeInstaller.pickBundledWheel(all, linux));
         assertEquals(winWheel, PythonRuntimeInstaller.pickBundledWheel(new Resource[]{any, winWheel}, win));
         assertEquals(any, PythonRuntimeInstaller.pickBundledWheel(new Resource[]{any}, win), "没有平台 wheel 时退回纯 Python wheel");
         assertNull(PythonRuntimeInstaller.pickBundledWheel(new Resource[]{macWheel}, win));

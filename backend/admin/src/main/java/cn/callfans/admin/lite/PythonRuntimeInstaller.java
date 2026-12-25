@@ -67,7 +67,9 @@ public final class PythonRuntimeInstaller {
             "mac-aarch64", new Target("aarch64-apple-darwin", "608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255"),
             "mac-x86_64", new Target("x86_64-apple-darwin", "c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995"),
             "win-x86_64", new Target("x86_64-pc-windows-msvc", "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da"),
-            "win-aarch64", new Target("aarch64-pc-windows-msvc", "64477f2573a4acc1c61310ea50e5d02320da04c0529a61e1f93bc52325b53fcc")
+            "win-aarch64", new Target("aarch64-pc-windows-msvc", "64477f2573a4acc1c61310ea50e5d02320da04c0529a61e1f93bc52325b53fcc"),
+            "linux-x86_64", new Target("x86_64-unknown-linux-gnu", "482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad"),
+            "linux-aarch64", new Target("aarch64-unknown-linux-gnu", "377068f63325422b75679c9c1b3f9a73d5630ea545b289cfe4bc6b969dfd1c20")
     );
 
     private PythonRuntimeInstaller() { }
@@ -78,6 +80,7 @@ public final class PythonRuntimeInstaller {
         String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
         if (os.contains("mac") || os.contains("darwin")) return "mac";
         if (os.contains("win")) return "win";
+        if (os.contains("linux")) return "linux";
         return "";
     }
 
@@ -215,6 +218,14 @@ public final class PythonRuntimeInstaller {
             if (rt.startsWith("aarch64")) return lower.contains("_arm64.whl") ? 1 : -1;
             if (rt.startsWith("x86_64")) return lower.contains("_x86_64.whl") ? 1 : -1;
         }
+        if (rt.contains("linux")) {
+            // Nuitka 构建脚本产出的标签是 cp312-cp312-linux_x86_64；同时兼容 manylinux wheel
+            boolean x64 = lower.contains("linux_x86_64.whl") || (lower.contains("manylinux") && lower.contains("_x86_64.whl"));
+            boolean arm64 = lower.contains("linux_aarch64.whl") || (lower.contains("manylinux") && lower.contains("_aarch64.whl"));
+            if (rt.startsWith("x86_64")) return x64 ? 1 : -1;
+            if (rt.startsWith("aarch64")) return arm64 ? 1 : -1;
+            return -1;
+        }
         return -1;
     }
 
@@ -267,7 +278,7 @@ public final class PythonRuntimeInstaller {
             return existing;
         }
         Target t = target();
-        if (t == null) throw new IOException("当前平台暂不支持一键安装 Python（支持 macOS / Windows 的 x64 / arm64）");
+        if (t == null) throw new IOException("当前平台暂不支持一键安装 Python（支持 macOS / Windows / Linux 的 x64 / arm64）");
         Files.createDirectories(runtime);
         Path dlDir = runtime.resolve("dl");
         Files.createDirectories(dlDir);

@@ -3,9 +3,10 @@
 # 产物（命名固定）：
 #   CallFans-Lite-<版本>-win-x64.exe   CallFans-Lite-<版本>-win-arm64.exe
 #   CallFans-Lite-<版本>-mac-x64.dmg   CallFans-Lite-<版本>-mac-arm64.dmg
+#   CallFans-Lite-<版本>-linux-x64.AppImage   CallFans-Lite-<版本>-linux-x64.deb
 #
 # 触发：push 到 main / pull_request / 手动（可填版本号）/ 推送 v* tag（创建 GitHub Release）。
-# 流程：version -> uiauto-wheel（四平台原生编译 sma_autoui 加固 wheel）-> core（合并 wheel + 前端 + 后端，只构建一次）-> package（四平台矩阵；PR 只跑 win-x64 + mac-arm64）-> release（仅 tag）。
+# 流程：version -> uiauto-wheel（五平台原生编译 sma_autoui 加固 wheel）-> core（合并 wheel + 前端 + 后端，只构建一次）-> package（五平台矩阵；PR 只跑 win-x64 + mac-arm64）-> release（仅 tag）。
 #
 # Runner 说明：
 #  - mac-arm64：macos-26（Apple 芯片；macos-15 队列长期紧张，曾多次排队十几分钟后被取消；macos-26 是当前 GitHub 托管 Arm64 标准标签）。
@@ -86,7 +87,7 @@ jobs:
           WIN_ARM64_RUNNER: ${{ vars.WIN_ARM64_RUNNER }}
         run: |
           set -euo pipefail
-          # PR 只跑主平台（win-x64 + mac-arm64）省 runner 成本；main / tag / 手动运行四平台全量
+          # PR 只跑主平台（win-x64 + mac-arm64）省 runner 成本；main / tag / 手动运行五平台全量（含 Linux x64）
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           entries = [
@@ -94,6 +95,7 @@ jobs:
               {"id": "mac-x64", "family": "mac", "arch": "x64", "runner": "macos-15-intel"},
               {"id": "win-x64", "family": "win", "arch": "x64", "runner": "windows-latest"},
               {"id": "win-arm64", "family": "win", "arch": "arm64", "runner": os.environ.get("WIN_ARM64_RUNNER") or "windows-11-arm"},
+              {"id": "linux-x64", "family": "linux", "arch": "x64", "runner": "ubuntu-22.04"},
           ]
           if os.environ.get("EVENT_NAME") == "pull_request":
               entries = [e for e in entries if e["id"] in ("mac-arm64", "win-x64")]
@@ -117,6 +119,7 @@ jobs:
           - { id: win-arm64, family: win, runner: windows-11-arm }
           - { id: mac-arm64, family: mac, runner: macos-26 }
           - { id: mac-x64,   family: mac, runner: macos-15-intel }
+          - { id: linux-x64, family: linux, runner: ubuntu-22.04 }
     env:
       GITEE_USER: ${{ secrets.GITEE_USER }}
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
@@ -203,6 +206,7 @@ jobs:
             win-arm64) pats='sma_autoui-1.5.0-cp312-cp312-win_arm64.whl' ;;
             mac-arm64) pats='sma_autoui-1.5.0-cp312-cp312-macosx_*_arm64.whl sma_autoui-1.5.0-cp312-cp312-macosx_*_universal2.whl' ;;
             mac-x64)   pats='sma_autoui-1.5.0-cp312-cp312-macosx_*_x86_64.whl sma_autoui-1.5.0-cp312-cp312-macosx_*_universal2.whl' ;;
+            linux-x64) pats='sma_autoui-1.5.0-cp312-cp312-linux_*.whl' ;;
           esac
           ls -lh sma_autoui/dist
           # macOS runner 的 /bin/bash 是 3.2，没有 compgen，改用可移植的 glob 判断
@@ -225,6 +229,7 @@ jobs:
           path: |
             sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-win_*.whl
             sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-macosx_*.whl
+            sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-linux_*.whl
           retention-days: 1
           if-no-files-found: error
 
@@ -241,6 +246,7 @@ jobs:
           path: |
             sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-win_*.whl
             sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-macosx_*.whl
+            sma_autoui/dist/sma_autoui-1.5.0-cp312-cp312-linux_*.whl
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -310,7 +316,7 @@ jobs:
           GY_TOOLS_TOKEN: ${{ secrets.GY_TOOLS_TOKEN }}
         run: scripts/ci/fetch-private-deps.sh
 
-      # 下载四个平台原生编译的 uiauto wheel，覆盖/补齐 resources/lite/python 中的内置 wheel
+      # 下载五个平台原生编译的 uiauto wheel，覆盖/补齐 resources/lite/python 中的内置 wheel
       - name: 下载 uiauto wheel
         id: download_uiauto
         continue-on-error: true
@@ -357,7 +363,8 @@ jobs:
             'sma_autoui-1\.5\.0-cp312-cp312-win_amd64\.whl' \
             'sma_autoui-1\.5\.0-cp312-cp312-win_arm64\.whl' \
             'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_(arm64|universal2)\.whl' \
-            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_(x86_64|universal2)\.whl'; do
+            'sma_autoui-1\.5\.0-cp312-cp312-macosx_[0-9_]+_(x86_64|universal2)\.whl' \
+            'sma_autoui-1\.5\.0-cp312-cp312-linux_.*\.whl'; do
             grep -qE "BOOT-INF/classes/lite/python/${pat}" /tmp/jar.txt || { echo "jar 里缺少内置 sma-autoui wheel：${pat}"; exit 1; }
           done
           if grep -E '(^|/)(adb|adb\.exe|appium)$|platform-tools|node_modules/appium' /tmp/jar.txt; then echo "jar 里不应包含 adb / Appium"; exit 1; fi
@@ -541,12 +548,43 @@ jobs:
         timeout-minutes: 4
         run: ./scripts/ci/smoke-install-win.ps1 -Version "$env:VERSION" -Arch "${{ matrix.arch }}"
 
+      # ============================ Linux ============================
+      - name: 缓存内置 Redis（Linux x64 源码编译）
+        if: matrix.family == 'linux'
+        id: redis_cache_linux
+        uses: actions/cache@v5
+        with:
+          path: dist/redis-server-linux-x64
+          key: redis-linux-${{ hashFiles('scripts/build-redis-linux.sh') }}
+
+      - name: 构建 Redis 6.2.14（Linux x64，源码 SHA256 钉死）
+        if: matrix.family == 'linux' && steps.redis_cache_linux.outputs.cache-hit != 'true'
+        run: scripts/build-redis-linux.sh dist/redis-server-linux-x64
+
+      - name: 准备 Linux 打包工具
+        if: matrix.family == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fakeroot file
+
+      - name: 打包 Linux（AppImage + deb，x64）
+        if: matrix.family == 'linux'
+        env:
+          PACKAGE_JDK: ${{ env.JAVA_HOME }}
+          SKIP_BACKEND_BUILD: '1'
+          SKIP_RPA_SCRIPTS_SYNC: '1'
+          OUT_DIR: ${{ github.workspace }}/dist
+        run: scripts/package-desktop-linux.sh dist/redis-server-linux-x64 "$VERSION"
+
+      - name: Linux 安装与启动冒烟测试（deb + AppImage）
+        if: matrix.family == 'linux'
+        timeout-minutes: 15
+        run: bash scripts/ci/smoke-install-linux.sh "$VERSION" x64
+
       # ============================ 上传 ============================
       - name: 计算 SHA256
         run: |
           cd dist
           ls -l CallFans-Lite-*
-          for f in CallFans-Lite-*.exe CallFans-Lite-*.dmg; do
+          for f in CallFans-Lite-*.exe CallFans-Lite-*.dmg CallFans-Lite-*.AppImage CallFans-Lite-*.deb; do
             [ -e "$f" ] || continue
             if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
           done
@@ -560,6 +598,8 @@ jobs:
           path: |
             dist/CallFans-Lite-*-mac-*.dmg
             dist/CallFans-Lite-*-win-*.exe
+            dist/CallFans-Lite-*-linux-*.AppImage
+            dist/CallFans-Lite-*-linux-*.deb
           retention-days: 14
           if-no-files-found: error
 
@@ -576,6 +616,8 @@ jobs:
           path: |
             dist/CallFans-Lite-*-mac-*.dmg
             dist/CallFans-Lite-*-win-*.exe
+            dist/CallFans-Lite-*-linux-*.AppImage
+            dist/CallFans-Lite-*-linux-*.deb
           retention-days: 14
           if-no-files-found: error
           overwrite: true
@@ -620,7 +662,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          for n in win-x64.exe win-arm64.exe mac-x64.dmg mac-arm64.dmg; do
+          for n in win-x64.exe win-arm64.exe mac-x64.dmg mac-arm64.dmg linux-x64.AppImage linux-x64.deb; do
             [ -f "CallFans-Lite-${VERSION}-${n}" ] || { echo "缺少 CallFans-Lite-${VERSION}-${n}"; exit 1; }
           done
           sha256sum CallFans-Lite-* > SHA256SUMS.txt

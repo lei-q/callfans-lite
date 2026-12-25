@@ -12,14 +12,17 @@ test('版本比较', () => {
   assert.equal(c.compareVersions('0.0.0-ci.5', '1.0.0'), -1);
 });
 
-const assets = ['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe', 'win-arm64.exe', 'SHA256SUMS.txt'].map((s) => ({ name: s === 'SHA256SUMS.txt' ? s : `CallFans-Lite-1.0.34-${s}`, browser_download_url: `https://x/${s}` }));
+const assets = ['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe', 'win-arm64.exe', 'linux-x64.AppImage', 'linux-x64.deb', 'SHA256SUMS.txt'].map((s) => ({ name: s === 'SHA256SUMS.txt' ? s : `CallFans-Lite-1.0.34-${s}`, browser_download_url: `https://x/${s}` }));
 
 test('按平台架构挑安装包', () => {
   assert.match(c.pickAssets(assets, 'darwin', 'arm64').installer.name, /mac-arm64\.dmg$/);
   assert.match(c.pickAssets(assets, 'darwin', 'x64').installer.name, /mac-x64\.dmg$/);
   assert.match(c.pickAssets(assets, 'win32', 'x64').installer.name, /win-x64\.exe$/);
   assert.match(c.pickAssets(assets, 'win32', 'arm64').installer.name, /win-arm64\.exe$/);
-  assert.equal(c.pickAssets(assets, 'linux', 'x64'), null);
+  assert.match(c.pickAssets(assets, 'linux', 'x64').installer.name, /linux-x64\.AppImage$/);
+  assert.match(c.pickAssets(assets, 'linux', 'x64', 'deb').installer.name, /linux-x64\.deb$/);
+  assert.equal(c.pickAssets(assets, 'linux', 'arm64'), null);
+  assert.equal(c.pickAssets(assets, 'freebsd', 'x64'), null);
   assert.equal(c.pickAssets(assets.slice(0, 1), 'win32', 'x64'), null);
   assert.equal(c.pickAssets(assets, 'darwin', 'arm64').sums.name, 'SHA256SUMS.txt');
 });
@@ -56,4 +59,12 @@ test('空闲需要连续两次', () => {
   assert.equal(g.feed(true), true);
   g.reset();
   assert.equal(g.feed(true), false);
+});
+
+test('安装包文件名按平台/包类型生成', () => {
+  assert.equal(c.installerFileName('1.2.3', 'darwin', 'arm64'), 'CallFans-Lite-1.2.3-mac-arm64.dmg');
+  assert.equal(c.installerFileName('1.2.3', 'win32', 'x64'), 'CallFans-Lite-1.2.3-win-x64.exe');
+  assert.equal(c.installerFileName('1.2.3', 'linux', 'x64'), 'CallFans-Lite-1.2.3-linux-x64.AppImage');
+  assert.equal(c.installerFileName('1.2.3', 'linux', 'x64', 'deb'), 'CallFans-Lite-1.2.3-linux-x64.deb');
+  assert.equal(c.installerFileName('1.2.3', 'freebsd', 'x64'), null);
 });

@@ -166,3 +166,81 @@ test('releases 列表跳过没有安装包的自动 Release，选最新的完整
   );
   assert.equal(releasesListUrl('http://127.0.0.1:123/feed'), 'http://127.0.0.1:123/feed');
 });
+
+test('Linux 更新包：AppImage / deb 按安装形态选择并校验', async () => {
+  const APPIMAGE = 'CallFans-Lite-1.0.99-linux-x64.AppImage';
+  const DEB = 'CallFans-Lite-1.0.99-linux-x64.deb';
+  const appBody = Buffer.alloc(2048, 3);
+  const debBody = Buffer.alloc(1024, 4);
+  const hashOf = (b) => crypto.createHash('sha256').update(b).digest('hex');
+  const srv = http.createServer((req, res) => {
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    if (req.url === '/feed') {
+      res.end(JSON.stringify({
+        tag_name: 'v1.0.99', body: '', assets: [
+          { name: APPIMAGE, size: appBody.length, browser_download_url: `${base}/dl/${APPIMAGE}` },
+          { name: DEB, size: debBody.length, browser_download_url: `${base}/dl/${DEB}` },
+          { name: 'SHA256SUMS.txt', browser_download_url: `${base}/dl/SHA256SUMS.txt` },
+        ],
+      }));
+    } else if (req.url === `/dl/${APPIMAGE}`) { res.setHeader('content-length', appBody.length); res.end(appBody); }
+    else if (req.url === `/dl/${DEB}`) { res.setHeader('content-length', debBody.length); res.end(debBody); }
+    else if (req.url === '/dl/SHA256SUMS.txt') res.end(`${hashOf(appBody)}  ${APPIMAGE}\n${hashOf(debBody)}  ${DEB}\n`);
+    else if (req.url === '/lite/update/idle') res.end(JSON.stringify({ idle: true }));
+    else { res.statusCode = 404; res.end(); }
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+
+  // AppImage：下载 AppImage，install 正常替换（应用会退出）
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cfupd-linux-'));
+  let installed = 0;
+  const u = createUpdater({
+    currentVersion: '1.0.33', platform: 'linux', arch: 'x64', linuxFlavor: 'appimage', home,
+    feedUrl: `http://127.0.0.1:${srv.address().port}/feed`, getPort: () => srv.address().port,
+    notify() {}, askInstall: async () => false,
+    install: async () => { installed++; },
+  });
+  const st = await u.check({ manual: true });
+  assert.equal(st.supported, true);
+  assert.equal(st.status, 'available');
+  assert.equal(st.latest, '1.0.99');
+  await u.download();
+  assert.ok(fs.existsSync(path.join(home, 'updates', APPIMAGE)));
+  assert.deepEqual(await u.installNow(), { ok: true });
+  assert.equal(installed, 1);
+  u.stop();
+
+  // deb：选择 deb 包；install 返回 { external: true }（系统安装器），状态回到 idle
+  const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cfupd-linux-deb-'));
+  const u2 = createUpdater({
+    currentVersion: '1.0.33', platform: 'linux', arch: 'x64', linuxFlavor: 'deb', home: home2,
+    feedUrl: `http://127.0.0.1:${srv.address().port}/feed`, getPort: () => srv.address().port,
+    notify() {}, askInstall: async () => false, install: async () => ({ external: true }),
+  });
+  await u2.check({ manual: true });
+  await u2.download();
+  assert.ok(fs.existsSync(path.join(home2, 'updates', DEB)));
+  assert.deepEqual(await u2.installNow(), { ok: true });
+  assert.equal(u2.getState().status, 'idle');
+  u2.stop();
+  srv.close();
+});
+
+test('立即安装失败时返回 install-failed（不再假报成功）', async () => {
+  const srv = await server();
+  const m = make(srv, { install: async () => { throw new Error('安装失败：权限不足'); } });
+  await m.u.check({ manual: true });
+  await m.u.download();
+  assert.deepEqual(await m.u.installNow(), { ok: false, reason: 'install-failed' });
+  assert.equal(m.u.getState().status, 'error');
+  assert.match(m.u.getState().error, /权限不足/);
+  m.u.stop(); srv.close();
+});
+
+test('fallbackRelease 支持 Linux AppImage 与 deb', () => {
+  const appimage = fallbackRelease('lei-q/callfans-lite', 'v1.0.99', 'linux', 'x64', 'appimage');
+  assert.equal(appimage.assets[0].name, 'CallFans-Lite-1.0.99-linux-x64.AppImage');
+  const deb = fallbackRelease('lei-q/callfans-lite', 'v1.0.99', 'linux', 'x64', 'deb');
+  assert.equal(deb.assets[0].name, 'CallFans-Lite-1.0.99-linux-x64.deb');
+  assert.equal(fallbackRelease('lei-q/callfans-lite', 'v1.0.99', 'freebsd', 'x64'), null);
+});

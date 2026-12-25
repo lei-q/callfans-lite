@@ -17,14 +17,26 @@ function compareVersions(a, b) {
   return 0;
 }
 
-/** 按平台/架构挑安装包与校验和文件。命名约定见 docs/CI-CD.md：CallFans-Lite-<版本>-<mac|win>-<x64|arm64>.<dmg|exe> */
-function pickAssets(assets, platform, arch) {
-  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : null;
+/** 平台/架构/包类型 → 安装包文件名（命名约定见 docs/CI-CD.md）。Linux 支持 AppImage（可自动替换）与 deb（交给系统安装器）。 */
+function installerFileName(version, platform, arch, flavor) {
+  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : platform === 'linux' ? 'linux' : null;
   if (!os) return null;
-  const ext = os === 'mac' ? 'dmg' : 'exe';
   const a = arch === 'arm64' ? 'arm64' : 'x64';
-  const re = new RegExp(`-${os}-${a}\\.${ext}$`);
-  const installer = (assets || []).find((x) => re.test(x.name || ''));
+  let ext;
+  if (os === 'mac') ext = 'dmg';
+  else if (os === 'win') ext = 'exe';
+  else ext = flavor === 'deb' ? 'deb' : 'AppImage';
+  return `CallFans-Lite-${version}-${os}-${a}.${ext}`;
+}
+
+/** 按平台/架构/包类型挑安装包与校验和文件。Linux 默认挑 AppImage；flavor='deb' 时挑 deb。 */
+function pickAssets(assets, platform, arch, flavor) {
+  const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : platform === 'linux' ? 'linux' : null;
+  if (!os) return null;
+  const a = arch === 'arm64' ? 'arm64' : 'x64';
+  const ext = os === 'mac' ? 'dmg' : os === 'win' ? 'exe' : (flavor === 'deb' ? 'deb' : 'AppImage');
+  const suffix = `-${os}-${a}.${ext}`;
+  const installer = (assets || []).find((x) => String(x.name || '').endsWith(suffix));
   const sums = (assets || []).find((x) => x.name === 'SHA256SUMS.txt');
   return installer ? { installer, sums: sums || null } : null;
 }
@@ -63,4 +75,4 @@ function createIdleGate(required = 2) {
   };
 }
 
-module.exports = { DAY_MS, compareVersions, createIdleGate, isTrustedUrl, parseSums, parseVersion, pickAssets, shouldAutoCheck };
+module.exports = { DAY_MS, compareVersions, createIdleGate, installerFileName, isTrustedUrl, parseSums, parseVersion, pickAssets, shouldAutoCheck };

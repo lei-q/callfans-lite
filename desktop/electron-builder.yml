@@ -1,4 +1,7 @@
-# Windows 安装包（NSIS）配置，由 scripts/package-desktop-win.ps1 调用（macOS 用 scripts/package-desktop-mac.sh，不走 electron-builder）。
+# Windows 安装包（NSIS）与 Linux（AppImage + deb）配置：
+#   - Windows 由 scripts/package-desktop-win.ps1 调用
+#   - Linux   由 scripts/package-desktop-linux.sh 调用
+#   - macOS   用 scripts/package-desktop-mac.sh，不走 electron-builder
 # 目标架构由命令行 --x64 / --arm64 决定；版本由 -c.extraMetadata.version 注入。
 # CALLFANS_STAGE 环境变量 = 预先准备好的后端目录（含 runtime/ 精简 JRE、callfans-lite.jar、redis-server.exe），
 # 安装后位于 <安装目录>\resources\backend\，与 main.js 里 resPath('runtime','bin','java.exe') 等一致。
@@ -45,3 +48,28 @@ nsis:
   language: "2052"                         # 简体中文安装向导
   differentialPackage: false
   include: build/installer.nsh              # 重建快捷方式并直接启动新版 exe，避免旧快捷方式失效弹窗
+
+
+# Linux 包（x64）：AppImage 支持应用内自动替换更新；deb 交给系统安装器
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  icon: build/icon.png
+  category: Utility
+  synopsis: CallFans Lite
+  description: CallFans Lite 桌面版（内置后端、JRE 与 Redis）
+  maintainer: CallFans
+  vendor: CallFans
+  executableName: callfans-lite
+  artifactName: CallFans-Lite-${version}-linux-${arch}.${ext}
+  desktop:
+    Name: CallFans Lite
+    Comment: CallFans Lite 桌面版
+appImage:
+  artifactName: CallFans-Lite-${version}-linux-${arch}.AppImage
+deb:
+  packageName: callfans-lite
+  artifactName: CallFans-Lite-${version}-linux-${arch}.deb

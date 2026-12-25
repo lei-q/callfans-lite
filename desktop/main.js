@@ -161,9 +161,23 @@ function stopBackend() {
   return new Promise((resolve) => {
     const b = backend;
     if (!b) return resolve();
-    const kill = setTimeout(() => { try { b.kill('SIGKILL'); } catch { /* 已退出 */ } }, 20000);
-    b.once('exit', () => { clearTimeout(kill); resolve(); });
-    try { IS_WIN ? spawn('taskkill', ['/pid', String(b.pid), '/T'], HIDE_CONSOLE) : b.kill('SIGTERM'); } catch { resolve(); }
+    let forceTimer = null;
+    const done = () => { clearTimeout(kill); clearTimeout(forceTimer); resolve(); };
+    const kill = setTimeout(() => {
+      try { b.kill('SIGKILL'); } catch { /* 已退出 */ }
+      if (IS_WIN) { try { spawn('taskkill', ['/pid', String(b.pid), '/T', '/F'], HIDE_CONSOLE); } catch { /* 已退出 */ } }
+    }, 20000);
+    b.once('exit', done);
+    if (IS_WIN) {
+      // 先尝试普通结束；Windows 控制台子进程可能不响应，3 秒后强制结束整棵进程树（含 redis-server / 流媒体 node），
+      // 否则自动更新时安装目录里的 redis-server.exe 被占用会导致静默安装失败。
+      try { spawn('taskkill', ['/pid', String(b.pid), '/T'], HIDE_CONSOLE); } catch { /* 忽略 */ }
+      forceTimer = setTimeout(() => {
+        try { spawn('taskkill', ['/pid', String(b.pid), '/T', '/F'], HIDE_CONSOLE); } catch { /* 已退出 */ }
+      }, 3000);
+    } else {
+      try { b.kill('SIGTERM'); } catch { done(); }
+    }
   });
 }
 
@@ -349,41 +363,166 @@ ipcMain.handle('callfans:restart-backend', (e) => {
 
 // ---------------------------------------------------------------- 自动更新
 // 每天检测一次新版本（GitHub Release）；有新版本在界面提示，用户点下载后校验哈希，等没有任务执行时再询问并安装。
+const UPDATE_LOG = path.join(LOG_DIR, 'update-install.log');
+function updateLog(line) {
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    fs.appendFileSync(UPDATE_LOG, `${new Date().toISOString()} [${process.platform}] ${line}\n`);
+  } catch { /* 日志失败不影响主流程 */ }
+}
+function validInstaller(p) {
+  try {
+    const st = fs.statSync(p);
+    return st.isFile() && st.size > 0;
+  } catch { return false; }
+}
+
+function scriptHeader(logPath, title) {
+  return [
+    '#!/bin/bash',
+    'PID="$1"; PKG="$2"; CUR="$3"; LOG="$4"',
+    `log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') ${title} $*" >> "$LOG" 2>/dev/null || true; }`,
+    'log "等待旧进程退出 PID=$PID"',
+    'i=0; while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 180 ]; do sleep 1; i=$((i+1)); done',
+    'sleep 1',
+  ];
+}
+
 function installUpdate(installerPath) {
   return new Promise((resolve, reject) => {
+    if (!validInstaller(installerPath)) {
+      return reject(new Error('安装包不存在或不完整，请重新下载'));
+    }
+    const launch = (cmd, args, opts, label, external = false) => {
+      let settled = false;
+      let child;
+      try {
+        child = spawn(cmd, args, { detached: true, stdio: 'ignore', ...opts });
+      } catch (e) {
+        updateLog(`${label}启动异常：${e.message}`);
+        return reject(new Error(`${label}启动失败：${e.message}`));
+      }
+      child.once('error', (e) => {
+        if (settled) return;
+        settled = true;
+        updateLog(`${label}启动失败：${e.message}`);
+        reject(new Error(`${label}启动失败：${e.message}`));
+      });
+      child.once('spawn', () => {
+        if (settled) return;
+        settled = true;
+        child.unref();
+        updateLog(`${label}已启动，安装包=${installerPath}`);
+        if (external) return resolve({ external: true });
+        resolve();
+        quitApp();
+      });
+    };
+
     if (process.platform === 'darwin') {
       const appBundle = path.resolve(process.execPath, '..', '..', '..');
       if (!appBundle.endsWith('.app')) return reject(new Error('当前不是安装版，无法自动安装'));
+      if (appBundle.startsWith('/Volumes/')) {
+        return reject(new Error('正在从安装镜像运行，请先把 CallFans Lite 拖到“应用程序”后再更新'));
+      }
+      try { fs.accessSync(path.dirname(appBundle), fs.constants.W_OK); }
+      catch { return reject(new Error('当前用户没有权限替换应用程序目录，请将应用放入“应用程序”后重试')); }
       const script = path.join(os.tmpdir(), `callfans-update-${process.pid}.sh`);
-      fs.writeFileSync(script, [
-        '#!/bin/bash',
-        'PID="$1"; DMG="$2"; APP="$3"',
-        'while kill -0 "$PID" 2>/dev/null; do sleep 1; done',
+      const lines = scriptHeader(UPDATE_LOG, '[mac]').concat([
         'MNT="$(mktemp -d /tmp/callfans-upd.XXXXXX)"',
-        'hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null || { open "$APP"; exit 1; }',
-        'SRC="$(ls -d "$MNT"/*.app | head -1)"',
-        'BAK="$APP.update-backup"',
+        'cleanup(){ hdiutil detach "$MNT" -quiet -force >/dev/null 2>&1 || true; rm -rf "$MNT"; }',
+        'trap cleanup EXIT',
+        'if ! hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$PKG" >/dev/null; then log "挂载 dmg 失败"; open "$CUR"; exit 1; fi',
+        'SRC="$(ls -d "$MNT"/*.app 2>/dev/null | head -1)"',
+        'if [ -z "$SRC" ] || [ ! -d "$SRC" ]; then log "dmg 中未找到 .app"; open "$CUR"; exit 1; fi',
+        'BAK="$CUR.update-backup"',
         'rm -rf "$BAK"',
-        'if mv "$APP" "$BAK" && ditto "$SRC" "$APP" && codesign --verify --deep --strict "$APP"; then rm -rf "$BAK"; else rm -rf "$APP"; mv "$BAK" "$APP"; fi',
-        'hdiutil detach "$MNT" -quiet; rm -rf "$MNT" "$0"',
-        'open "$APP"',
-      ].join('\n'), { mode: 0o700 });
-      spawn('/bin/bash', [script, String(process.pid), installerPath, appBundle], { detached: true, stdio: 'ignore' }).unref();
-    } else if (IS_WIN) {
-      // 应用退出后再静默运行安装程序（NSIS 安装完会自动启动应用）
-      spawn('cmd.exe', ['/c', `ping 127.0.0.1 -n 5 >nul & "${installerPath}" /S`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    } else {
-      return reject(new Error('当前系统不支持自动安装'));
+        'if ! mv "$CUR" "$BAK"; then log "备份旧应用失败：$CUR"; open "$CUR"; exit 1; fi',
+        'ok=0',
+        'if ditto "$SRC" "$CUR"; then',
+        '  xattr -dr com.apple.quarantine "$CUR" >/dev/null 2>&1 || true',
+        '  if codesign --verify --deep --strict "$CUR" >/dev/null 2>&1; then ok=1; fi',
+        'fi',
+        'if [ "$ok" = "1" ]; then log "替换成功"; rm -rf "$BAK"; else log "替换或签名校验失败，回滚旧版本"; rm -rf "$CUR"; mv "$BAK" "$CUR"; fi',
+        'cleanup',
+        'trap - EXIT',
+        'rm -f "$0"',
+        'open "$CUR"',
+      ]);
+      try { fs.writeFileSync(script, lines.join('\n'), { mode: 0o700 }); }
+      catch (e) { return reject(new Error(`写入更新脚本失败：${e.message}`)); }
+      updateLog(`准备替换 app=${appBundle}`);
+      return launch('/bin/bash', [script, String(process.pid), installerPath, appBundle, UPDATE_LOG], {}, '更新脚本');
     }
-    resolve();
-    quitApp();
+
+    if (IS_WIN) {
+      // 应用退出后由 PowerShell 等待旧进程结束，再静默运行 NSIS 安装程序。
+      // assisted installer（oneClick=false）静默安装只有传 --force-run 才会在装完后启动新版本。
+      const script = path.join(os.tmpdir(), `callfans-update-${process.pid}.ps1`);
+      const ps = [
+        'param([int]$OldPid,[string]$Pkg,[string]$LogPath)',
+        'function Write-Log([string]$m) { try { Add-Content -LiteralPath $LogPath -Value ("{0} {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $m) -Encoding UTF8 } catch {} }',
+        'Write-Log "[win] 等待旧进程退出 PID=$OldPid"',
+        '$deadline = (Get-Date).AddSeconds(180)',
+        'while ((Get-Process -Id $OldPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }',
+        'Start-Sleep -Seconds 2',
+        'Write-Log "[win] 静默安装：$Pkg"',
+        'try {',
+        '  $p = Start-Process -FilePath $Pkg -ArgumentList "/S","--force-run" -PassThru -Wait',
+        '  Write-Log "[win] 安装程序退出码=$($p.ExitCode)"',
+        '} catch {',
+        '  Write-Log "[win] 启动安装程序失败：$($_.Exception.Message)"',
+        '}',
+      ];
+      try { fs.writeFileSync(script, ps.join('\r\n'), { mode: 0o600 }); }
+      catch (e) { return reject(new Error(`写入更新脚本失败：${e.message}`)); }
+      return launch('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+        '-File', script, String(process.pid), installerPath, UPDATE_LOG,
+      ], { windowsHide: true }, '更新脚本');
+    }
+
+    if (process.platform === 'linux') {
+      if (/\.deb$/i.test(installerPath)) {
+        // deb 包交给系统安装器（会弹权限认证），不替用户提权，也不退出当前应用
+        updateLog(`[linux] 打开 deb 安装包：${installerPath}`);
+        return launch('xdg-open', [installerPath], {}, '系统安装器', true);
+      }
+      const current = process.env.APPIMAGE;
+      if (!current) {
+        return reject(new Error('当前不是 AppImage 安装版，无法自动安装；请下载新安装包手动安装'));
+      }
+      try { fs.accessSync(path.dirname(current), fs.constants.W_OK); }
+      catch { return reject(new Error('当前 AppImage 所在目录不可写，请移到用户目录后重试')); }
+      const script = path.join(os.tmpdir(), `callfans-update-${process.pid}.sh`);
+      const lines = scriptHeader(UPDATE_LOG, '[linux]').concat([
+        'if ! chmod +x "$PKG"; then log "chmod 更新包失败"; exit 1; fi',
+        'DIR="$(dirname "$CUR")"',
+        'TMP="$DIR/.callfans-update-$$.AppImage"',
+        'if ! cp -f "$PKG" "$TMP" || ! chmod +x "$TMP"; then log "复制新包失败：$TMP"; rm -f "$TMP"; exit 1; fi',
+        'if mv -f "$TMP" "$CUR"; then log "替换成功：$CUR"; else log "替换失败：$CUR"; rm -f "$TMP"; fi',
+        'rm -f "$0"',
+        'nohup "$CUR" >/dev/null 2>&1 &',
+        'log "已重新启动：$CUR"',
+      ]);
+      try { fs.writeFileSync(script, lines.join('\n'), { mode: 0o700 }); }
+      catch (e) { return reject(new Error(`写入更新脚本失败：${e.message}`)); }
+      updateLog(`[linux] 准备替换 AppImage=${current}`);
+      return launch('/bin/bash', [script, String(process.pid), installerPath, current, UPDATE_LOG], {}, '更新脚本');
+    }
+
+    return reject(new Error('当前系统不支持自动安装'));
   });
 }
 
+const linuxFlavor = process.platform === 'linux'
+  ? (process.env.APPIMAGE ? 'appimage' : (app.isPackaged ? 'deb' : 'appimage'))
+  : undefined;
 const updater = createUpdater({
   currentVersion: app.getVersion(),
   platform: process.platform,
   arch: process.arch,
+  linuxFlavor,
   home: HOME,
   getPort: () => port,
   notify: (st) => { if (win && !win.isDestroyed()) win.webContents.send('callfans:update', st); },

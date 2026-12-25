@@ -826,7 +826,7 @@ open "$APP"
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            let cmd = format!("ping 127.0.0.1 -n 5 >nul & \"{}\" /S", installer.display());
+            let cmd = format!("ping 127.0.0.1 -n 5 >nul & \"{}\" /S --force-run", installer.display());
             Command::new("cmd.exe").args(["/c", &cmd])
                 .creation_flags(CREATE_NO_WINDOW)
                 .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
