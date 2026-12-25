@@ -59,18 +59,15 @@ wait_backend() {
 
 kill_app_tree() {
   local exe="$1" pid="${2:-}"
-  # AppImage extract-and-run 会 exec 到临时目录里的另一个可执行文件，所以同时按进程名/backend 路径清理
-  pkill -TERM -f "$exe" 2>/dev/null || true
-  pkill -TERM -f 'callfans-lite' 2>/dev/null || true
-  pkill -TERM -f 'resources/backend/callfans-lite.jar' 2>/dev/null || true
-  pkill -TERM -f 'resources/backend/redis-server' 2>/dev/null || true
-  pkill -TERM -f 'resources/backend/streaming-server/app.mjs' 2>/dev/null || true
+  # AppImage extract-and-run 会 exec 到临时目录里的另一个可执行文件，所以同时按进程名/临时目录路径清理；
+  # 注意不能用宽泛的 pkill -f callfans-lite：runner 工作目录本身包含 callfans-lite，会误杀本脚本。
+  local patterns=("$exe" 'appimage_extracted_.*/callfans-lite' 'resources/backend/callfans-lite.jar' 'resources/backend/redis-server' 'resources/backend/streaming-server/app.mjs')
+  local pat
+  for pat in "${patterns[@]}"; do pkill -TERM -f "$pat" 2>/dev/null || true; done
+  pkill -TERM -x callfans-lite 2>/dev/null || true
   sleep 1
-  pkill -KILL -f "$exe" 2>/dev/null || true
-  pkill -KILL -f 'callfans-lite' 2>/dev/null || true
-  pkill -KILL -f 'resources/backend/callfans-lite.jar' 2>/dev/null || true
-  pkill -KILL -f 'resources/backend/redis-server' 2>/dev/null || true
-  pkill -KILL -f 'resources/backend/streaming-server/app.mjs' 2>/dev/null || true
+  for pat in "${patterns[@]}"; do pkill -KILL -f "$pat" 2>/dev/null || true; done
+  pkill -KILL -x callfans-lite 2>/dev/null || true
   pkill -KILL -f 'Xvfb' 2>/dev/null || true
   if [ -n "$pid" ]; then kill -KILL "$pid" 2>/dev/null || true; fi
 }
