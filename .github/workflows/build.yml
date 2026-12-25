@@ -289,7 +289,8 @@ jobs:
 
       - uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          # 统一用 Azul Zulu：Temurin 依赖的 api.adoptium.net 故障时 setup-java 会直接失败
+          distribution: zulu
           java-version: '17'
           architecture: x64
 
@@ -429,7 +430,7 @@ jobs:
           path: backend/admin/target
 
       # ---- JDK：架构必须与「运行 jlink 的机器/目标」匹配
-      # Windows arm64 用 Azul Zulu（Temurin 17 没有 Windows aarch64 构建）；其余用 Temurin
+      # 全部用 Azul Zulu（支持五平台含 Windows arm64）；不依赖 api.adoptium.net，避免其故障导致 CI 失败
       - name: JDK（交叉打包时：目标 arm64 JDK，只取其 jmods）
         id: jdk_target
         if: matrix.family == 'win' && matrix.arch == 'arm64' && runner.arch == 'X64'
@@ -443,7 +444,7 @@ jobs:
         id: jdk_host
         uses: actions/setup-java@v5
         with:
-          distribution: ${{ (matrix.family == 'win' && matrix.arch == 'arm64') && 'zulu' || 'temurin' }}
+          distribution: zulu
           java-version: '17'
           architecture: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x64' }}
 
