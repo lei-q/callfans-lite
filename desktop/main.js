@@ -9,6 +9,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { createUpdater } = require('./updater');
+const { buildWindowsUpdateCommand } = require('./updater-win');
 const { resolveHome } = require('./home-dir');
 
 const PREFERRED_PORT = 13200;
@@ -457,29 +458,21 @@ function installUpdate(installerPath) {
 
     if (IS_WIN) {
       // 应用退出后由 PowerShell 等待旧进程结束，再静默运行 NSIS 安装程序。
-      // assisted installer（oneClick=false）静默安装只有传 --force-run 才会在装完后启动新版本。
-      const script = path.join(os.tmpdir(), `callfans-update-${process.pid}.ps1`);
-      const ps = [
-        'param([int]$OldPid,[string]$Pkg,[string]$LogPath)',
-        'function Write-Log([string]$m) { try { Add-Content -LiteralPath $LogPath -Value ("{0} {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $m) -Encoding UTF8 } catch {} }',
-        'Write-Log "[win] 等待旧进程退出 PID=$OldPid"',
-        '$deadline = (Get-Date).AddSeconds(180)',
-        'while ((Get-Process -Id $OldPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }',
-        'Start-Sleep -Seconds 2',
-        'Write-Log "[win] 静默安装：$Pkg"',
-        'try {',
-        '  $p = Start-Process -FilePath $Pkg -ArgumentList "/S","--force-run" -PassThru -Wait',
-        '  Write-Log "[win] 安装程序退出码=$($p.ExitCode)"',
-        '} catch {',
-        '  Write-Log "[win] 启动安装程序失败：$($_.Exception.Message)"',
-        '}',
-      ];
-      try { fs.writeFileSync(script, ps.join('\r\n'), { mode: 0o600 }); }
-      catch (e) { return reject(new Error(`写入更新脚本失败：${e.message}`)); }
-      return launch('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-        '-File', script, String(process.pid), installerPath, UPDATE_LOG,
-      ], { windowsHide: true }, '更新脚本');
+      // 使用 -EncodedCommand（UTF-16LE）+ 环境变量传参：避免中文 Windows 按 ANSI 读取
+      // .ps1 导致乱码/解析失败，也避免安装包路径含空格时命令行引用出错。
+      // assisted installer（oneClick=false）静默升级必须带 --updated --force-run。
+      try {
+        const cmd = buildWindowsUpdateCommand({
+          installerPath,
+          oldPid: process.pid,
+          logPath: UPDATE_LOG,
+          appExe: process.execPath,
+        });
+        updateLog('[win] 准备启动更新脚本');
+        return launch(cmd.command, cmd.args, { windowsHide: true, env: cmd.env }, '更新脚本');
+      } catch (e) {
+        return reject(new Error(`准备更新脚本失败：${e.message}`));
+      }
     }
 
     if (process.platform === 'linux') {

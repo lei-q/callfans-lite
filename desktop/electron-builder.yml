@@ -19,6 +19,7 @@ files:
   - updater.js
   - updater-core.js
   - updater-download.js
+  - updater-win.js
   - home-dir.js
   - package.json
   - build/icon.png
