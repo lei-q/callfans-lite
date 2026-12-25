@@ -254,20 +254,11 @@ public class LiteEnvService {
                     PythonRuntimeInstaller.WHEEL_RESOURCE_PATTERN + " 对应平台文件）");
         }
         j.add("安装内置框架 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "（" + wheel.getFileName() + "）及依赖…");
-        // 已有环境里装的是同版本旧 wheel（缺少 OCR 子进程隔离修复）时，pip 会认为已满足而跳过安装；
-        // 这里仅在缺少隔离文件时用 --force-reinstall --no-deps 替换框架本体（第三方依赖已存在，无需重装）。
-        boolean forceFrameworkReinstall = !createdVenv && !PythonRuntimeInstaller.installedHasOcrIsolation(home);
         boolean ok = false;
         for (String index : PythonRuntimeInstaller.pipIndexes(source)) {
             j.add("pip 安装内置 wheel 及依赖（pip 源：" + index + "）…");
-            List<String> pipCmd = new ArrayList<>(List.of(py.toString(), "-m", "pip", "install",
-                    "--disable-pip-version-check", "--no-input", "--progress-bar", "off", "--upgrade"));
-            if (forceFrameworkReinstall) {
-                pipCmd.add("--force-reinstall");
-                pipCmd.add("--no-deps");
-            }
-            pipCmd.add("-i"); pipCmd.add(index); pipCmd.add(wheel.toString());
-            int rc = run(j, 2400, runtime, pipCmd.toArray(String[]::new));
+            int rc = run(j, 2400, runtime, py.toString(), "-m", "pip", "install", "--disable-pip-version-check",
+                    "--no-input", "--progress-bar", "off", "--upgrade", "-i", index, wheel.toString());
             if (rc == 0) { ok = true; break; }
             j.add("这个 pip 源失败了，换下一个…");
         }
@@ -282,10 +273,6 @@ public class LiteEnvService {
         if (check != 0) {
             if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
             throw new IllegalStateException("安装完成但无法导入 sma_autoui " + want + "（详见日志）");
-        }
-        if (!PythonRuntimeInstaller.installedHasOcrIsolation(home)) {
-            if (createdVenv) PythonRuntimeInstaller.deleteRecursively(venv);
-            throw new IllegalStateException("安装的内置 wheel 缺少 OCR 子进程隔离文件（vision/ocr_worker.py），请使用最新安装包");
         }
         j.add("Python 脚本环境已安装（sma-autoui " + want + "）：" + py);
     }

@@ -164,8 +164,8 @@ public final class PythonRuntimeInstaller {
         return null;
     }
 
-    /** 虚拟环境的 site-packages 目录（Windows 在 Lib/，POSIX 在 lib/pythonX.Y/）。 */
-    static List<Path> sitePackageDirs(Path home) {
+    /** 当前虚拟环境里已安装的 sma-autoui 版本（读 dist-info/METADATA；没装返回 null）。 */
+    public static String installedSmaAutouiVersion(Path home) {
         Path venv = home.resolve("runtime").resolve("py");
         List<Path> siteDirs = new ArrayList<>();
         siteDirs.add(venv.resolve("Lib").resolve("site-packages"));
@@ -175,25 +175,6 @@ public final class PythonRuntimeInstaller {
                 s.filter(Files::isDirectory).forEach(p -> siteDirs.add(p.resolve("site-packages")));
             } catch (IOException ignored) { }
         }
-        return siteDirs;
-    }
-
-    /**
-     * 已安装的框架是否包含 OCR 独立子进程隔离修复（vision/ocr_worker.py 纯 Python 源码）。
-     * 旧 wheel 没有这个文件，不能抵御 RapidOCR/ONNX Runtime 原生访问冲突崩溃。
-     */
-    public static boolean installedHasOcrIsolation(Path home) {
-        for (Path site : sitePackageDirs(home)) {
-            if (Files.isRegularFile(site.resolve("sma_autoui").resolve("vision").resolve("ocr_worker.py"))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** 当前虚拟环境里已安装的 sma-autoui 版本（读 dist-info/METADATA；没装返回 null）。 */
-    public static String installedSmaAutouiVersion(Path home) {
-        List<Path> siteDirs = sitePackageDirs(home);
         for (Path site : siteDirs) {
             if (!Files.isDirectory(site)) continue;
             try (Stream<Path> s = Files.list(site)) {
