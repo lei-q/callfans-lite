@@ -27,8 +27,12 @@ import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -136,6 +140,44 @@ class SystemTaskServiceImplCloudAdbTest {
             // 素材推送改到设备就绪后由 pushMaterialToDevice 走云平台，见下面那条用例
             assertEquals(List.of(RPA_ADDRESS), body.getPhones_run());
             execLocal.verify(() -> ExecLocal.execCommand(any(AdbCmd.class)), never());
+        }
+    }
+
+    @Test
+    @DisplayName("历史表单字段配置 Base64 时，下发给 RPA 的参数仍是中文原文")
+    void shouldNotBase64EncodeFormVariables() {
+        MobileDevice device = new MobileDevice();
+        device.setId(1L);
+        device.setArmId(ARM_ID);
+        device.setIsRealPhone(Boolean.TRUE.toString());
+        device.setSerialNumber("emulator-5554");
+        when(mobileDeviceService.getById(DEVICE_ID)).thenReturn(device);
+        when(localAdbGuard.localAdbForbidden(any())).thenReturn(false);
+
+        DynamicForm form = form(MobileTaskCategory.FT);
+        Map<String, Object> textField = new HashMap<>();
+        textField.put("prop", "text");
+        textField.put("encoding", "BASE64");
+        Map<String, Object> contentField = new HashMap<>();
+        contentField.put("prop", "content");
+        contentField.put("encoding", "BASE64");
+        form.setForm(List.of(textField, contentField));
+
+        String title = "秋季三套通勤穿搭";
+        String content = "第一行\n#通勤穿搭 @小助手";
+        TaskDTO task = new TaskDTO();
+        task.put("text", title);
+        task.put("content", content);
+
+        try (MockedStatic<ExecLocal> execLocal = mockStatic(ExecLocal.class)) {
+            RunJobBody body = service.createRunJobBody(DEVICE_ID, form, task, new SystemTask());
+            Map<String, String> vars = new LinkedHashMap<>();
+            body.getVariables().forEach(v -> vars.put(v.getName(), v.getValue()));
+
+            assertEquals(title, vars.get("text"));
+            assertEquals(content, vars.get("content"));
+            String encoded = Base64.getEncoder().encodeToString(title.getBytes(StandardCharsets.UTF_8));
+            assertTrue(!vars.get("text").equals(encoded), "不能再把中文标题编码成 Base64");
         }
     }
 

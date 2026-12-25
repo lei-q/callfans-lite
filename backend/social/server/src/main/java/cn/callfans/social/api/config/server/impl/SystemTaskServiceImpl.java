@@ -23,7 +23,6 @@ import cn.callfans.mobile.server.impl.device.cloud.vo.CloudMaterialFile;
 import cn.callfans.social.api.config.api.dto.forest.body.RunJobBody;
 import cn.callfans.social.api.config.api.dto.task.*;
 import cn.callfans.social.api.config.api.entities.*;
-import cn.callfans.social.api.config.api.enums.EncodingEnum;
 import cn.callfans.social.api.config.api.enums.MobileTaskCategory;
 import cn.callfans.social.api.config.api.enums.ScriptPriorityEnum;
 import cn.callfans.social.api.config.api.enums.TaskStatusEnum;
@@ -1378,27 +1377,14 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 }
             }
             if (EmptyUtil.isNotNullOrEmpty(value)) {
-                // 处理Base64编码的参数
-                String finalValue = String.valueOf(value);
-                if (EncodingEnum.BASE64.name().equals(entries.getStr("encoding"))) {
-                    // 如果是Base64参数 则进行Base64编码
-                    String valueToDecode = String.valueOf(value);
-                    if (StrUtil.isNotBlank(valueToDecode)) {
-                        try {
-                            // 进行Base64编码
-                            finalValue = Base64.getEncoder().encodeToString(valueToDecode.getBytes());
-                        } catch (Exception e) {
-                            log.warn("Base64编码失败，使用原始值: {}", valueToDecode, e);
-                        }
-                    }
-                }
-
-                String finalValue1 = finalValue;
+                // 直接下发原始值：当前脚本（sma_autoui master）以及旧 RPA 都不再解码 Base64，
+                // 这里若再按历史表单配置编码，会把中文标题/正文变成 dGVzdA== 这类乱码。
+                String rawValue = String.valueOf(value);
                 runJobBody.addVar(var -> var.id("")
                         .name(prop)
                         .cuser("")
                         .scope("flow")
-                        .value(finalValue1)
+                        .value(rawValue)
                         .visible("yes")
                         .dataType("string")
                         .job_editable(true)
@@ -1432,7 +1418,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
             }
             if (StrUtil.isBlank(entries.getStr("encoding"))) {
                 // 设置编码为常规
-                entries.set("encoding", EncodingEnum.routine);
+                entries.set("encoding", "routine");
             }
         });
 
@@ -1937,21 +1923,16 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         runJobBody.setPhones_run(Collections.singletonList(deviceIp));
         Map<String, Object> dataMap = new LinkedHashMap<>();
 
-        // 获取表单配置信息，用于判断字段编码类型和确定哪些字段需要传递给RPA
+        // 获取表单配置信息，确定哪些字段需要传递给 RPA
         List<Map<String, Object>> formConfig = dynamicForm.getForm();
-        Map<String, String> fieldEncodingMap = new HashMap<>();
         Set<String> formFieldNames = new HashSet<>(); // 存储表单字段名
 
         if (formConfig != null) {
             formConfig.forEach(fieldConfig -> {
                 JSONObject fieldObj = JSONUtil.parseObj(fieldConfig);
                 String prop = fieldObj.getStr("prop");
-                String encoding = fieldObj.getStr("encoding");
                 if (prop != null) {
                     formFieldNames.add(prop); // 收集表单字段名
-                    if (encoding != null) {
-                        fieldEncodingMap.put(prop, encoding);
-                    }
                 }
             });
         }
@@ -1983,29 +1964,13 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 }
             }
 
-            // 处理Base64编码的参数
-            String finalValue = String.valueOf(effectiveValue);
-            // 从字段编码映射中获取该字段的编码类型
-            String fieldEncoding = fieldEncodingMap.get(key);
-            if (EncodingEnum.BASE64.name().equals(fieldEncoding)) {
-                // 如果是Base64参数 则进行Base64编码
-                String valueToDecode = String.valueOf(effectiveValue);
-                if (StrUtil.isNotBlank(valueToDecode)) {
-                    try {
-                        // 进行Base64编码
-                        finalValue = Base64.getEncoder().encodeToString(valueToDecode.getBytes());
-                    } catch (Exception e) {
-                        log.warn("Base64编码失败，使用原始值: {}", valueToDecode, e);
-                    }
-                }
-            }
-
-            String finalValue1 = finalValue;
+            // 直接下发原始值，避免中文参数被历史表单的 BASE64 配置编码成乱码
+            String rawValue = String.valueOf(effectiveValue);
             runJobBody.addVar(var -> var.id("")
                     .name(key)
                     .cuser("")
                     .scope("flow")
-                    .value(String.valueOf(finalValue1))
+                    .value(rawValue)
                     .visible("yes")
                     .dataType("string")
                     .job_editable(true)
