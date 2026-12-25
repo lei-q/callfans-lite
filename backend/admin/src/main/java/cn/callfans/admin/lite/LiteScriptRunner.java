@@ -8,6 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.context.event.EventListener;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 
 import jakarta.annotation.PreDestroy;
 import java.io.*;
@@ -148,6 +150,8 @@ public class LiteScriptRunner {
             if (!PythonRuntimeInstaller.SMA_AUTOUI_VERSION.equals(current))
                 return "Python 运行环境框架版本不匹配（当前 " + (current == null ? "未安装" : current)
                         + "，需要 sma-autoui " + PythonRuntimeInstaller.SMA_AUTOUI_VERSION + "），请重新安装运行环境";
+            if (!PythonRuntimeInstaller.installedHasOcrIsolation(home))
+                return "Python 运行环境框架版本过旧（缺少 OCR 独立进程隔离修复），请重新安装运行环境";
         }
         return "";
     }
@@ -539,9 +543,62 @@ public class LiteScriptRunner {
         } catch (Exception e) { return "adb 连接异常：" + e.getMessage(); }
     }
 
+    /**
+     * 启动后自动把旧版内置框架 wheel 替换为带 OCR 子进程隔离的新 wheel（同版本 pip 不会自动重装）。
+     * 仅在已有虚拟环境、版本号匹配但缺少 vision/ocr_worker.py 时执行，离线使用安装包内置 wheel，无需网络。
+     */
+    private volatile Thread frameworkUpgradeThread;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void upgradeBundledFrameworkIfNeeded() {
+        Thread th = new Thread(() -> {
+            try {
+                if (scriptHome != null) return;
+                if (PythonRuntimeInstaller.venvPython(home) == null) return;
+                if (!PythonRuntimeInstaller.SMA_AUTOUI_VERSION.equals(PythonRuntimeInstaller.installedSmaAutouiVersion(home))) return;
+                if (PythonRuntimeInstaller.installedHasOcrIsolation(home)) return;
+                synchronized (LiteScriptRunner.class) {
+                    if (PythonRuntimeInstaller.installedHasOcrIsolation(home)) return;
+                    boolean anyRunning = jobs.values().stream()
+                            .flatMap(j -> j.tasks.stream())
+                            .anyMatch(x -> "Running".equals(x.state) || "Waiting".equals(x.state));
+                    if (anyRunning) return;
+                    PythonRuntimeInstaller.Target target = PythonRuntimeInstaller.target();
+                    if (target == null) return;
+                    Path wheel = PythonRuntimeInstaller.releaseBundledWheel(home, target);
+                    Path py = PythonRuntimeInstaller.venvPython(home);
+                    if (wheel == null || py == null) return;
+                    ProcessBuilder pb = new ProcessBuilder(py.toString(), "-m", "pip", "install",
+                            "--disable-pip-version-check", "--no-input", "--progress-bar", "off",
+                            "--force-reinstall", "--no-deps", wheel.toString())
+                            .directory(home.resolve("runtime").toFile()).redirectErrorStream(true);
+                    Process p = pb.start();
+                    String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    boolean done = p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS);
+                    if (!done) p.destroyForcibly();
+                    if (done && p.exitValue() == 0 && PythonRuntimeInstaller.installedHasOcrIsolation(home)) {
+                        log.info("Python 运行环境框架已自动升级（OCR 子进程隔离）");
+                    } else {
+                        log.warn("自动升级 Python 运行环境框架失败：{}", out.strip());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("自动升级 Python 运行环境框架异常：{}", e.toString());
+            }
+        }, "lite-framework-upgrade");
+        th.setDaemon(true);
+        frameworkUpgradeThread = th;
+        th.start();
+    }
+
     private void execute(Job job, Task t, Path script, List<String[]> variables) {
         boolean gated = false, claimed = false;
         try {
+            // 若启动时的框架自动升级还在进行，先等它完成（最多 30 秒），避免首个任务用旧 wheel 启动
+            Thread up = frameworkUpgradeThread;
+            if (up != null && up.isAlive()) {
+                try { up.join(30_000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+            }
             gate.acquire(); gated = true;
             if (t.cancelRequested) { finish(t, "Canceled", "取消"); return; }
             claimed = busyDevices.add(t.device);
@@ -583,6 +640,9 @@ public class LiteScriptRunner {
             env.put("DB_HOST", "127.0.0.1"); env.put("TDENGINE_HOST", "127.0.0.1"); // Lite 没有 MySQL/TDengine：快速失败，不去解析现网主机名
             env.put("NETWORK_MODE", "host");
             env.put("SMA_ARTIFACT_DIR", logDir.resolve(t.id + "-artifacts").toString());
+            // 关闭 FrameHub 的 scrcpy H.264 / PyAV 原生后台解码线程：Lite 任务截图统一走 Appium 兜底，
+            // 避免 PyAV/FFmpeg 原生库与 OCR 的 OpenCV/ONNX 原生库互相干扰或在后台线程崩溃。
+            env.put("SMA_FRAME_HUB", "0");
             try (BufferedWriter w = Files.newBufferedWriter(t.logFile, StandardCharsets.UTF_8)) {
                 if (job.notice != null && !job.notice.isBlank()) { w.write("[lite] " + job.notice); w.newLine(); }
                 w.write("[lite] 启动: " + String.join(" ", shown)); w.newLine();

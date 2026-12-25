@@ -136,6 +136,15 @@ class PythonRuntimeInstallerTest {
     }
 
     @Test
+    void detectsOcrIsolationFileInInstalledWheel(@TempDir Path home) throws Exception {
+        assertFalse(PythonRuntimeInstaller.installedHasOcrIsolation(home));
+        Path worker = home.resolve("runtime/py/Lib/site-packages/sma_autoui/vision/ocr_worker.py");
+        Files.createDirectories(worker.getParent());
+        Files.writeString(worker, "# worker\n");
+        assertTrue(PythonRuntimeInstaller.installedHasOcrIsolation(home));
+    }
+
+    @Test
     void picksBundledWheelForCurrentPlatform() {
         PythonRuntimeInstaller.Target win = PythonRuntimeInstaller.target("Windows 11", "amd64");
         PythonRuntimeInstaller.Target mac = PythonRuntimeInstaller.target("Mac OS X", "aarch64");
