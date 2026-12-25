@@ -47,6 +47,11 @@ class LiteScriptRunnerTest {
         String why = runner(home).problem();
         assertTrue(why.contains("1.3.2") && why.contains("1.5.0"), why);
         Files.writeString(info.resolve("METADATA"), "Name: sma-autoui\nVersion: 1.5.0\n");
+        // 旧 wheel（无 vision/ocr_worker.py）必须提示重新安装
+        assertTrue(runner(home).problem().contains("OCR"), runner(home).problem());
+        Path lo = home.resolve("runtime/py/lib/python3.12/site-packages/sma_autoui/vision");
+        Files.createDirectories(lo);
+        Files.writeString(lo.resolve("ocr_worker.py"), "# worker\n");
         assertEquals("", runner(home).problem());
     }
 
