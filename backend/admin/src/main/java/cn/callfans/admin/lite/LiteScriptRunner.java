@@ -317,7 +317,7 @@ public class LiteScriptRunner {
     private String adbExe() { var a = adbProvider == null ? null : adbProvider.getIfAvailable(); return a == null ? null : a.locateAdb(); }
     private int adbPort() { var a = adbProvider == null ? null : adbProvider.getIfAvailable(); return a == null ? 5037 : a.dedicatedPort(); }
 
-    /** PATH：随包/下载的 adb、常见 node 位置（桌面应用启动时没有登录 shell 的 PATH） */
+    /** PATH：随包/下载的 adb、常见 node、随包 JDK 17 的 bin（桌面应用启动时没有登录 shell 的 PATH） */
     private String childPath() {
         List<String> p = new ArrayList<>();
         String adb = adbExe(); if (adb != null) p.add(Path.of(adb).getParent().toString());
@@ -327,9 +327,20 @@ public class LiteScriptRunner {
         if (Files.isDirectory(appiumBin)) p.add(appiumBin.toString());
         String runtimeNode = home.resolve("runtime/node").toString();
         if (!p.contains(runtimeNode)) p.add(runtimeNode);
+        String jh = bundledJavaHome();
+        if (jh != null) p.add(Path.of(jh, "bin").toString());
         p.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"));
         String old = System.getenv("PATH"); if (old != null) p.add(old);
         return String.join(File.pathSeparator, p);
+    }
+
+    /** 随包精简 JDK 17 的 JAVA_HOME（后端进程的 java.home）；Appium UiAutomator2 驱动要求 JDK 11/17。 */
+    private static String bundledJavaHome() {
+        String jh = System.getProperty("java.home");
+        if (jh == null || jh.isBlank()) return null;
+        boolean win = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        Path java = Path.of(jh, "bin").resolve(win ? "java.exe" : "java");
+        return Files.isRegularFile(java) ? jh : null;
     }
 
     private boolean appiumReady() {
@@ -343,28 +354,45 @@ public class LiteScriptRunner {
 
     /** 确保本机 Appium 在跑（没有就用 ~/.callfans/runtime/appium 里装好的启动）；返回 null=就绪，否则是可读的原因 */
     String ensureAppium() {
-        if (appiumReady() && AppiumRuntime.driverCompatible(home) && !appiumServerStartedBeforeDriver()) return null;
+        boolean serverOk = AppiumRuntime.appiumCompatible(home);
+        boolean driverOk = AppiumRuntime.driverCompatible(home);
+        boolean pluginOk = AppiumRuntime.imagesPluginCompatible(home);
+        if (appiumReady() && serverOk && driverOk && pluginOk && !appiumServerStartedBeforeDriver()) return null;
         synchronized (appiumLock) {
+            boolean changed = false;
+            // 先确保 Appium 服务端版本与 autoui master 对齐（Appium 3.9.1）；旧版/不匹配运行目录自动重装
+            if (!AppiumRuntime.appiumCompatible(home)) {
+                if (appiumReady()) stopAppiumServers();
+                String err = ensureAppiumServer();
+                if (err != null) return err;
+                changed = true;
+            }
             // Appium 只安装服务端时无法创建 Android 会话，必须先确保 UiAutomator2 驱动在当前 APPIUM_HOME 中
-            boolean installedDriver = false;
             if (!AppiumRuntime.driverCompatible(home)) {
                 String err = ensureAppiumDriver();
                 if (err != null) return err;
-                installedDriver = true;
+                changed = true;
             }
-            // 驱动刚装上/刚替换，或者当前 4723 上的服务是在驱动安装之前启动的（可能是旧版遗留进程，内存里没有加载新驱动），
-            // 都必须重启 Appium 才能识别
-            if (appiumReady() && (installedDriver || appiumServerStartedBeforeDriver())) {
-                log.info("重启 Appium 以加载 UiAutomator2 驱动…");
+            // autoui 模板图片定位（AppiumBy.IMAGE）依赖 images 插件
+            if (!AppiumRuntime.imagesPluginCompatible(home)) {
+                String err = ensureImagesPlugin();
+                if (err != null) return err;
+                changed = true;
+            }
+            // 刚安装/升级服务端、驱动或插件，或当前 4723 上的服务早于它们启动，都必须重启 Appium 才能加载
+            if (appiumReady() && (changed || appiumServerStartedBeforeDriver())) {
+                log.info("重启 Appium 以加载驱动/images 插件…");
                 stopAppiumServers();
             }
             if (appiumReady()) return null;
-            List<String> appiumCmd = AppiumRuntime.commandWith(home, "--address", "127.0.0.1",
+            List<String> base = AppiumRuntime.commandWith(home, "--address", "127.0.0.1",
                     "--port", String.valueOf(java.net.URI.create(appiumUrl).getPort()), "--base-path", "/wd/hub");
-            if (appiumCmd == null || appiumCmd.isEmpty()) {
+            if (base == null || base.isEmpty()) {
                 Path appiumPkg = AppiumRuntime.appiumDir(home).resolve("node_modules").resolve("appium");
                 return "Appium 没有安装（" + appiumPkg + "），也没有在 " + appiumUrl + " 运行的实例";
             }
+            List<String> appiumCmd = new ArrayList<>(base);
+            if (AppiumRuntime.imagesPluginCompatible(home)) appiumCmd.add("--use-plugins=images");
             String adb = adbExe();
             if (adb == null) return "找不到 adb";
             try {
@@ -378,6 +406,8 @@ public class LiteScriptRunner {
                 Map<String, String> e = pb.environment();
                 e.put("APPIUM_HOME", AppiumRuntime.appiumHome(home).toString());
                 e.put("PATH", childPath());
+                String javaHome = bundledJavaHome();
+                if (javaHome != null) e.put("JAVA_HOME", javaHome);
                 e.put("npm_config_cache", home.resolve("runtime/npm-cache").toString());
                 e.put("ANDROID_HOME", home.resolve("runtime/sdk").toString()); e.put("ANDROID_SDK_ROOT", home.resolve("runtime/sdk").toString());
                 e.put("ANDROID_ADB_SERVER_PORT", String.valueOf(adbPort()));
@@ -387,6 +417,76 @@ public class LiteScriptRunner {
                 return "Appium 启动失败，见 " + home.resolve("logs/appium.log");
             } catch (Exception ex) { return "Appium 启动异常：" + ex.getMessage(); }
         }
+    }
+
+    /** 安装/升级 Appium 服务端到 autoui master 对应版本；返回 null=成功。 */
+    String ensureAppiumServer() {
+        if (AppiumRuntime.appiumCompatible(home)) return null;
+        Path node = AppiumRuntime.node(home);
+        if (node == null) return "找不到 Node.js，无法安装 Appium " + AppiumRuntime.APPIUM_VERSION;
+        String nodeV = "";
+        try {
+            Process p = new ProcessBuilder(node.toString(), "-v").redirectErrorStream(true).start();
+            nodeV = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+            p.waitFor(15, TimeUnit.SECONDS);
+        } catch (Exception ignored) { }
+        if (!NodeRuntimeInstaller.versionSupported(nodeV)) {
+            return "当前 Node.js " + nodeV + " 低于 autoui/Appium 3 要求（22.22.2+ / 24.15+ / 26+），请先安装 Node.js " + NodeRuntimeInstaller.NODE_VERSION;
+        }
+        Path prefix = AppiumRuntime.appiumDir(home);
+        try {
+            Files.createDirectories(prefix);
+            Files.createDirectories(home.resolve("logs"));
+        } catch (Exception ex) {
+            return "准备 Appium 安装目录失败：" + ex.getMessage();
+        }
+        log.warn("未检测到兼容的 Appium {}，自动安装/升级…", AppiumRuntime.APPIUM_VERSION);
+        List<String> npmBase = AppiumRuntime.npmCommand(home);
+        String[] registries = {"https://registry.npmmirror.com", "https://registry.npmjs.org"};
+        for (String reg : registries) {
+            List<String> cmd = new ArrayList<>(npmBase);
+            cmd.addAll(List.of("install", "--prefix", prefix.toString(), AppiumRuntime.APPIUM_PACKAGE,
+                    "--no-audit", "--no-fund", "--registry", reg));
+            int rc = runAppiumCli(cmd, reg, 900);
+            if (rc == 0 && AppiumRuntime.appiumCompatible(home)) {
+                log.info("Appium {} 自动安装/升级完成（源：{}）", AppiumRuntime.APPIUM_VERSION, reg);
+                return null;
+            }
+        }
+        return "Appium " + AppiumRuntime.APPIUM_VERSION + " 自动安装/升级失败，见 " + home.resolve("logs/appium.log");
+    }
+
+    /** 安装/升级 images 插件到 autoui master 对应版本；返回 null=成功。 */
+    String ensureImagesPlugin() {
+        if (AppiumRuntime.imagesPluginCompatible(home)) return null;
+        try {
+            Files.createDirectories(home.resolve("logs"));
+            Files.createDirectories(AppiumRuntime.appiumHome(home));
+        } catch (Exception ex) {
+            return "准备 Appium 插件目录失败：" + ex.getMessage();
+        }
+        if (AppiumRuntime.imagesPluginInstalled(home)) {
+            log.warn("检测到不兼容的 images 插件，先卸载…");
+            List<String> un = AppiumRuntime.commandWith(home, "plugin", "uninstall", AppiumRuntime.IMAGES_PLUGIN_NAME);
+            if (un == null || runAppiumCli(un, null, 120) != 0 || AppiumRuntime.imagesPluginInstalled(home)) {
+                AppiumRuntime.removeImagesPluginFiles(home);
+            }
+            if (AppiumRuntime.imagesPluginInstalled(home)) {
+                return "清理不兼容的 images 插件失败，见 " + home.resolve("logs/appium.log");
+            }
+        }
+        List<String> base = AppiumRuntime.commandWith(home, "plugin", "install", "--source=npm", AppiumRuntime.IMAGES_PLUGIN_SPEC);
+        if (base == null) return "Appium 缺少 images 插件，且找不到 Appium 可执行入口";
+        log.warn("Appium 缺少 images 插件，自动安装 {}…", AppiumRuntime.IMAGES_PLUGIN_SPEC);
+        String[] registries = {"https://registry.npmmirror.com", "https://registry.npmjs.org"};
+        for (String reg : registries) {
+            int rc = runAppiumCli(base, reg, 600);
+            if (rc == 0 && AppiumRuntime.imagesPluginCompatible(home)) {
+                log.info("images 插件 {} 自动安装完成（源：{}）", AppiumRuntime.IMAGES_PLUGIN_VERSION, reg);
+                return null;
+            }
+        }
+        return "Appium 缺少 images 插件，自动安装失败，见 " + home.resolve("logs/appium.log");
     }
 
     /** 找到属于本应用运行目录的 Appium 服务进程（包括旧版本遗留、当前进程未记录的进程）。 */
@@ -427,12 +527,18 @@ public class LiteScriptRunner {
         return out;
     }
 
-    /** 当前在跑的 Appium 服务是否早于驱动安装时间启动（启动时没有加载驱动，需要重启）。 */
+    /** 当前在跑的 Appium 服务是否早于驱动/images 插件安装时间启动（启动时没有加载它们，需要重启）。 */
     private boolean appiumServerStartedBeforeDriver() {
         try {
-            Path driverPkg = AppiumRuntime.driverDir(home).resolve("package.json");
-            if (!Files.isRegularFile(driverPkg)) return false;
-            java.time.Instant installed = Files.getLastModifiedTime(driverPkg).toInstant();
+            java.time.Instant installed = null;
+            for (Path marker : new Path[]{
+                    AppiumRuntime.driverDir(home).resolve("package.json"),
+                    AppiumRuntime.imagesPluginDir(home).resolve("package.json")}) {
+                if (!Files.isRegularFile(marker)) continue;
+                java.time.Instant t = Files.getLastModifiedTime(marker).toInstant();
+                if (installed == null || t.isAfter(installed)) installed = t;
+            }
+            if (installed == null) return false;
             List<ProcessHandle> procs = appium != null && appium.isAlive() ? List.of(appium.toHandle()) : appiumProcesses();
             for (ProcessHandle ph : procs) {
                 var started = ph.info().startInstant();
@@ -472,7 +578,7 @@ public class LiteScriptRunner {
         } catch (Exception ex) {
             return "准备 Appium 驱动目录失败：" + ex.getMessage();
         }
-        // 已安装但版本不兼容（例如被装上了要求 Appium 4 的新版驱动）时，Appium CLI 会拒绝重复安装，必须先卸载
+        // 已安装但版本不匹配（例如旧版 8.7.0 或 Appium 4 用的 10.x 驱动）时，Appium CLI 会拒绝重复安装，必须先卸载
         if (AppiumRuntime.driverInstalled(home)) {
             log.warn("检测到不兼容的 UiAutomator2 驱动，先卸载…");
             List<String> un = AppiumRuntime.commandWith(home, "driver", "uninstall", "uiautomator2");

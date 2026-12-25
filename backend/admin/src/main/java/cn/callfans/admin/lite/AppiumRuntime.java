@@ -20,11 +20,18 @@ import java.util.Locale;
 final class AppiumRuntime {
     private static final ObjectMapper JSON = new ObjectMapper();
     /**
-     * 固定 Appium 服务端与驱动版本：Appium 2.19.0 对应 UiAutomator2 驱动 4.2.9。
-     * 不能装最新的 uiautomator2（5+ 要求 Appium 3/4，Appium 2 安装会直接报版本不兼容）。
+     * 对齐 sma_autoui master（Appium 3.x / UiAutomator2 8.x / images 插件 5.x）：
+     * autoui 的文档、会话代码和打包环境都以 Appium 3.x 为准（Node 要求 22.22.2+ / 24.15+ / 26+，
+     * Lite 一键安装 26.15.1）。Appium 3.9.1 的 peer 要求 UiAutomator2 驱动 8.x（^3.0.0-rc.2）、
+     * images 插件 5.x（^3.0.0-beta.0），因此固定为当前 3.x 线的最新兼容组合。
      */
-    static final String APPIUM_PACKAGE = "appium@2.19.0";
-    static final String UIAUTOMATOR2_DRIVER = "uiautomator2@4.2.9";
+    static final String APPIUM_VERSION = "3.9.1";
+    static final String APPIUM_PACKAGE = "appium@" + APPIUM_VERSION;
+    static final String UIAUTOMATOR2_VERSION = "8.7.3";
+    static final String UIAUTOMATOR2_DRIVER = "uiautomator2@" + UIAUTOMATOR2_VERSION;
+    static final String IMAGES_PLUGIN_NAME = "images";
+    static final String IMAGES_PLUGIN_VERSION = "5.0.2";
+    static final String IMAGES_PLUGIN_SPEC = "@appium/images-plugin@" + IMAGES_PLUGIN_VERSION;
 
     private AppiumRuntime() { }
 
@@ -46,17 +53,46 @@ final class AppiumRuntime {
         return Files.isRegularFile(driverDir(home).resolve("package.json"));
     }
 
-    /** 驱动与当前 Appium 服务端大版本是否兼容（防止装到要求 Appium 4 的新版驱动而服务端仍是 Appium 2/3）。 */
+    /** 当前安装的 Appium 服务端版本（读 package.json；没装返回 null）。 */
+    static String appiumVersion(Path home) {
+        return packageVersion(appiumDir(home).resolve("node_modules").resolve("appium"));
+    }
+
+    /** 服务端版本是否为 Lite 固定的 autoui 对应版本（Appium 3.9.1；旧版 2/3.8 或 4.x 都需要重装）。 */
+    static boolean appiumCompatible(Path home) {
+        return APPIUM_VERSION.equals(appiumVersion(home));
+    }
+
+    /** images 插件目录：APPIUM_HOME/node_modules/@appium/images-plugin */
+    static Path imagesPluginDir(Path home) {
+        return appiumHome(home).resolve("node_modules").resolve("@appium").resolve("images-plugin");
+    }
+
+    static boolean imagesPluginInstalled(Path home) {
+        return Files.isRegularFile(imagesPluginDir(home).resolve("package.json"));
+    }
+
+    /** images 插件是否与 Appium 3.9.1 对应（固定 5.0.2，peer appium ^3.0.0-beta.0）。 */
+    static boolean imagesPluginCompatible(Path home) {
+        if (!imagesPluginInstalled(home)) return false;
+        return IMAGES_PLUGIN_VERSION.equals(packageVersion(imagesPluginDir(home)));
+    }
+
+    /** 清理 images 插件目录（CLI 卸载失败时兜底；不删除 extensions.yaml，避免影响驱动注册）。 */
+    static void removeImagesPluginFiles(Path home) {
+        Path dir = imagesPluginDir(home);
+        if (!Files.exists(dir)) return;
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (Exception ignored) { }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    /** 驱动是否为 Lite 固定的 autoui 对应版本（UiAutomator2 8.7.3，peer appium ^3.0.0-rc.2）。 */
     static boolean driverCompatible(Path home) {
         if (!driverInstalled(home)) return false;
-        String appium = packageVersion(appiumDir(home).resolve("node_modules").resolve("appium"));
-        String driver = packageVersion(driverDir(home));
-        if (appium == null || driver == null) return true; // 版本读不到时不阻断，交给 Appium 自己加载
-        int a = major(appium), d = major(driver);
-        if (a == 2) return d >= 2 && d <= 4;
-        if (a == 3) return d >= 4 && d <= 9;
-        if (a >= 4) return d >= 10;
-        return false;
+        return UIAUTOMATOR2_VERSION.equals(packageVersion(driverDir(home)));
     }
 
     /**
@@ -89,13 +125,6 @@ final class AppiumRuntime {
         }
     }
 
-    private static int major(String version) {
-        int i = 0;
-        while (i < version.length() && Character.isDigit(version.charAt(i))) i++;
-        try { return i == 0 ? -1 : Integer.parseInt(version.substring(0, i)); }
-        catch (Exception ignored) { return -1; }
-    }
-
     static Path node(Path home) {
         Path bundled = NodeRuntimeInstaller.nodeExecutable(home.resolve("runtime").resolve("node"));
         if (bundled != null) return bundled;
@@ -124,6 +153,32 @@ final class AppiumRuntime {
             }
         }
         return null;
+    }
+
+    /**
+     * 跨平台执行 npm 的命令前缀：优先用 Lite 内置 Node 自带的 npm-cli.js，
+     * 避免 Windows 上直接 CreateProcess npm.cmd 失败。
+     */
+    static List<String> npmCommand(Path home) {
+        Path node = node(home);
+        if (node != null) {
+            List<Path> candidates = new ArrayList<>();
+            Path bundled = home.resolve("runtime").resolve("node");
+            candidates.add(bundled.resolve("lib/node_modules/npm/bin/npm-cli.js"));
+            candidates.add(bundled.resolve("node_modules/npm/bin/npm-cli.js"));
+            Path parent = node.getParent();
+            if (parent != null) {
+                if (parent.getParent() != null) {
+                    candidates.add(parent.getParent().resolve("lib/node_modules/npm/bin/npm-cli.js"));
+                }
+                candidates.add(parent.resolve("node_modules/npm/bin/npm-cli.js"));
+            }
+            for (Path cli : candidates) {
+                if (Files.isRegularFile(cli)) return List.of(node.toString(), cli.toString());
+            }
+        }
+        if (isWindows()) return List.of("cmd.exe", "/c", "npm.cmd");
+        return List.of("npm");
     }
 
     /** appium 包 package.json 中 bin 指向的 JS 入口（如 index.js / build/lib/main.js）。 */

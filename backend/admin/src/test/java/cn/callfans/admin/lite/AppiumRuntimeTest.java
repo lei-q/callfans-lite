@@ -61,21 +61,41 @@ class AppiumRuntimeTest {
         Files.createDirectories(driver.getParent());
         Files.writeString(driver, "{\"name\":\"appium-uiautomator2-driver\"}", StandardCharsets.UTF_8);
         assertTrue(AppiumRuntime.driverInstalled(home));
-        assertTrue(AppiumRuntime.driverCompatible(home), "无版本信息时按兼容处理");
+        assertFalse(AppiumRuntime.driverCompatible(home), "读不到版本时不能当作固定版本已就绪");
     }
 
     @Test
-    void checksDriverCompatibilityWithAppiumMajor(@TempDir Path home) throws Exception {
-        Path appium = AppiumRuntime.appiumDir(home).resolve("node_modules/appium");
+    void requiresPinnedUiautomator2DriverVersion(@TempDir Path home) throws Exception {
         Path driver = AppiumRuntime.driverDir(home);
-        Files.createDirectories(appium);
         Files.createDirectories(driver);
         Files.writeString(driver.resolve("package.json"), "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"8.7.0\"}", StandardCharsets.UTF_8);
-        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.19.0\"}", StandardCharsets.UTF_8);
-        assertFalse(AppiumRuntime.driverCompatible(home), "Appium 2 不能配需要 Appium 3 的驱动 8.x");
-        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.8.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.driverCompatible(home), "旧版 8.7.0 需要升级到 8.7.3");
+        Files.writeString(driver.resolve("package.json"), "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"10.12.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.driverCompatible(home), "Appium 4 的驱动 10.x 不能配 Appium 3");
+        Files.writeString(driver.resolve("package.json"), "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"8.7.3\"}", StandardCharsets.UTF_8);
         assertTrue(AppiumRuntime.driverCompatible(home));
-        Files.writeString(driver.resolve("package.json"), "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"4.2.9\"}", StandardCharsets.UTF_8);
-        assertTrue(AppiumRuntime.driverCompatible(home), "4.2.9 同时兼容 Appium 2/3");
+    }
+
+    @Test
+    void checksAppiumAndImagesPluginCompatibility(@TempDir Path home) throws Exception {
+        Path appium = AppiumRuntime.appiumDir(home).resolve("node_modules/appium");
+        Files.createDirectories(appium);
+        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.19.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.appiumCompatible(home));
+        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.8.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.appiumCompatible(home), "旧版 3.8.0 需要升级到 3.9.1");
+        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"4.1.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.appiumCompatible(home), "Appium 4 与 autoui 使用的 Appium 3 不匹配");
+        Files.writeString(appium.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.9.1\"}", StandardCharsets.UTF_8);
+        assertTrue(AppiumRuntime.appiumCompatible(home));
+        assertFalse(AppiumRuntime.imagesPluginCompatible(home), "未安装 images 插件");
+        Path plugin = AppiumRuntime.imagesPluginDir(home);
+        Files.createDirectories(plugin);
+        Files.writeString(plugin.resolve("package.json"), "{\"name\":\"@appium/images-plugin\",\"version\":\"4.2.8\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.imagesPluginCompatible(home), "旧版 images 插件需要升级到 5.0.2");
+        Files.writeString(plugin.resolve("package.json"), "{\"name\":\"@appium/images-plugin\",\"version\":\"6.1.0\"}", StandardCharsets.UTF_8);
+        assertFalse(AppiumRuntime.imagesPluginCompatible(home), "Appium 4 的 images 插件 6.x 不能配 Appium 3");
+        Files.writeString(plugin.resolve("package.json"), "{\"name\":\"@appium/images-plugin\",\"version\":\"5.0.2\"}", StandardCharsets.UTF_8);
+        assertTrue(AppiumRuntime.imagesPluginCompatible(home));
     }
 }

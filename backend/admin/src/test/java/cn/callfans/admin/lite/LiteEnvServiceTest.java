@@ -55,11 +55,14 @@ class LiteEnvServiceTest {
         Files.writeString(bin, "#!/bin/sh\n");
         bin.toFile().setExecutable(true);
         Files.createDirectories(home.resolve("runtime/appium/node_modules/appium"));
-        Files.writeString(home.resolve("runtime/appium/node_modules/appium/package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(home.resolve("runtime/appium/node_modules/appium/package.json"), "{\"name\":\"appium\",\"version\":\"3.9.1\",\"bin\":{\"appium\":\"index.js\"}}");
         Files.writeString(home.resolve("runtime/appium/node_modules/appium/index.js"), "console.log('appium');\n");
         Path driver = home.resolve("runtime/appium/home/node_modules/appium-uiautomator2-driver/package.json");
         Files.createDirectories(driver.getParent());
-        Files.writeString(driver, "{\"name\":\"appium-uiautomator2-driver\"}");
+        Files.writeString(driver, "{\"name\":\"appium-uiautomator2-driver\",\"version\":\"8.7.3\"}");
+        Path plugin = home.resolve("runtime/appium/home/node_modules/@appium/images-plugin/package.json");
+        Files.createDirectories(plugin.getParent());
+        Files.writeString(plugin, "{\"name\":\"@appium/images-plugin\",\"version\":\"5.0.2\"}");
         Path node = home.resolve("runtime/node/bin/node");
         Files.createDirectories(node.getParent());
         Files.writeString(node, "#!/bin/sh\n");
@@ -74,7 +77,7 @@ class LiteEnvServiceTest {
         assertFalse(adb.canInstall());
         var appium = items.stream().filter(i -> i.key().equals("appium")).findFirst().orElseThrow();
         assertTrue(appium.installed());
-        assertEquals("2.11.5", appium.version());
+        assertEquals("3.9.1", appium.version());
         assertTrue(items.stream().filter(i -> i.key().equals("python")).findFirst().orElseThrow().installed());
     }
 
@@ -82,7 +85,7 @@ class LiteEnvServiceTest {
     void reportsAppiumNotInstalledWhenDriverMissing(@TempDir Path home) throws Exception {
         Path pkg = home.resolve("runtime/appium/node_modules/appium");
         Files.createDirectories(pkg);
-        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.9.1\",\"bin\":{\"appium\":\"index.js\"}}");
         Files.writeString(pkg.resolve("index.js"), "console.log('appium');\n");
         Path node = home.resolve("runtime/node/bin/node");
         Files.createDirectories(node.getParent());

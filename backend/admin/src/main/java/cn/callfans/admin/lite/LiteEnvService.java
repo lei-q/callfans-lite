@@ -62,34 +62,47 @@ public class LiteEnvService {
                 adbPath == null ? "连接真机/云机、投屏和执行任务都需要" : adbPath, adbPath == null,
                 "点「下载安装」自动下载官方 platform-tools（约 10MB，国内镜像 + 官方源校验哈希）；也可自己安装后在配置里设置 callfans.adb.path。",
                 "https://developer.android.com/tools/releases/platform-tools"));
-        // node
+        // node（autoui master / Appium 3 要求 22.22.2+ / 24.15+ / 26+）
         String node = findExe("node");
         String nodeV = node == null ? "" : firstLine(exec(8, node, "-v"), "");
-        boolean canInstallNode = node == null && NodeRuntimeInstaller.supported();
-        out.add(new Item("node", "Node.js", false, node != null, nodeV,
-                node == null ? "安装 Appium 需要（使用 Node.js " + NodeRuntimeInstaller.NODE_VERSION + " 或系统已安装的 LTS 版本）" : node,
+        boolean nodeOk = node != null && NodeRuntimeInstaller.versionSupported(nodeV);
+        boolean canInstallNode = !nodeOk && NodeRuntimeInstaller.supported();
+        out.add(new Item("node", "Node.js", false, nodeOk, nodeV,
+                node == null ? "安装 Appium 需要（autoui 要求 Node.js 22.22.2+ / 24.15+ / 26+，推荐内置 " + NodeRuntimeInstaller.NODE_VERSION + "）"
+                        : (nodeOk ? node : "当前 Node.js " + nodeV + " 低于 Appium 3 / autoui 要求（22.22.2+ / 24.15+ / 26+）：" + node),
                 canInstallNode,
                 canInstallNode
-                        ? "点「下载安装」自动下载 Node.js " + NodeRuntimeInstaller.NODE_VERSION + " 免安装版（约 30MB，国内镜像 + 官方源校验哈希），安装到 ~/.callfans/runtime/node 并自动加入 PATH；也可自己安装 LTS 版本（macOS 也可用 brew install node）。"
-                        : "请到官网下载安装 LTS 版本（macOS 也可用 brew install node），装好后点「重新检测」。",
+                        ? "点「下载安装」自动下载 Node.js " + NodeRuntimeInstaller.NODE_VERSION + "（满足 22.22.2+ / 24.15+ / 26+）免安装版（约 30MB，国内镜像 + 官方源校验哈希），安装到 ~/.callfans/runtime/node 并自动加入 PATH。"
+                        : "请安装 Node.js 22.22.2+ / 24.15+ / 26+（推荐点下载安装 " + NodeRuntimeInstaller.NODE_VERSION + "），装好后点「重新检测」。",
                 "https://nodejs.org/zh-cn/download"));
-        // appium
+        // appium（autoui master：Appium 3.x + UiAutomator2 8.x + images 插件 5.x）
         Path entry = AppiumRuntime.entry(home);
-        boolean localPkg = AppiumRuntime.installed(home);
+        boolean serverInstalled = AppiumRuntime.installed(home);
+        boolean serverCompatible = serverInstalled && AppiumRuntime.appiumCompatible(home);
         boolean driver = AppiumRuntime.driverCompatible(home);
-        boolean local = localPkg && driver;
-        // 本地已装 Appium 包但缺驱动/驱动不兼容时，即使 4723 上还挂着旧服务进程也不能算就绪
-        boolean running = !localPkg && appiumRunning();
-        String av = entry == null ? "" : pkgVersion(home.resolve("runtime/appium/node_modules/appium/package.json"));
+        boolean plugin = AppiumRuntime.imagesPluginCompatible(home);
+        boolean local = serverCompatible && driver && plugin;
+        // 本地已装 Appium 包但版本/驱动/插件不匹配时，即使 4723 上还挂着旧服务进程也不能算就绪
+        boolean running = !serverInstalled && appiumRunning();
+        String av = AppiumRuntime.appiumVersion(home);
+        if (av == null) av = "";
         String appiumDetail;
         if (local) appiumDetail = entry.toString();
-        else if (localPkg) appiumDetail = "缺少兼容的 UiAutomator2 驱动（执行任务会失败），请点「下载安装」自动补装";
+        else if (serverInstalled && !serverCompatible)
+            appiumDetail = "Appium 版本不匹配（当前 " + av + "，需要 " + AppiumRuntime.APPIUM_VERSION + "），请点「下载安装」重装";
+        else if (serverCompatible && !driver)
+            appiumDetail = "缺少兼容的 UiAutomator2 驱动（需要 " + AppiumRuntime.UIAUTOMATOR2_VERSION + "），请点「下载安装」自动补装";
+        else if (serverCompatible && !plugin)
+            appiumDetail = "缺少 images 插件（需要 @" + "appium/images-plugin " + AppiumRuntime.IMAGES_PLUGIN_VERSION + "），请点「下载安装」自动补装";
         else if (running) appiumDetail = "检测到已在 " + appiumUrl + " 运行的 Appium";
         else appiumDetail = "执行脚本任务需要";
         out.add(new Item("appium", "Appium", true, local || running, av,
                 appiumDetail,
                 !(local || running) && node != null,
-                node == null ? "先安装 Node.js，再回来点「下载安装」。" : "点「下载安装」自动安装 Appium 2 和 UiAutomator2 驱动（约 100MB，需要联网，几分钟）。",
+                node == null ? "先安装 Node.js（26.15.1），再回来点「下载安装」。"
+                        : (nodeOk ? "点「下载安装」自动安装 Appium " + AppiumRuntime.APPIUM_VERSION + " + UiAutomator2 驱动 "
+                        + AppiumRuntime.UIAUTOMATOR2_VERSION + " + images 插件 " + AppiumRuntime.IMAGES_PLUGIN_VERSION + "（约 150MB，需要联网，几分钟）。"
+                        : "先升级 Node.js 到 22.22.2+ / 24.15+ / 26+，再安装 Appium。"),
                 "https://appium.io/docs/zh/latest/quickstart/install/"));
         // python / 脚本环境
         LiteScriptRunner r = runner.getIfAvailable();
@@ -165,25 +178,34 @@ public class LiteEnvService {
     }
 
     private void installAppium(Job j) throws Exception {
-        String node = findExe("node"), npm = findExe("npm");
-        if (node == null || npm == null) throw new IllegalStateException("没有找到 Node.js / npm，请先安装 Node.js");
+        String node = findExe("node");
+        if (node == null) throw new IllegalStateException("没有找到 Node.js，请先安装 Node.js " + NodeRuntimeInstaller.NODE_VERSION);
+        String nodeV = firstLine(exec(8, node, "-v"), "");
+        if (!NodeRuntimeInstaller.versionSupported(nodeV)) {
+            throw new IllegalStateException("当前 Node.js " + nodeV + " 低于 autoui/Appium 3 要求（22.22.2+ / 24.15+ / 26+），请先升级 Node.js 到 " + NodeRuntimeInstaller.NODE_VERSION);
+        }
         Path prefix = home.resolve("runtime/appium");
         Files.createDirectories(prefix);
         String[] registries = {"https://registry.npmmirror.com", "https://registry.npmjs.org"};
+        List<String> npmCmd = AppiumRuntime.npmCommand(home);
         boolean ok = false;
         for (String reg : registries) {
-            j.add("安装 Appium（源：" + reg + "）…");
-            if (run(j, 900, prefix, npm, "install", "--prefix", prefix.toString(), AppiumRuntime.APPIUM_PACKAGE, "--no-audit", "--no-fund", "--registry", reg) == 0) { ok = true; break; }
+            j.add("安装 Appium " + AppiumRuntime.APPIUM_VERSION + "（源：" + reg + "）…");
+            List<String> cmd = new ArrayList<>(npmCmd);
+            cmd.addAll(List.of("install", "--prefix", prefix.toString(), AppiumRuntime.APPIUM_PACKAGE,
+                    "--no-audit", "--no-fund", "--registry", reg));
+            if (run(j, 900, prefix, cmd.toArray(String[]::new)) == 0
+                    && AppiumRuntime.appiumCompatible(home)) { ok = true; break; }
             j.add("这个源失败了，换下一个…");
         }
-        if (!ok) throw new IllegalStateException("npm 安装 Appium 失败（网络或权限问题，详见日志）");
+        if (!ok) throw new IllegalStateException("npm 安装 Appium " + AppiumRuntime.APPIUM_VERSION + " 失败（网络或权限问题，详见日志）");
         List<String> appiumCmd = AppiumRuntime.commandWith(home, "driver", "install", AppiumRuntime.UIAUTOMATOR2_DRIVER);
         if (appiumCmd == null) throw new IllegalStateException("安装后没有找到 appium 可执行入口（node_modules/appium/package.json 或 .bin）");
         Files.createDirectories(AppiumRuntime.appiumHome(home));
         if (AppiumRuntime.driverInstalled(home) && !AppiumRuntime.driverCompatible(home)) {
             j.add("检测到不兼容的 UiAutomator2 驱动，先卸载…");
             List<String> un = AppiumRuntime.commandWith(home, "driver", "uninstall", "uiautomator2");
-            if (un == null || run(j, 300, prefix, un.toArray(new String[0])) != 0 || AppiumRuntime.driverInstalled(home)) {
+            if (un == null || run(j, 300, prefix, un.toArray(String[]::new)) != 0 || AppiumRuntime.driverInstalled(home)) {
                 AppiumRuntime.removeDriverFiles(home);
                 j.add("已清理不兼容的驱动目录");
             }
@@ -192,12 +214,37 @@ public class LiteEnvService {
         }
         boolean driverOk = false;
         for (String reg : registries) {
-            j.add("安装 UiAutomator2 驱动（源：" + reg + "）…");
-            if (run(j, 900, prefix, Map.of("npm_config_registry", reg), appiumCmd.toArray(new String[0])) == 0
+            j.add("安装 UiAutomator2 驱动 " + AppiumRuntime.UIAUTOMATOR2_VERSION + "（源：" + reg + "）…");
+            if (run(j, 900, prefix, Map.of("npm_config_registry", reg), appiumCmd.toArray(String[]::new)) == 0
                     && AppiumRuntime.driverCompatible(home)) { driverOk = true; break; }
             j.add("这个源失败了，换下一个…");
         }
-        if (!driverOk) throw new IllegalStateException("安装 UiAutomator2 驱动失败（详见日志）");
+        if (!driverOk) throw new IllegalStateException("安装 UiAutomator2 驱动 " + AppiumRuntime.UIAUTOMATOR2_VERSION + " 失败（详见日志）");
+        // images 插件：autoui 的模板图片定位（AppiumBy.IMAGE）必需
+        if (AppiumRuntime.imagesPluginInstalled(home) && !AppiumRuntime.imagesPluginCompatible(home)) {
+            j.add("检测到不兼容的 images 插件，先卸载…");
+            List<String> un = AppiumRuntime.commandWith(home, "plugin", "uninstall", AppiumRuntime.IMAGES_PLUGIN_NAME);
+            if (un == null || run(j, 300, prefix, un.toArray(String[]::new)) != 0 || AppiumRuntime.imagesPluginInstalled(home)) {
+                AppiumRuntime.removeImagesPluginFiles(home);
+                j.add("已清理不兼容的 images 插件目录");
+            }
+            if (AppiumRuntime.imagesPluginInstalled(home))
+                throw new IllegalStateException("清理不兼容的 images 插件失败（详见日志）");
+        }
+        boolean pluginOk = AppiumRuntime.imagesPluginCompatible(home);
+        if (!pluginOk) {
+            List<String> installPlugin = AppiumRuntime.commandWith(home, "plugin", "install", "--source=npm", AppiumRuntime.IMAGES_PLUGIN_SPEC);
+            if (installPlugin == null) throw new IllegalStateException("找不到 Appium 可执行入口，无法安装 images 插件");
+            for (String reg : registries) {
+                j.add("安装 images 插件 " + AppiumRuntime.IMAGES_PLUGIN_VERSION + "（源：" + reg + "）…");
+                if (run(j, 600, prefix, Map.of("npm_config_registry", reg), installPlugin.toArray(String[]::new)) == 0
+                        && AppiumRuntime.imagesPluginCompatible(home)) { pluginOk = true; break; }
+                j.add("这个源失败了，换下一个…");
+            }
+        }
+        if (!pluginOk) throw new IllegalStateException("安装 images 插件 " + AppiumRuntime.IMAGES_PLUGIN_VERSION + " 失败（详见日志）");
+        j.add("Appium 环境已就绪：Appium " + AppiumRuntime.APPIUM_VERSION + " + UiAutomator2 " + AppiumRuntime.UIAUTOMATOR2_VERSION
+                + " + images " + AppiumRuntime.IMAGES_PLUGIN_VERSION);
     }
 
     private void installNode(Job j, String source) throws Exception {

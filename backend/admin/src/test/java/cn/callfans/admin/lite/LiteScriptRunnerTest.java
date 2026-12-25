@@ -54,29 +54,29 @@ class LiteScriptRunnerTest {
     void autoInstallsMissingUiautomator2Driver(@TempDir Path home) throws Exception {
         Path node = home.resolve("runtime/node/bin/node");
         Files.createDirectories(node.getParent());
-        Files.writeString(node, "#!/bin/sh\necho \"$@\"\nmkdir -p \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\"\nprintf '{}' > \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver/package.json\"\nexit 0\n");
+        Files.writeString(node, "#!/bin/sh\necho \"$@\"\nmkdir -p \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\"\nprintf '{\"name\":\"appium-uiautomator2-driver\",\"version\":\"8.7.3\"}' > \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver/package.json\"\nexit 0\n");
         node.toFile().setExecutable(true);
         Path pkg = home.resolve("runtime/appium/node_modules/appium");
         Files.createDirectories(pkg);
-        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.11.5\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.9.1\",\"bin\":{\"appium\":\"index.js\"}}");
         Files.writeString(pkg.resolve("index.js"), "console.log('appium');\n");
 
         LiteScriptRunner r = runner(home);
         assertFalse(AppiumRuntime.driverInstalled(home));
         assertNull(r.ensureAppiumDriver());
         assertTrue(AppiumRuntime.driverInstalled(home), "应自动安装到 runtime/appium/home 下");
-        assertTrue(Files.readString(home.resolve("logs/appium.log")).contains("driver install uiautomator2@4.2.9"));
+        assertTrue(Files.readString(home.resolve("logs/appium.log")).contains("driver install uiautomator2@8.7.3"));
     }
 
     @Test
     void replacesIncompatibleDriverByUninstallingFirst(@TempDir Path home) throws Exception {
         Path node = home.resolve("runtime/node/bin/node");
         Files.createDirectories(node.getParent());
-        Files.writeString(node, "#!/bin/sh\necho \"$@\"\ncase \"$*\" in\n  *uninstall*) rm -rf \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\" ;;\n  *install*) mkdir -p \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\" && printf '{\"name\":\"appium-uiautomator2-driver\",\"version\":\"4.2.9\"}' > \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver/package.json\" ;;\nesac\nexit 0\n");
+        Files.writeString(node, "#!/bin/sh\necho \"$@\"\ncase \"$*\" in\n  *uninstall*) rm -rf \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\" ;;\n  *install*) mkdir -p \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver\" && printf '{\"name\":\"appium-uiautomator2-driver\",\"version\":\"8.7.3\"}' > \"$APPIUM_HOME/node_modules/appium-uiautomator2-driver/package.json\" ;;\nesac\nexit 0\n");
         node.toFile().setExecutable(true);
         Path pkg = home.resolve("runtime/appium/node_modules/appium");
         Files.createDirectories(pkg);
-        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"2.19.0\",\"bin\":{\"appium\":\"index.js\"}}");
+        Files.writeString(pkg.resolve("package.json"), "{\"name\":\"appium\",\"version\":\"3.9.1\",\"bin\":{\"appium\":\"index.js\"}}");
         Files.writeString(pkg.resolve("index.js"), "console.log('appium');\n");
         Path driver = AppiumRuntime.driverDir(home);
         Files.createDirectories(driver);
@@ -85,9 +85,9 @@ class LiteScriptRunnerTest {
 
         LiteScriptRunner r = runner(home);
         assertNull(r.ensureAppiumDriver());
-        assertTrue(AppiumRuntime.driverCompatible(home), "应先卸载不兼容的驱动再安装兼容版本");
+        assertTrue(AppiumRuntime.driverCompatible(home), "应先卸载不匹配的驱动再安装固定版本");
         String log = Files.readString(home.resolve("logs/appium.log"));
         assertTrue(log.contains("driver uninstall uiautomator2"));
-        assertTrue(log.contains("driver install uiautomator2@4.2.9"));
+        assertTrue(log.contains("driver install uiautomator2@8.7.3"));
     }
 }

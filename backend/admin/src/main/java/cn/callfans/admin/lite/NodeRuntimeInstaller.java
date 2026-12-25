@@ -69,6 +69,25 @@ public final class NodeRuntimeInstaller {
         return target() != null;
     }
 
+    /**
+     * 对齐 autoui master（tools/desktop/env.py、package.ps1）的 Appium 3 Node 要求：
+     * ^22.22.2 || ^24.15.0 || >=26.0.0。接受 "v26.15.1" / "26.15.1"。
+     */
+    public static boolean versionSupported(String version) {
+        if (version == null) return false;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)").matcher(version);
+        if (!m.find()) return false;
+        try {
+            int major = Integer.parseInt(m.group(1));
+            int minor = Integer.parseInt(m.group(2));
+            int patch = Integer.parseInt(m.group(3));
+            if (major >= 26) return true;
+            if (major == 24) return minor > 15 || (minor == 15 && patch >= 0);
+            if (major == 22) return minor > 22 || (minor == 22 && patch >= 2);
+        } catch (NumberFormatException ignored) { }
+        return false;
+    }
+
     static String downloadUrl(String source, Target t) {
         return ("official".equals(source) ? OFFICIAL_BASE : MIRROR_BASE) + t.asset();
     }
