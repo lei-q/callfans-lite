@@ -2,6 +2,7 @@
   "name": "callfans-lite-desktop",
   "version": "1.0.0",
   "description": "CallFans Lite 桌面版外壳（Electron）：启动内置后端并在应用窗口里显示界面",
+  "homepage": "https://github.com/lei-q/callfans-lite",
   "main": "main.js",
   "private": true,
   "devDependencies": {
