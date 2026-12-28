@@ -109,7 +109,8 @@ class WeiboPostPublisher:
         logger.info("进入相册: {}", "Enter album: {}", self.folder_name)
         folder_btn = self.driver.find_element(
             locators=[
-                (AppiumBy.XPATH, f'//android.widget.TextView[@text="{self.folder_name}"]/parent::android.widget.ViewGroup'),
+                (AppiumBy.XPATH,
+                 f'//android.widget.TextView[@text="{self.folder_name}"]/parent::android.widget.ViewGroup'),
                 (AppiumBy.XPATH, f'//android.widget.TextView[@text="{self.folder_name}"]'),
             ],
             timeout=5,
@@ -135,8 +136,8 @@ class WeiboPostPublisher:
             img.click()
             self.driver.random_wait(1, 2)
         self.driver.record(("上传素材", "uploading media"), subject=self.text[:20],
-                          result=(f"已选择 {self.images_nums} 张图片",
-                                  f"Selected {self.images_nums} images"))
+                           result=(f"已选择 {self.images_nums} 张图片",
+                                   f"Selected {self.images_nums} images"))
 
     def _confirm_and_next(self):
         """确认图片并点击下一步"""
@@ -235,9 +236,9 @@ class WeiboPostPublisher:
         self.login_checker.ensure_logged_in()
 
         self.driver.record(("开始发布", "starting the publish flow"),
-                          subject=(f"图文微博（{self.images_nums}张图片）",
-                                   f"image post ({self.images_nums} images)"),
-                          result=("已进入发布流程", "Publish flow started"))
+                           subject=(f"图文微博（{self.images_nums}张图片）",
+                                    f"image post ({self.images_nums} images)"),
+                           result=("已进入发布流程", "Publish flow started"))
 
         with self.driver.step("打开发布页面", "Open publish page"):
             self._open_publish_page()
@@ -251,7 +252,7 @@ class WeiboPostPublisher:
         with self.driver.step("填写正文", "Fill content"):
             self._fill_content()
 
-        with self.driver.step("提交发布", "Submit post"):
+        with self.driver.step("提交发布", "Submit post", no_retry_after=True):
             self._submit()
 
         # 发布结果截图
@@ -278,10 +279,9 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-
     package_info = (Platform.WEIBO.package, Platform.WEIBO.activity)
 
-    device = Device(device_name=args.deviceName,adb_port=args.adbPort)
+    device = Device(device_name=args.deviceName, adb_port=args.adbPort)
     desired_caps = {
         "platformName": "Android",
         "platformVersion": args.platformVersion,
@@ -303,7 +303,8 @@ if __name__ == "__main__":
         "uiautomator2ServerLaunchTimeout": 300000,
     }
     driver = Driver(device=device, appium_url=args.appium_url, job_id=args.job_id, desired_caps=desired_caps,
-                    app_name=Platform.WEIBO.app_name, app_version='1.0.0', task_name=register_task_name("微博图文发布", "Weibo Post Publisher"))
+                    app_name=Platform.WEIBO.app_name, app_version='1.0.0',
+                    task_name=register_task_name("微博图文发布", "Weibo Post Publisher"))
 
     biz = WeiboPostPublisher(driver=driver, **vars(args))
 

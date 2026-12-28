@@ -27,6 +27,7 @@ from sma_autoui.platform import Platform
 from sma_autoui.config.script_args import BaseScriptArgs, add_dataclass_arguments, build_params
 from sma_autoui.platform.ins import INSLoginChecker
 from sma_autoui.platform.common.post_process import cleanup_media_files
+from sma_autoui.platform.common.media_cover import prepare_video_cover
 
 
 @dataclass
@@ -35,6 +36,12 @@ class INSPostPublisherParams(BaseScriptArgs):
     folder_name: str = field(default="Movies", metadata={"help": "文件夹名称"})
     images_nums: int = field(default=1, metadata={"help": "图片/视频数量"})
     text: str = field(default="", metadata={"help": "描述内容"})
+    with_video_cover: int = field(default=0, metadata={
+        "help": "视频封面设置（素材顺序：视频在前、封面最后上传；开启后素材目录第一个文件即封面，"
+                "需 images_nums≥2，发布时跳过该封面）",
+        "choices": {0: "关闭", 1: "开启"},
+    })
+    first_comment: str = field(default="", metadata={"help": "第一条评论内容（为空不发）"})
     file: Optional[str] = field(default=None, metadata={"help": "文件信息"})
 
 
@@ -57,7 +64,11 @@ class INSPostPublisher:
         self.folder_name = self.params.folder_name
         self.images_nums = self.params.images_nums
         self.text = self.params.text
+        self.first_comment = self.params.first_comment
         self.file = self.params.file
+        self.with_video_cover = self.params.with_video_cover != 0
+        self.cover_file = None  # 封面文件（目录最新图片）
+        self._select_nums = self.images_nums
 
     def _open_post_creation(self):
         """打开 Post 创建页面"""
@@ -104,7 +115,7 @@ class INSPostPublisher:
 
     def _select_media(self):
         """选择媒体文件"""
-        with self.driver.step(f"选择 {self.images_nums} 个媒体文件", f"Select {self.images_nums} media files"):
+        with self.driver.step(f"选择 {self._select_nums} 个媒体文件", f"Select {self._select_nums} media files"):
             # 点击多选按钮
             multi_select_btn = self.driver.find_element(
                 locators=[
@@ -130,8 +141,25 @@ class INSPostPublisher:
 
             self.driver.random_wait(2, 4)
 
+            # 封面模式：第 1 格是封面，取消它的默认选中，只留后续素材
+            if self.cover_file:
+                first_cell = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH,
+                         '//android.widget.GridView[@resource-id='
+                         '"com.instagram.android:id/media_picker_grid_view"]'
+                         '/android.view.ViewGroup[1]'),
+                    ],
+                    timeout=5,
+                    intent=("取消相册第 1 格（封面）的默认选中",
+                            "Deselect gallery cell #1 (cover)"),
+                )
+                if first_cell.found:
+                    first_cell.element.click()
+                    self.driver.random_wait(1, 3)
+
             # 逐个选择图片/视频（从第2个开始，第1个默认已选中）
-            for n in range(1, self.images_nums):
+            for n in range(1, self._select_nums + 1):
                 image_element = self.driver.find_element(
                     locators=[
                         (AppiumBy.XPATH,
@@ -147,10 +175,210 @@ class INSPostPublisher:
                 self.driver.random_wait(2, 4)
                 logger.info(f"已选择第 {n} 张图片", f"Image #{n} selected")
         self.driver.record(("上传素材", "uploading media"),
-                           subject=self.text[:20] or (f"{self.images_nums} 个媒体文件",
-                                                      f"{self.images_nums} media files"),
-                           result=(f"已选择 {self.images_nums} 个媒体文件",
-                                   f"{self.images_nums} media files selected"))
+                           subject=self.text[:20] or (f"{self._select_nums} 个媒体文件",
+                                                      f"{self._select_nums} media files"),
+                           result=(f"已选择 {self._select_nums} 个媒体文件",
+                                   f"{self._select_nums} media files selected"))
+
+    # 封面页文案候选（不同版本/语言差异较大，逐个尝试）
+    COVER_ENTRY_TEXTS = ("Cover", "Edit cover", "Select cover", "封面", "编辑封面")
+    COVER_GALLERY_TEXTS = ("Add from camera roll", "Select from gallery",
+                           "Upload from device", "从相机胶卷添加", "相册")
+    COVER_CONFIRM_TEXTS = ("Done", "Save", "Next", "完成", "保存", "下一步")
+    COVER_GRID_LOCATORS = [
+        (AppiumBy.XPATH,
+         '//android.widget.GridView[@resource-id="com.instagram.android:id/'
+         'media_picker_grid_view"]/android.view.ViewGroup[1]'),
+        (AppiumBy.XPATH, '(//android.widget.GridView//android.widget.ImageView)[1]'),
+    ]
+
+    def _prepare_video_cover(self):
+        """读素材目录校验，确定封面文件并决定取消相册第 1 格默认选中。
+
+        素材顺序约定：视频先上传、封面最后上传，相册按时间倒序，第 1 格即封面。
+        校验不通过（素材不足 / 目录无图片 / 目录无视频）只告警，按普通发布继续。
+        """
+        self._select_nums = self.images_nums
+        if not self.with_video_cover:
+            return
+
+        cover, _ = prepare_video_cover(self.driver, self.folder_name, self.images_nums)
+        if cover is None:
+            return
+
+        self.cover_file = cover
+        self._select_nums = max(self.images_nums - 1, 1)
+        logger.info("封面模式：取消相册第 1 格（{}）默认选中，发布选中第 2~{} 格共 {} 个素材",
+                    "Cover mode: deselect gallery cell #1 ({}), select cells 2~{} ({} file(s))",
+                    cover["name"], self._select_nums + 1, self._select_nums)
+
+    def _set_video_cover(self):
+        """编辑页设置视频封面：封面入口 → 相册 → 第 1 格（封面）→ 确认。
+
+        失败只告警不阻断发布（按钮文案与格子 id 随版本变化）。
+        """
+        if not self.cover_file:
+            return
+        name = self.cover_file["name"]
+
+        def texts_xpath(texts):
+            return ([(AppiumBy.XPATH, f'//*[@text="{t}"]') for t in texts]
+                    + [(AppiumBy.XPATH, f'//*[@content-desc="{t}"]') for t in texts])
+
+        with self.driver.step("设置视频封面", "Set Video Cover"):
+            try:
+                entry = self.driver.find_element(
+                    locators=texts_xpath(self.COVER_ENTRY_TEXTS),
+                    timeout=5,
+                    intent=("打开封面设置", "Open cover settings"),
+                )
+                if not entry.found:
+                    logger.warning("未找到封面入口，跳过封面设置", "Cover entry not found; skip")
+                    return
+                entry.element.click()
+                self.driver.random_wait(2, 4)
+
+                gallery = self.driver.find_element(
+                    locators=texts_xpath(self.COVER_GALLERY_TEXTS),
+                    timeout=4,
+                    intent=("进入封面相册", "Open cover album"),
+                )
+                if gallery.found:
+                    gallery.element.click()
+                    self.driver.random_wait(2, 4)
+
+                first = self.driver.find_element(
+                    locators=self.COVER_GRID_LOCATORS,
+                    timeout=5,
+                    intent=(f"选择封面 {name}", "Select cover file"),
+                )
+                if not first.found:
+                    logger.warning("封面相册未找到可选图片，跳过封面设置",
+                                   "No selectable cover found; skip")
+                    return
+                first.element.click()
+                self.driver.random_wait(1, 3)
+
+                confirm = self.driver.find_element(
+                    locators=texts_xpath(self.COVER_CONFIRM_TEXTS),
+                    timeout=4,
+                    intent=("确认封面", "Confirm cover"),
+                )
+                if confirm.found:
+                    confirm.element.click()
+                    self.driver.random_wait(2, 4)
+                logger.info("已设置视频封面: {}", "Video cover set: {}", name)
+            except Exception as e:
+                logger.warning("设置视频封面失败（不影响发布）: {}",
+                               "Failed to set video cover (publish continues): {}", e)
+
+    def _leave_first_comment(self):
+        """发布后到个人主页打开最新作品，补发第一条评论。
+
+        首评属于附加动作（发布已经完成），定位失败只告警不阻断。
+        """
+        if not self.first_comment:
+            return
+        with self.driver.step("发表首条评论", "Leave first comment"):
+            try:
+                profile_tab = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.ID, 'com.instagram.android:id/profile_tab'),
+                        (AppiumBy.XPATH, '//android.widget.FrameLayout[@content-desc="Profile"]'),
+                    ],
+                    timeout=8,
+                    intent=("进入个人主页", "Open profile"),
+                )
+                if not profile_tab.found:
+                    logger.warning("未找到个人主页入口，跳过首条评论",
+                                   "Profile tab not found; skip first comment")
+                    return
+                profile_tab.element.click()
+                self.driver.random_wait(3, 5)
+
+                newest = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH,
+                         '(//android.widget.Button[@resource-id='
+                         '"com.instagram.android:id/image_button" and contains(@content-desc,"by")])[1]'),
+                    ],
+                    timeout=8,
+                    intent=("打开最新作品", "Open newest post"),
+                )
+                if not newest.found:
+                    logger.warning("未找到最新作品，跳过首条评论",
+                                   "Newest post not found; skip first comment")
+                    return
+                newest.element.click()
+                self.driver.random_wait(4, 6)
+
+                comment_btn = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Comment"]'),
+                        (AppiumBy.XPATH, '//android.widget.ImageView[@content-desc="Comment"]'),
+                    ],
+                    timeout=5,
+                    intent=("点击评论按钮", "Click comment button"),
+                )
+                if comment_btn.found:
+                    comment_btn.element.click()
+                    self.driver.random_wait(2, 3)
+
+                # 部分版本需先点占位输入框才能激活编辑器
+                composer = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH,
+                         '//android.widget.Button[@resource-id='
+                         '"com.instagram.android:id/comment_composer_text_view"]'),
+                    ],
+                    timeout=3,
+                    intent=("激活评论输入框", "Activate comment composer"),
+                )
+                if composer.found:
+                    composer.element.click()
+                    self.driver.random_wait(1, 3)
+
+                comment_edit = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH,
+                         '//android.widget.AutoCompleteTextView[@resource-id='
+                         '"com.instagram.android:id/layout_comment_thread_edittext"]'),
+                        (AppiumBy.XPATH, '//android.widget.EditText'),
+                    ],
+                    timeout=5,
+                    intent=("查找评论输入框", "Find comment input"),
+                )
+                if not comment_edit.found:
+                    logger.warning("未找到评论输入框，跳过首条评论",
+                                   "Comment input not found; skip first comment")
+                    return
+                comment_edit.element.send_keys(self.first_comment)
+                self.driver.random_wait(2, 3)
+
+                submit_btn = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH, '//android.widget.ImageView[@content-desc="Post"]'),
+                        (AppiumBy.ANDROID_UIAUTOMATOR,
+                         'new UiSelector().resourceId('
+                         '"com.instagram.android:id/layout_comment_thread_post_button_icon")'),
+                    ],
+                    timeout=5,
+                    intent=("提交首条评论", "Submit first comment"),
+                )
+                if submit_btn.found:
+                    submit_btn.element.click()
+                    self.driver.random_wait(5, 8)
+                else:
+                    logger.warning("未找到评论发送按钮，可能未发送成功",
+                                   "Comment send button not found; may not be sent")
+                self.driver.record(("提交首条评论", "submitting first comment"),
+                                   subject=self.first_comment[:40],
+                                   result=("已发送", "Sent"),
+                                   evidence=(f"首评_{self.first_comment[:10]}",
+                                             self.driver.take_screenshot()))
+            except Exception as e:
+                logger.warning("发表首条评论失败（不影响发布结果）: {}",
+                               "Failed to leave first comment (publish unaffected): {}", e)
 
     def _confirm_and_proceed(self):
         """确认选择并进入编辑页面"""
@@ -232,7 +460,7 @@ class INSPostPublisher:
 
     def _submit_post(self):
         """提交发布"""
-        with self.driver.step("提交发布", "Submit post"):
+        with self.driver.step("提交发布", "Submit post", no_retry_after=True):
             # 点击 OK 按钮
             ok_btn = self.driver.find_element(
                 locators=[
@@ -288,6 +516,8 @@ class INSPostPublisher:
             if share_btn:
                 share_btn.click()
                 logger.info("已点击 Share 发布按钮", "Clicked Share button")
+                # 帖子已提交，重跑会重复发布：锁死整体重试
+                # self.driver.lock_retries("提交发布")
 
             # 等待发布完成
             logger.info("等待发布完成...", "Waiting for publishing to complete...")
@@ -308,18 +538,18 @@ class INSPostPublisher:
             except Exception as e:
                 logger.warning("写入关键结果失败: {}", "Failed to write key result: {}", e)
 
-            self.driver.random_wait(40, 60)
-
-
     def run_flow(self):
         """主流程"""
 
         # 步骤 2: 检查登录状态
         self.login_checker.ensure_logged_in()
 
+        # 封面开关：先读目录校验并确定封面（决定是否取消第 1 格默认选中）
+        self._prepare_video_cover()
+
         self.driver.record(("开始发布", "starting the publish flow"),
-                           subject=(f"图文帖子（{self.images_nums}个媒体）",
-                                    f"image post ({self.images_nums} media)"),
+                           subject=(f"图文帖子（{self._select_nums}个媒体）",
+                                    f"image post ({self._select_nums} media)"),
                            result=("已进入发布流程", "Publish flow started"))
 
         # 步骤 3: 打开 Post 创建页面
@@ -331,11 +561,16 @@ class INSPostPublisher:
         # 步骤 5: 确认并进入编辑页
         self._confirm_and_proceed()
 
-        # 步骤 6: 填写描述
+        # 步骤 6: 视频封面（编辑页设置，需在填写描述前）
+        self._set_video_cover()
+
+        # 步骤 7: 填写描述
         self._fill_caption()
 
         # 步骤 7: 提交发布
         self._submit_post()
+
+        self.driver.random_wait(40, 60)
 
         with self.driver.step("检查是否正在上传", "Check if uploading"):
             self.driver.find_element(
@@ -348,9 +583,11 @@ class INSPostPublisher:
                 critical=True,
             ).element
 
+        # 首条评论（为空不发；发布已完成，失败只告警）
+        self._leave_first_comment()
+
         # 步骤 8: 清理临时文件
         cleanup_media_files(self.driver, folder_name=self.folder_name)
-
 
         # 返回首页
         self.driver.press_keycode(AndroidKey.HOME)

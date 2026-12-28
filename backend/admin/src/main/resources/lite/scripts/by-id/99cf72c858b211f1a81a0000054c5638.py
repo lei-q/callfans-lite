@@ -16,6 +16,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from sma_autoui.engine import TaskRunner
 from sma_autoui.driver import Driver, Device
 from sma_autoui.common import logger, register_task_name
+from sma_autoui.common.exceptions import AccountNotLoggedInError, ScriptBlockingError
 from sma_autoui.platform import Platform
 from sma_autoui.config.script_args import BaseScriptArgs, add_dataclass_arguments, build_params
 from sma_autoui.platform.tiktok import TikTokLoginChecker
@@ -68,12 +69,13 @@ class TikTokProfileEditor:
                 critical=True,
             ).element
             avatar.click()
-            self.driver.random_wait(1, 2)
+            self.driver.random_wait(3)
 
             # 点击 Upload photo
             upload_btn = self.driver.find_element(
                 locators=[
                     (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Upload photo"]'),
+                    (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("Upload photo")'),
                 ],
                 timeout=10,
                 intent=("点击 Upload photo", "Click Upload photo"),
@@ -119,35 +121,99 @@ class TikTokProfileEditor:
 
             logger.info("Avatar 修改成功", "Avatar updated successfully")
 
+    PROFILE_TAB_LOCATORS = [
+        (AppiumBy.XPATH, '//*[@content-desc="Profile"]'),
+        (AppiumBy.XPATH, '//android.widget.FrameLayout[@content-desc="Profile"]'),
+        (AppiumBy.XPATH, '//*[@resource-id="com.zhiliaoapp.musically:id/nj6"]'),
+    ]
+    EDIT_BUTTON_LOCATORS = [
+        (AppiumBy.XPATH, '//*[@text="Edit"]'),
+        (AppiumBy.XPATH, '//*[@text="Edit profile"]'),
+        (AppiumBy.XPATH, '//*[@content-desc="Edit profile"]'),
+        (AppiumBy.XPATH, '//*[@content-desc="Edit"]'),
+        (AppiumBy.XPATH, '//*[contains(@text,"Edit profile")]'),
+    ]
+    AVATAR_IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif")
+
+    def _fast_login_precheck(self):
+        """登录快速预检：8 秒、关闭自愈；未登录立即抛 AccountNotLoggedInError（不再等 30s×多轮）。"""
+        res = self.driver.find_element(
+            locators=[
+                (AppiumBy.XPATH, '//*[contains(@content-desc,"Profile")]'),
+                (AppiumBy.ACCESSIBILITY_ID, 'Profile'),
+            ],
+            timeout=8,
+            intent=("登录快速预检", "Fast login precheck"),
+            critical=False,
+            ai_recovery=False,
+        )
+        if not res or not res.found:
+            logger.error("登录快速预检失败：未找到 Profile 入口，判定账号未登录",
+                         "Fast login precheck failed: Profile entry not found, treat as not logged in")
+            raise AccountNotLoggedInError(
+                f"TikTok 账号未登录(快速预检) [account_id={self.account_id}]"
+            )
+
+    def _check_avatar_media_ready(self):
+        """选文件前校验 /sdcard/<folder_name> 下确实有头像图片，没有就快速报错。"""
+        device_dir = "/sdcard/{}".format(self.folder_name)
+        try:
+            out = self.driver.device.adb.execute(
+                'shell ls "{}"'.format(device_dir), timeout=15, allow_failure=True
+            )
+        except Exception as e:
+            logger.warning("读取素材目录异常: {}", "Failed to list media dir: {}", e)
+            out = ""
+        names = []
+        for line in (out or "").splitlines():
+            name = line.strip().split()[-1] if line.strip() else ""
+            if name.lower().endswith(self.AVATAR_IMAGE_SUFFIXES):
+                names.append(name)
+        if not names:
+            raise ScriptBlockingError(
+                f"素材未到位：{device_dir} 下没有头像图片（请平台重推后再跑）"
+            )
+        logger.info("素材目录校验通过: {} 个图片，如 {}", "Avatar media ready: {} image(s), e.g. {}",
+                    len(names), names[-1])
+
     def _go_to_profile(self):
-        """Navigate to profile page"""
+        """Navigate to profile page（点击 Profile 后校验个人主页已加载，失败重试）"""
         with self.driver.step("进入个人主页", "Go to Profile"):
-            profile_tab = self.driver.find_element(
-                locators=[
-                    (AppiumBy.XPATH, '//android.widget.FrameLayout[@content-desc="Profile"]'),
-                ],
-                timeout=5,
-                intent=("点击个人主页按钮", "Click profile tab"),
-                critical=True,
-            ).element
-            profile_tab.click()
-            logger.info("已进入个人主页", "Navigated to profile page")
-            self.driver.random_wait(3)
+            for attempt in range(1, 4):
+                profile_tab = self.driver.find_element(
+                    locators=self.PROFILE_TAB_LOCATORS,
+                    timeout=5,
+                    intent=("点击个人主页按钮", "Click profile tab"),
+                    critical=True,
+                ).element
+                profile_tab.click()
+                self.driver.random_wait(2, 4)
+                loaded = self.driver.find_element(
+                    locators=self.EDIT_BUTTON_LOCATORS,
+                    timeout=4,
+                    intent=("确认个人主页已加载", "Verify profile page loaded"),
+                    critical=False,
+                    ai_recovery=False,
+                )
+                if loaded and loaded.found:
+                    logger.info("已进入个人主页", "Navigated to profile page")
+                    return
+                logger.warning("点击个人主页后未进入个人主页，重试 ({}/3)",
+                               "Profile page not loaded after tab click, retry ({}/3)", attempt)
+            logger.warning("3 次点击个人主页均未确认进入，继续尝试点击编辑按钮",
+                           "Profile tab click not confirmed after 3 tries, try edit button anyway")
 
     def _click_edit_button(self):
         """Click edit profile button"""
         with self.driver.step("点击编辑按钮", "Click Edit Button"):
             edit_btn = self.driver.find_element(
-                locators=[
-                    (AppiumBy.XPATH, '//android.widget.Button[@text="Edit"]'),
-                    (AppiumBy.ID, 'com.zhiliaoapp.musically:id/qhr'),
-                ],
-                timeout=5,
+                locators=self.EDIT_BUTTON_LOCATORS,
+                timeout=10,
                 intent=("点击编辑按钮", "Click edit button"),
                 critical=True,
             ).element
             edit_btn.click()
-            self.driver.random_wait(3)
+            self.driver.random_wait(8)
 
     def _edit_name(self, name: str):
         """Edit display name
@@ -262,10 +328,12 @@ class TikTokProfileEditor:
     def _select_files(self):
         """Select files from folder"""
         with self.driver.step("选择文件", "Select Files"):
+            # 前置校验：素材没落到 /sdcard/<folder> 就直接快速报错，不硬撑到 ElementNotFound
+            self._check_avatar_media_ready()
             # Click "Recents" button
             recents_btn = self.driver.find_element(
                 locators=[
-                    (AppiumBy.XPATH, '(//android.widget.TextView[@text="Recents"])')
+                    (AppiumBy.XPATH, '//android.widget.TextView[@text="Recents"]')
                 ],
                 timeout=5,
                 intent=("点击Recents按钮", "Click Recents button"),
@@ -287,38 +355,18 @@ class TikTokProfileEditor:
             self.driver.random_wait(1, 3)
 
             # Select files
-            for i in range(self.images_nums):
-                if self.images_nums > 1:
-                    file_btn = self.driver.find_element(
-                        locators=[
-                            (AppiumBy.ANDROID_UIAUTOMATOR,
-                             f'new UiSelector().resourceId("com.zhiliaoapp.musically:id/h9v").instance({i})'),
-                            (AppiumBy.ANDROID_UIAUTOMATOR,
-                             f'new UiSelector().resourceId("com.zhiliaoapp.musically:id/k80").instance({i})')
-                        ],
-                        timeout=3,
-                        intent=(f"选择第{i}个文件", f"Select file #{i}"),
-                        critical=True,
-                    ).element
-                else:
-                    file_btn = self.driver.find_element(
-                        locators=[
-                            (AppiumBy.ANDROID_UIAUTOMATOR,
-                             'new UiSelector().resourceId("com.zhiliaoapp.musically:id/h9v")'),
-                            (AppiumBy.ANDROID_UIAUTOMATOR,
-                             'new UiSelector().resourceId("com.zhiliaoapp.musically:id/h9v").instance(0)'),
-                            (AppiumBy.ANDROID_UIAUTOMATOR,
-                             'new UiSelector().resourceId("com.zhiliaoapp.musically:id/k80")'),
-                            (AppiumBy.ANDROID_UIAUTOMATOR,
-                             'new UiSelector().resourceId("com.zhiliaoapp.musically:id/k80").instance(0)')
-                        ],
-                        timeout=3,
-                        intent=("选择文件", "Select file"),
-                        critical=True,
-                    ).element
 
-                file_btn.click()
-                self.driver.random_wait(1, 3)
+            file_btn = self.driver.find_element(
+                locators=[
+                    (AppiumBy.XPATH,
+                     '//androidx.recyclerview.widget.RecyclerView/android.widget.FrameLayout/android.widget.FrameLayout'),
+                ],
+                timeout=3,
+                intent=("选择文件", "Select file"),
+                critical=True,
+            ).element
+
+            file_btn.click()
 
             self.driver.random_wait(3, 6)
 
@@ -337,11 +385,12 @@ class TikTokProfileEditor:
     def run_flow(self):
         """Main business flow"""
         self.driver.record(("修改个人资料", "editing profile"),
-                          subject=self.name or self.bio,
-                          result=("开始进入个人主页编辑",
-                                  "Started opening the profile editor"))
+                           subject=self.name or self.bio,
+                           result=("开始进入个人主页编辑",
+                                   "Started opening the profile editor"))
 
-        # 检查登录状态并同步到数据库
+        # 检查登录状态并同步到数据库（先 8 秒快速预检，未登录直接失败，不走 30s+自愈慢路径）
+        self._fast_login_precheck()
         self.login_checker.ensure_logged_in()
 
         # Go to profile
@@ -358,10 +407,10 @@ class TikTokProfileEditor:
             self._edit_avatar()
             self.driver.random_wait(2)
             self.driver.record(("修改头像", "changing avatar"),
-                          subject=(f"{self.images_nums} 个头像文件",
-                                   f"{self.images_nums} avatar files"),
-                          result=(f"已选择 {self.images_nums} 个文件",
-                                  f"Selected {self.images_nums} files"))
+                               subject=(f"{self.images_nums} 个头像文件",
+                                        f"{self.images_nums} avatar files"),
+                               result=(f"已选择 {self.images_nums} 个文件",
+                                       f"Selected {self.images_nums} files"))
 
         # Edit bio if provided
         if self.bio:
@@ -395,7 +444,6 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-
     package_info = (Platform.TIKTOK.package, Platform.TIKTOK.activity)
 
     # 1. Initialize environment
@@ -422,7 +470,8 @@ if __name__ == "__main__":
         "uiautomator2ServerLaunchTimeout": 300000,  # 增加超时时间
     }
     driver = Driver(device=device, appium_url=args.appium_url, job_id=args.job_id, desired_caps=desired_caps,
-                    app_name=Platform.TIKTOK.app_name, app_version="1.0.0", task_name=register_task_name("TikTok 个人资料修改", "TikTok Profile Editor"))
+                    app_name=Platform.TIKTOK.app_name, app_version="1.0.0",
+                    task_name=register_task_name("TikTok 个人资料修改", "TikTok Profile Editor"))
 
     # 2. Instantiate business class
     profile_editor = TikTokProfileEditor(

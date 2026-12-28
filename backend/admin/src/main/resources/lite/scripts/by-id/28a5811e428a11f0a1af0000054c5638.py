@@ -35,8 +35,14 @@ class FacebookPostPublisherParams(BaseScriptArgs):
     """Facebook 发帖脚本业务参数"""
     folder_name: str = field(default="Movies", metadata={"help": "文件夹名称"})
     images_nums: int = field(default=1, metadata={"help": "图片数量"})
+    with_video_cover: int = field(default=0, metadata={
+        "help": "视频封面设置（预留）：本脚本是图文发帖，不涉及视频封面；"
+                "发 Reel / 视频请用 fb_reel_publisher",
+        "choices": {0: "关闭", 1: "开启"},
+    })
     file: str = field(default='{}', metadata={"help": "文件信息(JSON)"})
     text: str = field(default='', metadata={"help": "帖子文本内容"})
+    first_comment: str = field(default="", metadata={"help": "第一条评论内容（为空不发）"})
 
 
 class FacebookPostPublisher:
@@ -58,6 +64,7 @@ class FacebookPostPublisher:
         self.folder_name = self.params.folder_name
         self.images_nums = self.params.images_nums
         self.text = self.params.text
+        self.first_comment = self.params.first_comment
         self.file = self.params.file
 
     # ================================================================
@@ -214,7 +221,7 @@ class FacebookPostPublisher:
     # ================================================================
     def _publish(self):
         """点击发布按钮"""
-        with self.driver.step("发布帖子", "Publish Post"):
+        with self.driver.step("发布帖子", "Publish Post",no_retry_after=True):
             # 进入发布页
             next_button = self.driver.find_element(
                 locators=[
@@ -279,12 +286,86 @@ class FacebookPostPublisher:
     # ================================================================
     #  主流程
     # ================================================================
+    def _leave_first_comment(self):
+        """发布后在动态流定位新帖评论区，补发第一条评论。
+
+        FB 发帖成功后回到动态流、新帖通常在顶部；首评属于附加动作，
+        定位失败只告警不阻断发布。
+        """
+        if not self.first_comment:
+            return
+        with self.driver.step("发表首条评论", "Leave first comment"):
+            try:
+                comment_btn = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH,
+                         '(//android.widget.Button[contains(@content-desc,"Comment")])[1]'),
+                        (AppiumBy.XPATH,
+                         '(//android.widget.Button[contains(@content-desc,"comment")])[1]'),
+                    ],
+                    timeout=8,
+                    intent=("打开新帖评论区", "Open comments of the new post"),
+                )
+                if not comment_btn.found:
+                    logger.warning("未找到新帖评论区入口，跳过首条评论",
+                                   "Comment entry not found; skip first comment")
+                    return
+                comment_btn.element.click()
+                self.driver.random_wait(4, 6)
+
+                comment_input = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH,
+                         '//android.widget.AutoCompleteTextView[contains(@content-desc,"Write a comment")]'),
+                        (AppiumBy.XPATH,
+                         '//android.widget.AutoCompleteTextView[contains(@content-desc,"Write")]'),
+                        (AppiumBy.XPATH, '//android.widget.EditText[contains(@content-desc,"comment")]'),
+                        (AppiumBy.CLASS_NAME, 'android.widget.EditText'),
+                    ],
+                    timeout=8,
+                    intent=("查找评论输入框", "Find comment input"),
+                )
+                if not comment_input.found:
+                    logger.warning("未找到评论输入框，跳过首条评论",
+                                   "Comment input not found; skip first comment")
+                    return
+                comment_input.element.click()
+                self.driver.random_wait(2, 3)
+                comment_input.element.send_keys(self.first_comment)
+                self.driver.random_wait(2, 3)
+
+                send_btn = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Send"]'),
+                        (AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"Send")]'),
+                    ],
+                    timeout=5,
+                    intent=("发送首条评论", "Send first comment"),
+                )
+                if send_btn.found:
+                    send_btn.element.click()
+                else:
+                    self.driver.press_keycode(AndroidKey.ENTER)
+                self.driver.random_wait(5, 8)
+                self.driver.record(("提交首条评论", "submitting first comment"),
+                                   subject=self.first_comment[:40],
+                                   result=("已发送", "Sent"),
+                                   evidence=(f"首评_{self.first_comment[:10]}",
+                                             self.driver.take_screenshot()))
+            except Exception as e:
+                logger.warning("发表首条评论失败（不影响发布结果）: {}",
+                               "Failed to leave first comment (publish unaffected): {}", e)
+
     def run_flow(self):
         """发帖主流程"""
         # 检查登录状态并同步到数据库
         self.login_checker.ensure_logged_in()
 
         logger.info("开始执行 Facebook 发帖流程", "Starting Facebook post publishing flow")
+        if self.params.with_video_cover:
+            logger.warning("本脚本是图文发帖，视频封面不生效；发 Reel / 视频请用 fb_reel_publisher",
+                           "This script publishes image posts; cover has no effect. "
+                           "Use fb_reel_publisher for Reels/videos")
 
         self.driver.record(("开始发布", "starting the publish flow"),
                            subject=(f"图文帖子（{self.images_nums}张图片）",
@@ -297,6 +378,10 @@ class FacebookPostPublisher:
         self._publish()
 
         self.driver.random_wait(30)
+
+        # 首条评论（为空不发；发布已完成，失败只告警）
+        self._leave_first_comment()
+
         cleanup_media_files(self.driver, folder_name=self.folder_name)
 
         logger.info("Facebook 发帖流程完成", "Facebook post publishing completed")

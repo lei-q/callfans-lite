@@ -212,7 +212,7 @@ class DouyinPostPublisher:
 
     def _submit_post(self):
         """提交发布"""
-        with self.driver.step("提交发布", "Submit post"):
+        with self.driver.step("提交发布", "Submit post", no_retry_after=True):
             publish_btn = self.driver.find_element(
                 locators=[
                     (

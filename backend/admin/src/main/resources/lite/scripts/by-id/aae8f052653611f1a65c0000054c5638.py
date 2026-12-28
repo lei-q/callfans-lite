@@ -197,7 +197,7 @@ class CoolapkImagePublisher:
         with self.driver.step("填写正文", "Fill content"):
             self._fill_content()
 
-        with self.driver.step("提交发布", "Submit post"):
+        with self.driver.step("提交发布", "Submit post",no_retry_after=True):
             self._submit()
 
         with self.driver.step("记录发布结果", "Capture publish result"):

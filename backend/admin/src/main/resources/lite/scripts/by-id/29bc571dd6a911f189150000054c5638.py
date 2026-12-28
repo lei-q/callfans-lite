@@ -197,7 +197,7 @@ class BilibiliVideoPublisher:
 
     def _submit(self):
         """点击发布按钮提交投稿"""
-        with self.driver.step("提交投稿", "Submit Post"):
+        with self.driver.step("提交投稿", "Submit Post", no_retry_after=True):
             pub_btn = self.driver.find_element(
                 locators=[
                     (AppiumBy.ID, 'tv.danmaku.bili:id/tv_upper_publish'),

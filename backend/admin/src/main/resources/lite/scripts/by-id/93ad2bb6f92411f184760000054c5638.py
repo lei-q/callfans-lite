@@ -82,11 +82,13 @@ class XHSCreatorHotTopicsCollector:
          '//android.view.ViewGroup[contains(@content-desc, "人在看")'
          ' or contains(@content-desc, "热度")'
          ' or contains(@content-desc, "人参与")'
+         ' or contains(@content-desc, "篇")'
          ' or contains(@content-desc, "次播放")]'),
         (AppiumBy.XPATH,
          '//android.widget.TextView[contains(@text, "人在看")'
          ' or contains(@text, "热度")'
-         ' or contains(@text, "人参与")]'),
+         ' or contains(@text, "人参与")'
+         ' or contains(@text, "篇")]'),
     ]
 
     # 标签栏锚点：按顺序找第一个可见标签，用来拿横向滚动的那一行 y 坐标
@@ -249,6 +251,7 @@ class XHSCreatorHotTopicsCollector:
         """
         found = self.driver.find_ocr(
             list(self.TAB_ANCHORS),
+            strict=True,
             intent=("定位标签栏锚点", "Locate tab anchor"),
         )
         return found.point
@@ -488,8 +491,8 @@ class XHSCreatorHotTopicsCollector:
             if added == 0:
                 empty_rounds += 1
                 if empty_rounds >= 2:
-                    logger.info("连续两屏没有新话题，结束采集",
-                                "No new topics on two screens, stop collecting")
+                    logger.info("连续三屏没有新话题，结束采集",
+                                "No new topics on three screens, stop collecting")
                     break
             else:
                 empty_rounds = 0
@@ -523,8 +526,8 @@ class XHSCreatorHotTopicsCollector:
         # 有「热点」采「热点」，有「热门话题」采「热门话题」，缺哪个就跳过采另一个
         totals = {}
         for index, name in enumerate(self.TOPIC_TABS):
-            if index:
-                self.back_to_tab_bar()
+            # if index:
+            #     self.back_to_tab_bar()
             if not self.open_topic_tab(name):
                 logger.warning("榜单标签「{}」不可用，跳过", "Tab unavailable, skipped: {}", name)
                 continue

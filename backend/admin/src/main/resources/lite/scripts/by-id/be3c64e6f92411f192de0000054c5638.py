@@ -397,7 +397,7 @@ class ThreadsPublisher:
             critical=True
         )
         btn.element.click()
-        self.driver.random_wait(10, description=("等待发布结果", "Wait for publish result"))
+        self.driver.random_wait(20, description=("等待发布结果", "Wait for publish result"))
 
     def _composer_visible(self) -> bool:
         """编辑框仍在屏上，说明还停在发帖页。"""
@@ -477,7 +477,7 @@ class ThreadsPublisher:
         → 串帖 → 发布 → 校验 → 取链接 → 留痕"""
         if not self.content:
             raise ValueError("正文为空：content 参数必填")
-
+        self.driver.random_wait(10)
         self.login_checker.ensure_logged_in()
 
         self.driver.record(
@@ -520,7 +520,7 @@ class ThreadsPublisher:
                 self.driver.hide_keyboard()
 
             if self.publish:
-                with self.driver.step("发布帖子", "Publish thread"):
+                with self.driver.step("发布帖子", "Publish thread", no_retry_after=True):
                     self._publish()
 
                 with self.driver.step("校验发布结果", "Verify publish result"):

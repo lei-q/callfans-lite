@@ -26,11 +26,14 @@ class ThreadsSmartNurturingParams(BaseScriptArgs):
     run_seconds: int = field(default=600,
                              metadata={"help": "运行时长（秒），到点后停止（默认 600）"})
     persona: str = field(default="",
-                         metadata={"help": "人设设定：影响评论的语言风格，如：喜欢摄影和咖啡的自由职业者，语气轻松幽默；为空用内置默认人设"})
+                         metadata={
+                             "help": "人设设定：影响评论的语言风格，如：喜欢摄影和咖啡的自由职业者，语气轻松幽默；为空用内置默认人设"})
     comment_goal: str = field(default="",
-                              metadata={"help": "评论行为目标设定：评论要达成什么目的与方向；为空则不生成评论，本次只浏览互动"})
+                              metadata={
+                                  "help": "评论行为目标设定：评论要达成什么目的与方向；为空则不生成评论，本次只浏览互动"})
     browse_goal: str = field(default="",
-                             metadata={"help": "浏览行为目标设定：要与什么样的内容互动，AI 按其生成关键词并判定帖子是否值得评论，为空则随机互动"})
+                             metadata={
+                                 "help": "浏览行为目标设定：要与什么样的内容互动，AI 按其生成关键词并判定帖子是否值得评论，为空则随机互动"})
     with_screenshot: int = field(default=0, metadata={
         "help": "可选：1=生成评论与相关性判定时附带帖子截图，图文/封面内容也能被模型参考；需在框架配置里填视觉模型；0=关闭（默认）",
         "choices": {0: "关闭", 1: "开启"}})
@@ -220,6 +223,7 @@ class ThreadsSmartNurturing:
             ],
             timeout=10,
             intent=("获取帖子", "get post"),
+            critical=True,
         ).element
 
         post_text = (post.find_element(AppiumBy.CLASS_NAME, 'android.widget.TextView').text or "")
@@ -305,6 +309,7 @@ class ThreadsSmartNurturing:
     # ================================================================
     def run_flow(self):
         """组合业务流"""
+        self.driver.random_wait(10)
         self.login_checker.ensure_logged_in()
 
         self.driver.record(("开始养号", "starting nurturing"),
@@ -334,10 +339,10 @@ class ThreadsSmartNurturing:
             raise
 
         self.driver.record(("完成养号", "finishing nurturing"),
-                      result=("浏览 %d 条，评论 %d 条"
-                              % (self.view_count, self.comment_count),
-                              "Viewed %d, commented %d"
-                              % (self.view_count, self.comment_count)))
+                           result=("浏览 %d 条，评论 %d 条"
+                                   % (self.view_count, self.comment_count),
+                                   "Viewed %d, commented %d"
+                                   % (self.view_count, self.comment_count)))
         logger.info("养号完成 | 浏览:{}, 评论:{}",
                     "Done | viewed:{}, commented:{}",
                     self.view_count, self.comment_count)

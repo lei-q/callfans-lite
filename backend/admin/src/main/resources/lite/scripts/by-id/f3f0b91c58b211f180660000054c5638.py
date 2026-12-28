@@ -96,8 +96,6 @@ class TikTokVideoComment:
             # Find and click comment button
             comment_button = self.driver.find_element(
                 locators=[
-                    (AppiumBy.ANDROID_UIAUTOMATOR,
-                     'new UiSelector().resourceId("com.zhiliaoapp.musically:id/dts")'),
                     (AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"comments")]')
                 ],
                 timeout=5,
@@ -160,7 +158,6 @@ class TikTokVideoComment:
             if selected_comment:
                 comment_edit = self.driver.find_element(
                     locators=[
-                        (AppiumBy.XPATH, '//android.widget.EditText[@resource-id="com.zhiliaoapp.musically:id/dpj"]'),
                         (AppiumBy.XPATH, '//android.widget.EditText')
                     ],
                     timeout=5,

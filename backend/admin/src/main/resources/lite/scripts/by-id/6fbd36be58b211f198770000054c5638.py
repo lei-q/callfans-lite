@@ -8,11 +8,13 @@ from dataclasses import dataclass, field
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.extensions.android.nativekey import AndroidKey
 
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from sma_autoui.engine import TaskRunner
 from sma_autoui.driver import Driver, Device
 from sma_autoui.common import logger, register_task_name
+from sma_autoui.common.exceptions import ScriptBlockingError
 from sma_autoui.platform import Platform
 from sma_autoui.config.script_args import BaseScriptArgs, add_dataclass_arguments, build_params
 from sma_autoui.platform.tiktok import TikTokLoginChecker
@@ -31,8 +33,14 @@ class TikTokPostPublisherParams(BaseScriptArgs):
         "help": "是否保存草稿",
         "choices": {0: "发布", 1: "草稿"},
     })
+    with_video_cover: int = field(default=0, metadata={
+        "help": "视频封面设置（素材顺序：视频在前、封面最后上传；开启后素材目录第一个文件即封面，"
+                "需 images_nums≥2，发布时跳过该封面）",
+        "choices": {0: "关闭", 1: "开启"},
+    })
     shop_link_keywords: str = field(default="", metadata={"help": "商品链接关键词"})
     file: str = field(default="", metadata={"help": "素材文件信息（保留参数）"})
+    first_comment: str = field(default="", metadata={"help": "第一条评论内容"})
 
 
 class TikTokPostPublisher:
@@ -58,8 +66,13 @@ class TikTokPostPublisher:
         self.text = self.params.text  # Title
         self.content = self.params.content  # Content
         self.is_draft = self.params.is_draft != 0
+        self.with_video_cover = self.params.with_video_cover != 0
+        self.cover_file = None  # 封面文件（目录最新图片）
+        self._select_start = 0  # 相册起始格：开启封面时跳过第 1 格
+        self._select_nums = self.images_nums
         self.shop_link_keywords = self.params.shop_link_keywords
         self.ai_generated_tag = self.params.ai_generated_tag
+        self.first_comment = self.params.first_comment
         self.source_url = ""
 
     def _prepare_post(self):
@@ -70,9 +83,16 @@ class TikTokPostPublisher:
             self.driver.smart_swipe(direction='UP', degree='MIDDLE', duration=500)
 
             # Click create button
+            # 不同 TikTok 版本底部「创建」入口的节点类型不同：老版本是
+            # android.widget.Button，新版本（2026-12 新批次设备实测）是
+            # android.widget.FrameLayout，content-desc="Create"、
+            # resource-id=com.zhiliaoapp.musically:id/nj1。
+            # 不限定节点 class，避免新版本定位不到（ElementNotFoundError）。
             create_btn = self.driver.find_element(
                 locators=[
-                    (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Create"]')
+                    (AppiumBy.XPATH, '//*[@content-desc="Create"]'),
+                    (AppiumBy.XPATH, '//*[@resource-id="com.zhiliaoapp.musically:id/nj1"]'),
+                    (AppiumBy.ACCESSIBILITY_ID, 'Create'),
                 ],
                 timeout=5,
                 intent=("点击创建按钮", "Click create button"),
@@ -121,7 +141,7 @@ class TikTokPostPublisher:
                 critical=True,
             ).element
             recents_btn.click()
-            self.driver.random_wait(1, 3)
+            self.driver.random_wait(3)
 
             # Select folder
             folder_btn = self.driver.find_element(
@@ -135,8 +155,28 @@ class TikTokPostPublisher:
             folder_btn.click()
             self.driver.random_wait(1, 3)
 
-            # Select files
-            for i in range(self.images_nums):
+            # 查找下一步按钮，如果没显示，说明select multiple按钮没有点击
+            next_btn = self.driver.find_element(
+                locators=[
+                    (AppiumBy.XPATH, '//android.widget.Button[contains(@text, "Next")]')
+                ],
+                timeout=3,
+                intent=("查找下一步按钮", "Find Next button"),
+            )
+
+            if not next_btn.found:
+                # 点击选择 multiple按钮
+                self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH, '//android.widget.TextView[contains(@text, "Select multiple")]')
+                    ],
+                    timeout=3,
+                    intent=("点击选择 multiple", "Click Select multiple"),
+                    critical=True,
+                ).element.click()
+
+            # Select files（开启封面时跳过相册第 1 格：那是最后上传的封面）
+            for i in range(self._select_start, self._select_start + self._select_nums):
                 if self.images_nums > 1:
                     file_btn = self.driver.find_element(
                         locators=[
@@ -209,6 +249,194 @@ class TikTokPostPublisher:
             next_btn2.click()
             self.driver.random_wait(1, 3)
 
+    # 封面页文案候选（不同版本/语言差异较大，逐个尝试）
+    COVER_ENTRY_TEXTS = ("Edit cover",)
+    COVER_GALLERY_TEXTS = ("Add",)
+    COVER_GRID_LOCATORS = [
+        (AppiumBy.XPATH, '(//androidx.recyclerview.widget.RecyclerView/android.widget.FrameLayout)[1]'),
+    ]
+    COVER_CONFIRM_TEXTS = ("Save",)
+    # 媒体类型后缀：与框架 device.media_kind 口径一致（本脚本内联，避免依赖新框架模块）
+    COVER_IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif")
+    COVER_VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".avi", ".3gp", ".3g2", ".webm", ".m4v")
+
+    @classmethod
+    def _cover_media_kind(cls, name):
+        lower = (name or "").lower()
+        if lower.endswith(cls.COVER_IMAGE_SUFFIXES):
+            return "image"
+        if lower.endswith(cls.COVER_VIDEO_SUFFIXES):
+            return "video"
+        return ""
+
+    def _list_media_files(self, folder_name):
+        """用 adb shell ls -lt 读素材目录，按 mtime 倒序返回 [{name, kind, size}]。
+
+        只依赖旧框架已有的 ``driver.device.adb.execute``，不调用新增的
+        ``device.list_media_files`` / ``media_cover`` 模块。
+        """
+        device_dir = "/sdcard/{}".format(folder_name)
+        try:
+            out = self.driver.device.adb.execute(
+                'shell ls -lt "{}"'.format(device_dir),
+                timeout=20, allow_failure=True,
+            )
+        except Exception as e:
+            logger.warning("读取素材目录异常: {}", "Failed to list media dir: {}", e)
+            return []
+        files = []
+        for line in (out or "").splitlines():
+            line = line.strip()
+            if not line.startswith("-"):
+                continue
+            parts = line.split()
+            if len(parts) < 6:
+                continue
+            name = parts[-1]
+            kind = self._cover_media_kind(name)
+            if not kind:
+                continue
+            try:
+                size = int(parts[4])
+            except ValueError:
+                size = 0
+            files.append({"name": name, "kind": kind, "size": size})
+        return files
+
+    def _prepare_video_cover(self):
+        """读素材目录校验，确定封面文件并跳过相册第 1 格。
+
+        素材顺序约定：视频先上传、封面最后上传，相册按时间倒序，第 1 格即封面。
+        校验不通过（素材不足 / 目录无图片 / 目录无视频）只告警，按普通发布继续。
+        """
+        self._select_start, self._select_nums = 0, self.images_nums
+        if not self.with_video_cover:
+            return
+
+        files = self._list_media_files(self.folder_name)
+        if not files:
+            logger.warning("素材目录为空或读取失败，跳过封面设置",
+                           "Media dir empty or unreadable; skip cover")
+            return
+        logger.info("素材目录共 {} 个文件: {}", "Media dir has {} file(s): {}",
+                    len(files),
+                    ", ".join("{}[{}]".format(f["name"], f["kind"] or "?") for f in files[:10]))
+        if len(files) < max(self.images_nums, 1):
+            logger.warning("目录文件数 {} 少于 images_nums={}，可能素材未上传完整",
+                           "Dir has {} file(s) < images_nums={}; material may be incomplete",
+                           len(files), self.images_nums)
+        if self.images_nums < 2:
+            logger.warning("images_nums={} 小于 2，没有多余文件可作封面，跳过封面设置",
+                           "images_nums={} < 2, no extra file for cover; skip",
+                           self.images_nums)
+            return
+        if not any(f["kind"] == "video" for f in files):
+            logger.warning("素材目录内没有视频，封面仅对视频生效，本次跳过封面设置",
+                           "No video in media dir; skip cover")
+            return
+
+        if files[0]["kind"] == "image":
+            cover = files[0]
+        else:
+            cover = next((f for f in files if f["kind"] == "image"), None)
+            logger.warning("目录第一个文件不是图片（{}，类型 {}），按上传顺序应由封面占用首位；"
+                           "改用第一个图片文件作封面",
+                           "First file is not image ({} / {}); falling back to first image",
+                           files[0]["name"], files[0]["kind"] or "?")
+        if cover is None:
+            logger.warning("目录内没有图片文件，无法设置封面",
+                           "No image file in dir; cannot set cover")
+            return
+        logger.info("本次封面: {}（{}，目录第 {} 位）",
+                    "Cover file: {} ({} , position {})",
+                    cover["name"], cover["kind"], files.index(cover) + 1)
+
+        self.cover_file = cover
+        self._select_start = 1
+        self._select_nums = max(self.images_nums - 1, 1)
+        logger.info("封面模式：跳过相册第 1 格（{}），发布选中第 {}~{} 格共 {} 个素材",
+                    "Cover mode: skip gallery cell #1 ({}), select cells {}~{} ({} file(s))",
+                    cover["name"], self._select_start + 1,
+                    self._select_start + self._select_nums, self._select_nums)
+
+    def _set_video_cover(self):
+        """编辑页设置视频封面：封面入口 → 相册 → 第 1 格（封面）→ 确认。
+
+        失败只告警不阻断发布（按钮文案与格子 id 随版本变化）。
+        """
+        if not self.cover_file:
+            return
+        name = self.cover_file["name"]
+
+        def texts_xpath(texts):
+            return ([(AppiumBy.XPATH, f'//*[@text="{t}"]') for t in texts]
+                    + [(AppiumBy.XPATH, f'//*[@content-desc="{t}"]') for t in texts])
+
+        with self.driver.step("设置视频封面", "Set Video Cover"):
+            entry = self.driver.find_element(
+                locators=texts_xpath(self.COVER_ENTRY_TEXTS),
+                timeout=5,
+                intent=("打开封面设置", "Open cover settings"),
+                critical=True,
+            )
+            entry.element.click()
+            self.driver.random_wait(2, 4)
+
+            gallery = self.driver.find_element(
+                locators=texts_xpath(self.COVER_GALLERY_TEXTS),
+                timeout=4,
+                intent=("进入封面相册", "Open cover album"),
+                critical=True,
+            )
+            gallery.element.click()
+            self.driver.random_wait(2, 4)
+
+            # 选择相册文件夹
+            with self.driver.step("选择文件", "Select Files"):
+                # Click "Recents" button
+                recents_btn = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH, '(//android.widget.TextView[@text="Recents"])')
+                    ],
+                    timeout=5,
+                    intent=("点击Recents按钮", "Click Recents button"),
+                    critical=True,
+                ).element
+                recents_btn.click()
+                self.driver.random_wait(3)
+
+                # Select folder
+                folder_btn = self.driver.find_element(
+                    locators=[
+                        (AppiumBy.XPATH, f'//android.widget.TextView[@text="{self.folder_name}"]')
+                    ],
+                    timeout=10,
+                    intent=(f"选择{self.folder_name}文件夹", f"Select {self.folder_name} folder"),
+                    critical=True,
+                ).element
+                folder_btn.click()
+                self.driver.random_wait(1, 3)
+
+            first = self.driver.find_element(
+                locators=self.COVER_GRID_LOCATORS,
+                timeout=5,
+                intent=(f"选择封面 {name}", "Select cover file"),
+                critical=True,
+            )
+
+            first.element.click()
+            self.driver.random_wait(1, 3)
+
+            confirm = self.driver.find_element(
+                locators=texts_xpath(self.COVER_CONFIRM_TEXTS),
+                timeout=4,
+                intent=("确认封面", "Confirm cover"),
+                critical=True
+            )
+            confirm.element.click()
+            self.driver.random_wait(2, 4)
+            logger.info("已设置视频封面: {}", "Video cover set: {}", name)
+
     def _publish_post(self):
         """Publish post - fill title, content, product links"""
         with self.driver.step("发布帖子", "Publish Post"):
@@ -226,9 +454,7 @@ class TikTokPostPublisher:
                 with self.driver.step("输入标题", "Input Title"):
                     title_input = self.driver.find_element(
                         locators=[
-                            (
-                                AppiumBy.XPATH,
-                                '//android.widget.EditText[@resource-id="com.zhiliaoapp.musically:id/g1a"]')
+                            (AppiumBy.XPATH, '//android.widget.EditText[contains(@text,"title")]')
                         ],
                         timeout=3,
                         intent=("输入标题", "Input title"),
@@ -243,8 +469,6 @@ class TikTokPostPublisher:
             with self.driver.step("输入内容", "Input Content"):
                 content_input = self.driver.find_element(
                     locators=[
-                        (AppiumBy.XPATH, '//android.widget.EditText[@resource-id="com.zhiliaoapp.musically:id/g17"]'),
-                        (AppiumBy.XPATH, '//android.widget.EditText[@resource-id="com.zhiliaoapp.musically:id/glx"]'),
                         (AppiumBy.XPATH, '//android.widget.EditText'),
                     ],
                     timeout=3,
@@ -265,7 +489,6 @@ class TikTokPostPublisher:
 
                     draft_btn = self.driver.find_element(
                         locators=[
-                            (AppiumBy.XPATH, '//android.widget.Button[@resource-id="com.zhiliaoapp.musically:id/fev"]'),
                             (AppiumBy.XPATH, '//android.widget.Button[@text="Drafts"]')
                         ],
                         timeout=3,
@@ -274,7 +497,8 @@ class TikTokPostPublisher:
                     ).element
                     draft_btn.click()
             else:
-                with self.driver.step("发布操作", "Click Post Button"):
+                with self.driver.step("发布操作", "Click Post Button",
+                                      no_retry_after=True):
                     publish_btn = self.driver.find_element(
                         locators=[
                             (AppiumBy.XPATH, '//android.widget.Button[@text="Post"]')
@@ -424,32 +648,32 @@ class TikTokPostPublisher:
     def _get_post_link(self):
         """Get the published post link"""
         with self.driver.step("获取作品链接", "Get Post Link"):
+
             if self.is_draft:
                 return
             share_btn = self.driver.find_element(
                 locators=[
-                    (AppiumBy.ID, 'com.zhiliaoapp.musically:id/tda'),
-                    (AppiumBy.XPATH, '//android.widget.ImageView[@resource-id="com.zhiliaoapp.musically:id/ta3"]'),
-                    (AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"Share video")]')
+                    (AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"Share video")]'),
+                    (AppiumBy.XPATH, '//android.widget.LinearLayout[contains(@content-desc,"Share video")]')
                 ],
                 timeout=3,
-                intent=("点击分享按钮", "Click share button")
+                intent=("点击分享按钮", "Click share button"),
+                critical=True,
             ).element
-            if not share_btn:
-                return
 
             share_btn.click()
             self.driver.random_wait(3)
 
             copy_link = self.driver.find_element(
                 locators=[
-                    (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Copy link"]')
+                    (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Copy link"]'),
+                    (AppiumBy.XPATH, '//*[@content-desc="Copy link"]'),
+                    (AppiumBy.XPATH, '//*[@text="Copy link"]')
                 ],
                 timeout=3,
-                intent=("点击复制链接", "Click copy link")
+                intent=("点击复制链接", "Click copy link"),
+                critical=True,
             ).element
-            if not copy_link:
-                return
 
             copy_link.click()
             self.driver.random_wait(3)
@@ -464,21 +688,100 @@ class TikTokPostPublisher:
                                result=("已复制并解析作品链接",
                                        "Post link copied and resolved"))
 
+    def _leave_comment(self, first_comment: str):
+        """Leave comment on the post"""
+        # first commit
+
+        with self.driver.step("发表评论", "Post Comment"):
+            # Find and click comment button
+            comment_button = self.driver.find_element(
+                locators=[
+                    (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().resourceId("com.zhiliaoapp.musically:id/e9b")'),
+                    (AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"comments")]'),
+                    (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Read or add comments. Add 1st comments"]'),
+                    (AppiumBy.XPATH, '//android.widget.Button[@content-desc="Read or add comments. 1 comments"]'),
+                    (AppiumBy.XPATH, '//android.widget.Button[contains(@content-desc,"add comments")]'),
+                ],
+                timeout=5,
+                intent=("点击评论按钮", "Click comment button"),
+                critical=True,
+            ).element
+
+            comment_button.click()
+            logger.info("成功点击评论按钮", "Successfully clicked comment button")
+            self.driver.random_wait(2)
+
+            # Find comment input box
+            comment_edit = self.driver.find_element(
+                locators=[
+                    (AppiumBy.XPATH, '//android.widget.EditText[@resource-id="com.zhiliaoapp.musically:id/dpj"]'),
+                    (AppiumBy.XPATH, '//android.widget.EditText')
+                ],
+                timeout=5,
+                intent=("点击评论输入框", "Click comment input box"),
+                critical=True,
+            ).element
+
+            comment_edit.click()
+            self.driver.random_wait(2)
+
+            comment_edit = self.driver.find_element(
+                locators=[
+                    (AppiumBy.XPATH, '//android.widget.EditText')
+                ],
+                timeout=5,
+                intent=("输入评论内容", "Input comment text"),
+                critical=True,
+            ).element
+
+            comment_edit.send_keys(first_comment)
+            self.driver.random_wait(2)
+
+            # Find submit button
+            submit_button = self.driver.find_element(
+                locators=[
+                    (AppiumBy.ANDROID_UIAUTOMATOR,
+                     'new UiSelector().resourceId("com.zhiliaoapp.musically:id/ccq")'),
+                    (AppiumBy.ANDROID_UIAUTOMATOR,
+                     'new UiSelector().resourceId("com.zhiliaoapp.musically:id/cnp")')
+                ],
+                timeout=5,
+                intent=("点击发送按钮", "Click submit button"),
+                critical=True,
+            ).element
+
+            submit_button.click()
+            self.driver.random_wait(10)
+
+            self.driver.record(("提交评论", "submitting comment"),
+                               subject=first_comment[:40],
+                               result=("已发送", "Sent"),
+                               evidence=(f"评论_{first_comment[:10]}",
+                                         self.driver.take_screenshot()))
+            # 返回
+            self.driver.press_keycode(AndroidKey.BACK)
+
     def run_flow(self):
         """Main business flow"""
-        self.driver.record(("上传素材", "uploading media"),
-                           subject=self.text or self.content,
-                           result=(f"从 {self.folder_name} 选择 {self.images_nums} 个文件",
-                                   f"Selected {self.images_nums} files from {self.folder_name}"))
-
         # 检查登录状态并同步到数据库
         self.login_checker.ensure_logged_in()
+
+        # 封面开关：先读目录校验并确定封面（决定选素材时跳过第 1 格）
+        self._prepare_video_cover()
+
+        self.driver.record(("上传素材", "uploading media"),
+                           subject=self.text or self.content,
+                           result=(f"从 {self.folder_name} 选择 {self._select_nums} 个文件",
+                                   f"Selected {self._select_nums} files from {self.folder_name}"))
 
         # Prepare post
         self._prepare_post()
 
         # Select files
         self._select_files()
+
+        # 视频封面（编辑页设置，需在填写正文前）
+        self._set_video_cover()
 
         # Publish post
         self._publish_post()
@@ -498,11 +801,15 @@ class TikTokPostPublisher:
                 timeout=30,
                 intent=("上传中会从提交页回到-个人主页", "Check profile button"),
                 critical=True,
-                recovery_attempts=2
+                recovery_attempts=4
             ).element
 
         # Wait for publishing
         self.driver.random_wait(300)
+
+        if self.first_comment:
+            self._leave_comment(self.first_comment)
+            self.driver.random_wait(8)
 
         # Get post link
         self._get_post_link()

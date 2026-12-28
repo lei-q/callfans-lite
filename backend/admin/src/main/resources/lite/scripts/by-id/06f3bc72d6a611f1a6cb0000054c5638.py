@@ -147,7 +147,7 @@ class KuaishouPostPublisher:
                          f'new UiSelector().resourceId("com.kuaishou.nebula:id/media_pick_num_area").instance({i})'),
                     ],
                     timeout=6,
-                    intent=(f"选择第{i+1}个视频", f"Select video #{i+1}"),
+                    intent=(f"选择第{i + 1}个视频", f"Select video #{i + 1}"),
                     critical=True,
                 ).element
                 video_el.click()
@@ -169,7 +169,8 @@ class KuaishouPostPublisher:
 
             next_step_button_text = self.driver.find_element(
                 locators=[
-                    (AppiumBy.XPATH, '//android.widget.TextView[@resource-id="com.kuaishou.nebula.post:id/next_step_button_text"]'),
+                    (AppiumBy.XPATH,
+                     '//android.widget.TextView[@resource-id="com.kuaishou.nebula.post:id/next_step_button_text"]'),
                 ],
                 timeout=8,
                 intent=("点击下一步", "Click next"),
@@ -215,11 +216,11 @@ class KuaishouPostPublisher:
 
     def _submit_post(self):
         """发布或存草稿"""
-        with self.driver.step("提交作品", "Submit Post"):
-           
+        with self.driver.step("提交作品", "Submit Post", no_retry_after=True):
             confirm_btn = self.driver.find_element(
                 locators=[
-                    (AppiumBy.XPATH, '//android.widget.Button[@resource-id="com.kuaishou.nebula.post:id/right_btn_v2"]'),
+                    (
+                    AppiumBy.XPATH, '//android.widget.Button[@resource-id="com.kuaishou.nebula.post:id/right_btn_v2"]'),
                 ],
                 timeout=10,
                 intent=("点击确认", "Click confirm"),
@@ -242,7 +243,7 @@ class KuaishouPostPublisher:
     def _get_share_link(self):
         """发布后进入作品详情，分享→复制链接→剪贴板，转长链"""
         with self.driver.step("获取分享链接", "Get Share Link"):
-            
+
             share_btn = self.driver.find_element(
                 locators=[
                     (AppiumBy.XPATH, '//*[contains(@content-desc,"分享")]'),
@@ -281,8 +282,8 @@ class KuaishouPostPublisher:
     def run_flow(self):
         """主业务流"""
         self.driver.record(("上传素材", "uploading media"), subject=self.text,
-                          result=(f"从 {self.folder_name} 选择 {self.images_nums} 个视频",
-                                  f"Selected {self.images_nums} videos from {self.folder_name}"))
+                           result=(f"从 {self.folder_name} 选择 {self.images_nums} 个视频",
+                                   f"Selected {self.images_nums} videos from {self.folder_name}"))
         self.login_checker.ensure_logged_in()
 
         self._open_publish_page()
@@ -353,7 +354,8 @@ if __name__ == "__main__":
         "uiautomator2ServerLaunchTimeout": 300000,
     }
     driver = Driver(device=device, appium_url=args.appium_url, job_id=args.job_id,
-                    desired_caps=desired_caps, app_name=Platform.KS.app_name, app_version="1.0.0", task_name=register_task_name("快手作品发布", "Kuaishou Post Publisher"))
+                    desired_caps=desired_caps, app_name=Platform.KS.app_name, app_version="1.0.0",
+                    task_name=register_task_name("快手作品发布", "Kuaishou Post Publisher"))
 
     publisher = KuaishouPostPublisher(driver=driver, **vars(args))
     TaskRunner(driver=driver).run(

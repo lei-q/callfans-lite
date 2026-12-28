@@ -147,7 +147,7 @@ class XHSNotePublisher:
 
             publish_btn = self.driver.find_element(
                 locators=[
-                    
+
                     (AppiumBy.XPATH, '//android.widget.RelativeLayout[@content-desc="发布"]'),
                 ],
                 timeout=5,
@@ -405,7 +405,7 @@ class XHSNotePublisher:
 
     def _submit_post(self):
         """提交图文"""
-        with self.driver.step("提交图文", "Submit Post"):
+        with self.driver.step("提交图文", "Submit Post", no_retry_after=True):
             if self.draft:
                 draft_btn = self.driver.find_element(
                     locators=[
@@ -451,7 +451,8 @@ class XHSNotePublisher:
                 # if no_declaration_btn:
                 #     no_declaration_btn.click()
 
-                no_decl = self.driver.find_ocr(texts=["内容无需声明"], intent=("检查内容无需声明", "Check content no declaration"))
+                no_decl = self.driver.find_ocr(texts=["内容无需声明"],
+                                               intent=("检查内容无需声明", "Check content no declaration"))
                 if no_decl.found:
                     x, y = no_decl.point
                     self.driver.tap_by_adb(x, y)
@@ -475,7 +476,6 @@ class XHSNotePublisher:
                                subject=self.text,
                                result=("已保存为草稿", "saved as draft") if self.draft
                                else ("已提交发布", "Submitted for publishing"))
-
 
     def _get_invitation_link(self):
         """获取发布后的分享链接"""
@@ -665,7 +665,8 @@ if __name__ == "__main__":
         "uiautomator2ServerLaunchTimeout": 300000,
     }
     driver = Driver(device=device, appium_url=args.appium_url, job_id=args.job_id, desired_caps=desired_caps,
-                    app_name=Platform.XHS.app_name, app_version="1.0.0", task_name=register_task_name("小红书图文发布", "XHS Post Publisher"))
+                    app_name=Platform.XHS.app_name, app_version="1.0.0",
+                    task_name=register_task_name("小红书图文发布", "XHS Post Publisher"))
 
     # 2. 实例化业务类
     publisher = XHSNotePublisher(driver=driver, **vars(args))
