@@ -14,13 +14,8 @@ directories:
 asar: true
 # 只打入外壳需要的文件（main.js 会读 build/icon.png、tray.png 作为托盘图标）
 files:
-  - main.js
-  - preload.js
-  - updater.js
-  - updater-core.js
-  - updater-download.js
-  - updater-win.js
-  - home-dir.js
+  # 桌面壳的所有顶层 JS（main/preload/updater*/home-dir 等）统一打包，避免新增模块漏进安装包
+  - "*.js"
   - package.json
   - build/icon.png
   - build/tray.png

@@ -9,7 +9,6 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { createUpdater } = require('./updater');
-const { buildWindowsUpdateCommand } = require('./updater-win');
 const { resolveHome } = require('./home-dir');
 
 const PREFERRED_PORT = 13200;
@@ -467,6 +466,8 @@ function installUpdate(installerPath) {
     }
 
     if (IS_WIN) {
+      // 仅 Windows 用到 PowerShell 更新脚本；延迟加载，避免 macOS/Linux 包漏带该模块时整个桌面端起不来。
+      const { buildWindowsUpdateCommand } = require('./updater-win');
       // 应用退出后由 PowerShell 等待旧进程结束，再静默运行 NSIS 安装程序。
       // 使用 -EncodedCommand（UTF-16LE）+ 环境变量传参：避免中文 Windows 按 ANSI 读取
       // .ps1 导致乱码/解析失败，也避免安装包路径含空格时命令行引用出错。

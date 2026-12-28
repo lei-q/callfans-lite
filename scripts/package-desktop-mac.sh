@@ -82,7 +82,10 @@ echo "== 2/5 拷贝 Electron 并写入应用"
 cp -R desktop/node_modules/electron/dist/Electron.app "$APP"
 rm -rf "$APP/Contents/Resources/default_app.asar"
 mkdir -p "$APP/Contents/Resources/app/build" "$B"
-cp desktop/main.js desktop/preload.js desktop/updater.js desktop/updater-core.js desktop/updater-download.js desktop/home-dir.js "$APP/Contents/Resources/app/"
+cp desktop/*.js "$APP/Contents/Resources/app/"
+for f in main.js preload.js updater.js updater-core.js updater-download.js updater-win.js home-dir.js; do
+  [ -f "$APP/Contents/Resources/app/$f" ] || { echo "macOS 应用目录缺少 $f"; exit 1; }
+done
 python3 - "$ROOT/desktop/package.json" "$APP/Contents/Resources/app/package.json" "$VERSION" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1])); d.pop('devDependencies',None); d['version']=sys.argv[3]
