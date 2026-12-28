@@ -2237,13 +2237,15 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
      *       SystemTask 直接转 taskItem(无 schedule_id,无 scheduledAt,
      *       title/taskType 来自 SystemTask 自身),按 schedule_id 去重后并入。</li>
      * </ol>
-     * 两条路径的 FAIL / IN_EXECUTION / BE_EXECUTED / SUCCESS 全部并入,
-     * 防止"立即执行"漏判为 IDLE。
+     * 两条路径的 IN_EXECUTION / BE_EXECUTED / SUCCESS 全部并入,防止"立即执行"漏判为 IDLE;
+     * 失败数单独由 {@code todayFailedCount} 传入(只统计当天实际 FAIL 的任务记录,
+     * 不含日程到点未跑出的占位 FAIL)。
      */
     private DeviceTaskSummaryVO buildDeviceTaskSummary(List<DeviceTaskItemVO> taskItems,
                                                          Map<Long, List<SystemTask>> resultsByScheduleId,
                                                          Map<Long, List<SystemTask>> resultsByDeviceId,
-                                                         Long deviceIdLong) {
+                                                         Long deviceIdLong,
+                                                         long todayFailedCount) {
         DeviceTaskSummaryVO vo = new DeviceTaskSummaryVO();
 
         // 1) 合并 device 路径:把 schedule_id 没被 schedule 路径覆盖的 SystemTask 转成 taskItem
@@ -2278,10 +2280,9 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                 default -> { /* CANCEL/TIMEOUT 不参与徽标 */ }
             }
         }
-        // failed 单独数
-        long failed = merged.stream()
-                .filter(t -> t.getStatus() == TaskStatusEnum.FAIL)
-                .count();
+        // 失败数只统计当天实际失败的任务记录；日程到点但没有执行记录时 resolveScheduleStatus 会返回
+        // 占位 FAIL，但这并不代表有失败任务（详情页近期任务里也没有对应 FAIL 条目），不能计入失败数。
+        long failed = todayFailedCount;
 
         CurrentTaskStatusEnum badge;
         String templateKey;
@@ -2541,9 +2542,12 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                 List<DeviceTaskItemVO> taskItems = devSchedules.stream()
                         .map(s -> toScheduleItem(s, taskResultsByScheduleId))
                         .toList();
+                // 卡片底部失败任务数按当天实际 FAIL 的任务记录统计（不含日程到点未生成的占位 FAIL）
+                long todayFailedCount = countTodayFailedTasks(devSchedules, taskResultsByScheduleId, taskResultsByDeviceId, didLong);
                 // 卡片底部 5 选 1 单选徽标:优先级 FATAL > RUNNING > PENDING > COMPLETED > IDLE,
                 // 前端按 badge 渲染图标/文案,具体任务名/时间/失败数从 tasks 自取。
-                dv.setTaskSummary(buildDeviceTaskSummary(taskItems, taskResultsByScheduleId, taskResultsByDeviceId, didLong));
+                dv.setTaskSummary(buildDeviceTaskSummary(taskItems, taskResultsByScheduleId, taskResultsByDeviceId, didLong,
+                        todayFailedCount));
 
                 // 设备卡·五维派生
                 if (dev != null) {
@@ -2801,7 +2805,7 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
      * 但"立即执行"类任务可能对应一条不在今日 execution_time 范围的 schedule
      * (schedule 昨天创建,今天才手动触发),导致 schedule 路径漏掉。
      * 设备卡底部徽标以"设备 + 今日"为准,不依赖 schedule 当日是否落表,
-     * 所以补一条 device_id 直接反查路径,与 schedule 路径并行累加 failed。
+     * 所以补一条 device_id 直接反查路径,用于统计当天实际失败任务等状态。
      */
     private Map<Long, List<SystemTask>> loadDeviceResults(List<String> deviceIds) {
         if (deviceIds == null || deviceIds.isEmpty()) return Collections.emptyMap();
@@ -2859,6 +2863,36 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             if (sysTaskId != null) seenTaskIds.add(sysTaskId);
         }
         return grouped;
+    }
+
+    /**
+     * 当天实际失败的任务条数（只统计 SystemTask / SystemTaskLog 中 task_status = FAIL 的记录）。
+     * <p>两条来源合并按任务 id 去重：按设备反查的今日 SystemTask/日志（覆盖"立即执行"），
+     * 以及今日日程关联的 SystemTask（覆盖主表 device_id 为空的日程任务）。
+     * <p>不把"日程到点但没有任何执行记录"的占位 FAIL 算作失败任务 —— 那种情况当天并没有实际的失败任务，
+     * 详情页近期任务里也不会出现对应 FAIL 条目；否则卡片底部会在没有失败任务的日子显示失败次数。
+     */
+    private long countTodayFailedTasks(List<SystemTaskSchedule> devSchedules,
+                                       Map<Long, List<SystemTask>> resultsByScheduleId,
+                                       Map<Long, List<SystemTask>> resultsByDeviceId,
+                                       Long deviceIdLong) {
+        Set<String> failedTaskIds = new HashSet<>();
+        if (deviceIdLong != null && resultsByDeviceId != null) {
+            for (SystemTask t : resultsByDeviceId.getOrDefault(deviceIdLong, Collections.emptyList())) {
+                if (t == null || t.getTaskStatus() != TaskStatusEnum.FAIL) continue;
+                if (t.getId() != null) failedTaskIds.add(String.valueOf(t.getId()));
+            }
+        }
+        if (devSchedules != null && resultsByScheduleId != null) {
+            for (SystemTaskSchedule s : devSchedules) {
+                if (s == null || s.getId() == null) continue;
+                for (SystemTask t : resultsByScheduleId.getOrDefault(s.getId(), Collections.emptyList())) {
+                    if (t == null || t.getTaskStatus() != TaskStatusEnum.FAIL) continue;
+                    if (t.getId() != null) failedTaskIds.add(String.valueOf(t.getId()));
+                }
+            }
+        }
+        return failedTaskIds.size();
     }
 
     /**
@@ -3724,7 +3758,7 @@ private static boolean probeAdbAlive(String target) {
         // 近七天任务:真正按"设备维度"持有执行事实的是子表 social_system_task_log(每设备每任务一行),
         // 主表 social_system_task 没有 device_id 列(查询会全 0 — 见 26fb… 的实际验证)。
         // 子表字段:systemTaskId / taskStatus / deviceId / create_time / ...
-        List<SystemTaskLog> recentLogs = loadRecentSystemTaskLogs(deviceId, 7);
+        List<SystemTaskLog> recentLogs = loadRecentSystemTaskLogs(deviceId, TASK_STATUS_FILTER_WINDOW_DAYS);
 
         // log 子表不带 title / appId / appName 这些主表信息,按 systemTaskId 一次性 in(...) 补主表,
         // 走社会系统任务主表 social_system_task(主键 id 字符串、app_id 是字符串形存储)。
