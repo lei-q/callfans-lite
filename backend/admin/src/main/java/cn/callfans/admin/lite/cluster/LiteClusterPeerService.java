@@ -145,8 +145,18 @@ public class LiteClusterPeerService {
         identity.ensure();
         LiteClusterCodec.NodeInvite inv = LiteClusterCodec.decode(inviteStr);
         if (inv.nodeId().equals(identity.nodeId())) throw new IllegalArgumentException("不能加入本节点");
-        String tokenForPeer = LiteClusterCodec.randomToken();   // 对端调本节点时用
+        // 加入前先开启本机集群端口：请求里要带上本节点的地址和证书指纹，对端以后还要回调本节点做心跳/设备转发
+        if (server == null) throw new IllegalStateException("集群服务不可用");
+        try {
+            server.enable();
+        } catch (Exception e) {
+            throw new IllegalStateException("无法开启本节点集群端口：" + e.getMessage(), e);
+        }
         LiteClusterCodec.NodeInfo self = selfInfo();
+        if (self.urls().isEmpty() || self.fingerprint().isBlank()) {
+            throw new IllegalStateException("本节点集群端口未开启，无法提供节点信息");
+        }
+        String tokenForPeer = LiteClusterCodec.randomToken();   // 对端调本节点时用
         ObjectNode req = JSON.createObjectNode();
         req.put("code", inv.code());
         req.set("node", LiteClusterCodec.nodeJson(self));
@@ -183,7 +193,10 @@ public class LiteClusterPeerService {
                     try { msg = JSON.readTree(r.body()).path("msg").asText(null); } catch (Exception ignored) { }
                     throw new IllegalArgumentException(msg == null || msg.isBlank() ? "对端节点拒绝了加入请求（邀请码可能无效或已过期）" : msg);
                 }
-                lastError = "对端返回 " + r.status();
+                String detail = r.body() == null ? "" : r.body().trim();
+                if (detail.length() > 160) detail = detail.substring(0, 160);
+                lastError = "对端返回 " + r.status() + (detail.isEmpty() ? "" : "（" + detail + "）");
+                log.warn("加入集群节点失败（{}）：{}", url, lastError);
             } catch (IllegalArgumentException e) {
                 throw e;
             } catch (Exception e) {

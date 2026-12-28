@@ -106,6 +106,46 @@ class LiteClusterPeerTest {
     }
 
     @Test
+    void joinEnablesLocalClusterPortSoNodeInfoIsComplete() throws Exception {
+        JdbcTemplate jdbcB = ClusterTestSupport.db();
+        LiteClusterIdentity idB = new LiteClusterIdentity(jdbcB, "leiq-mac", "node-b-id-0002");
+        LiteClusterServer srvB = mock(LiteClusterServer.class);
+        when(srvB.isEnabled()).thenReturn(false);
+        when(srvB.urls()).thenReturn(List.of());
+        when(srvB.fingerprint()).thenReturn("");
+        doAnswer(inv -> {
+            when(srvB.isEnabled()).thenReturn(true);
+            when(srvB.urls()).thenReturn(List.of("https://172.25.59.2:13202", "https://127.0.0.1:13202"));
+            when(srvB.fingerprint()).thenReturn(ClusterTestSupport.fp('b'));
+            return null;
+        }).when(srvB).enable();
+        LiteClusterPeerService peersB = spy(new LiteClusterPeerService(jdbcB, idB, srvB));
+
+        String aTokenForB = "a-token-for-b-1234567890abcdef";
+        LiteClusterCodec.NodeInvite inv = new LiteClusterCodec.NodeInvite("armPhone-cs", "node-a", "CODE2345",
+                List.of("https://172.25.1.214:13202"), ClusterTestSupport.fp('a'));
+        AtomicReference<String> nodeSent = new AtomicReference<>();
+        doAnswer(invocation -> {
+            JsonNode req = JSON.readTree((String) invocation.getArgument(4));
+            nodeSent.set(req.path("node").toString());
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("code", 200);
+            out.put("token", aTokenForB);
+            out.put("permission", "operate");
+            out.put("node", LiteClusterCodec.nodeJson(new LiteClusterCodec.NodeInfo("node-a", "armPhone-cs",
+                    List.of("https://172.25.1.214:13202"), ClusterTestSupport.fp('a'))));
+            return new LiteClusterPeerService.HttpResult(200, JSON.writeValueAsString(out));
+        }).when(peersB).callUrl(anyString(), anyString(), eq("POST"), eq("/team/cluster/join"), anyString(), isNull(), anyInt());
+
+        Map<String, Object> joined = peersB.join(LiteClusterCodec.encode(inv));
+        assertEquals("node-a", joined.get("nodeId"));
+        verify(srvB, atLeastOnce()).enable();
+        JsonNode sent = JSON.readTree(nodeSent.get());
+        assertTrue(sent.path("urls").isArray() && sent.path("urls").size() > 0, "加入请求必须携带本节点集群地址");
+        assertEquals(ClusterTestSupport.fp('b'), sent.path("fingerprint").asText());
+    }
+
+    @Test
     void handleJoinPicksReachableAddressInsteadOfFirstAdvertisedOne() throws Exception {
         JdbcTemplate jdbc = ClusterTestSupport.db();
         LiteClusterIdentity idA = new LiteClusterIdentity(jdbc, "node-a", "node-a-id-0001");
