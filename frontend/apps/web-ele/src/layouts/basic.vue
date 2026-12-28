@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 
 import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
 import { useWatermark } from '@vben/hooks';
+import { $t } from '@vben/locales';
 import { BasicLayout, LockScreen, UserDropdown } from '@vben/layouts';
 import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
@@ -13,6 +14,7 @@ import AppUpdateWatcher from '#/components/AppUpdate/AppUpdateWatcher.vue';
 import ChangePasswordDialog from '#/components/CloudAuth/ChangePasswordDialog.vue';
 import RealDeviceWatcher from '#/components/DeviceEntry/RealDeviceWatcher.vue';
 import EnvWatcher from '#/components/EnvCheck/EnvWatcher.vue';
+import MemberMenusDrawer from '#/components/Enterprise/MemberMenusDrawer.vue';
 import CloudPhoneLink from '#/components/layout/CloudPhoneLink.vue';
 import EnableTaskCenter from '#/components/layout/EnableTaskCenter.vue';
 import NoticeCenter from '#/components/layout/NoticeCenter.vue';
@@ -24,14 +26,25 @@ const authStore = useAuthStore();
 const accessStore = useAccessStore();
 const { destroyWatermark, updateWatermark } = useWatermark();
 const pwdOpen = ref(false);
-const userMenus = [
-  {
+const memberMenusOpen = ref(false);
+const userMenus = computed(() => {
+  const items: Array<{ handler: () => void; text: string }> = [];
+  if ((userStore.userInfo as any)?.enterpriseAdmin) {
+    items.push({
+      handler: () => {
+        memberMenusOpen.value = true;
+      },
+      text: $t('memberMenus.entry'),
+    });
+  }
+  items.push({
     handler: () => {
       pwdOpen.value = true;
     },
     text: '修改密码',
-  },
-];
+  });
+  return items;
+});
 
 const avatar = computed(() => {
   return userStore.userInfo?.avatar ?? preferences.app.defaultAvatar;
@@ -85,6 +98,7 @@ watch(
       <EnvWatcher />
       <RealDeviceWatcher />
       <ChangePasswordDialog v-model="pwdOpen" />
+      <MemberMenusDrawer v-model="memberMenusOpen" />
       <AuthenticationLoginExpiredModal
         v-model:open="accessStore.loginExpired"
         :avatar

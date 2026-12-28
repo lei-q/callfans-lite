@@ -43,7 +43,8 @@ class LiteCloudIdentitySwitchTest {
         jdbc = new JdbcTemplate(new SingleConnectionDataSource(conn, true));
         jdbc.execute("CREATE TABLE cloud_identity (id INTEGER PRIMARY KEY AUTOINCREMENT, sub TEXT NOT NULL UNIQUE, "
                 + "realm TEXT NOT NULL DEFAULT 'consumer', username TEXT NOT NULL, display_name TEXT, local_user_id BIGINT NOT NULL, "
-                + "created_at TEXT, last_login_at TEXT, menu_ids TEXT, perm_version TEXT, perm_at TEXT, roles TEXT, member_role TEXT)");
+                + "created_at TEXT, last_login_at TEXT, menu_ids TEXT, perm_version TEXT, perm_at TEXT, roles TEXT, member_role TEXT, "
+                + "tenant_id TEXT, platform_admin INTEGER, platform_roles TEXT)");
         jdbc.execute("CREATE TABLE sys_user (user_id INTEGER PRIMARY KEY, dept_id INTEGER, user_name TEXT NOT NULL, nick_name TEXT NOT NULL, "
                 + "user_type TEXT, email TEXT DEFAULT '', phonenumber TEXT DEFAULT '', password TEXT, status TEXT, del_flag TEXT, "
                 + "create_by TEXT, create_time TEXT, update_time TEXT)");
@@ -150,5 +151,26 @@ class LiteCloudIdentitySwitchTest {
         } finally {
             cn.callfans.commons.utils.LiteAdminRegistry.replace(List.of());
         }
+    }
+
+    @Test
+    void enterpriseMetaIsStoredOnLogin() throws Exception {
+        controller.writeIdentity("consumer", claims("sub-a", "a@x.com"), null, perms("[1]"));
+        LiteCloudAuthController.Perms bizPerms = new LiteCloudAuthController.Perms(
+                "[7]", "v1", null, "acme", true, "[\"tenant_admin\"]");
+        controller.writeIdentity("business", claims("sub-b", "humiadmin"), null, bizPerms);
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT tenant_id, platform_admin, platform_roles FROM cloud_identity WHERE sub='sub-b'");
+        assertEquals("acme", row.get("tenant_id"));
+        assertEquals(1, ((Number) row.get("platform_admin")).intValue());
+        assertTrue(String.valueOf(row.get("platform_roles")).contains("tenant_admin"));
+
+        // 再次登录这次平台没返回角色：保留已有租户与管理员结果
+        controller.writeIdentity("business", claims("sub-b", "humiadmin"), null, perms("[8]"));
+        Map<String, Object> again = jdbc.queryForMap(
+                "SELECT tenant_id, platform_admin FROM cloud_identity WHERE sub='sub-b'");
+        assertEquals("acme", again.get("tenant_id"));
+        assertEquals(1, ((Number) again.get("platform_admin")).intValue());
     }
 }

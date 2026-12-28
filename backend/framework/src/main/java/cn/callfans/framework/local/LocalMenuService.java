@@ -91,6 +91,19 @@ public class LocalMenuService implements ISysMenuService {
 
     public List<MenuDef> catalog() { return catalog; }
 
+    /** 按菜单号查定义（随包菜单 + 动态应用），不存在返回 null。 */
+    public MenuDef find(long menuId) {
+        MenuDef d = byId.get(menuId);
+        if (d != null) return d;
+        for (DynamicApp a : dynamicApps()) if (a.menuId() == menuId) return a.def();
+        return null;
+    }
+
+    /** 按当前请求语言显示菜单名。 */
+    public String displayName(MenuDef d) {
+        return d == null ? "" : localized(LocaleContextHolder.getLocale(), d);
+    }
+
     /** 给定菜单 id 集合里，属于某个应用（4 社媒 / 15 platform）的 id。 */
     public Set<Long> idsOfApp(long appId) {
         Set<Long> out = new HashSet<>();

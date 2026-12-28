@@ -208,9 +208,21 @@ public class LiteCloudAuthController {
             if (r.statusCode() == 403 && r.body().contains("account_disabled")) throw new Rejected("该账号已被停用，请联系平台");
             if (r.statusCode() == 200) me = JSON.readTree(r.body());
         } catch (Rejected e) { throw e; } catch (Exception e) { log.warn("读取平台账号资料失败：{}", e.getClass().getSimpleName()); }
+        // 企业账号的租户 ID 在 /workspace/me 的 member.tenantId 里（/me 与 /access/me 都不一定带）
+        JsonNode workspaceMe = null;
+        if ("business".equals(rm.id())) {
+            try {
+                HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(rm.apiBase() + "/workspace/me"))
+                                .header("Authorization", "Bearer " + access).header("Accept-Language", "zh-CN").timeout(Duration.ofSeconds(10)).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() == 200) workspaceMe = JSON.readTree(r.body());
+            } catch (Exception e) {
+                log.debug("读取平台工作区资料失败：{}", e.getClass().getSimpleName());
+            }
+        }
         Identity cur = currentIdentity();
         boolean same = cur != null && sub.equals(cur.sub()) && rm.id().equals(cur.realm());
-        Perms perms = fetchPerms(rm, access, same);   // 可能抛 Rejected：读不到新账号的权限就不换绑
+        Perms perms = fetchPerms(rm, access, same, claims, me, workspaceMe);   // 可能抛 Rejected：读不到新账号的权限就不换绑
         long userId = writeIdentity(rm.id(), claims, me, perms);
         return userId;
     }
@@ -218,8 +230,16 @@ public class LiteCloudAuthController {
     /** 本机当前登录/绑定过的平台账号（同一时间只有一行：本机是单用户数据，账号可以随时切换）。 */
     private record Identity(String sub, String realm) { }
 
-    /** 菜单权限快照；三个值全为 null 表示「沿用库里已有的快照」（同账号、这次没读到时）。 */
-    record Perms(String menuIds, String permVersion, String roles) { }
+    /**
+     * 菜单权限快照；menuIds/permVersion/roles 全为 null 表示「沿用库里已有的快照」（同账号、这次没读到时）。
+     * tenantId/platformAdmin/platformRoles 是企业账号的租户与平台角色信息（未知为 null，不覆盖已有值）。
+     */
+    record Perms(String menuIds, String permVersion, String roles,
+                 String tenantId, Boolean platformAdmin, String platformRoles) {
+        Perms(String menuIds, String permVersion, String roles) {
+            this(menuIds, permVersion, roles, null, null, null);
+        }
+    }
 
     /**
      * 从权限码里取菜单号。平台在「callfans-lite」应用下把菜单权限建成 lite.menu.&lt;菜单号&gt;，
@@ -246,7 +266,7 @@ public class LiteCloudAuthController {
      * 个人账号的令牌平台不允许读权限快照，改读 /app/me 的角色与应用准入，由 LiteMenuAccess 换算菜单。
      * 读取失败时：同一个账号沿用上次的快照；换账号或从没读到过就拒绝登录，避免把上一个账号的菜单带过去。
      */
-    private Perms fetchPerms(R rm, String accessToken, boolean sameAccount) throws Rejected {
+    private Perms fetchPerms(R rm, String accessToken, boolean sameAccount, JsonNode idClaims, JsonNode me, JsonNode workspaceMe) throws Rejected {
         boolean consumer = !"business".equals(rm.id());
         try {
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(rm.apiBase() + "/access/me"))
@@ -272,7 +292,12 @@ public class LiteCloudAuthController {
                     log.warn("平台权限快照里没有可识别的菜单权限码：realm={} 字段={} 权限码数={} 示例={}",
                             rm.id(), fields, j.path("permissions").size(), unknown);
                 }
-                return new Perms(JSON.writeValueAsString(ids), j.path("version").asText(""), null);
+                LiteEnterpriseAccess.Meta meta = consumer ? null
+                        : LiteEnterpriseAccess.metaFrom(idClaims, LiteEnterpriseAccess.decodeJwtClaims(accessToken), me, workspaceMe, j);
+                return new Perms(JSON.writeValueAsString(ids), j.path("version").asText(""), null,
+                        meta == null ? null : meta.tenantId(),
+                        meta == null ? null : meta.platformAdmin(),
+                        meta == null ? null : meta.platformRoles());
             }
             log.warn("读取平台权限快照失败：realm={} HTTP {}", rm.id(), r.statusCode());
         } catch (Exception e) {
@@ -296,12 +321,12 @@ public class LiteCloudAuthController {
                         HttpResponse.BodyHandlers.ofString());
                 if (r.statusCode() == 200) {
                     List<String> ids = new ArrayList<>();
-                    JsonNode me = JSON.readTree(r.body());
-                    for (JsonNode n : me.path("roles")) ids.add(n.isTextual() ? n.asText() : n.path("id").asText(n.path("name").asText("")));
+                    JsonNode appMe = JSON.readTree(r.body());
+                    for (JsonNode n : appMe.path("roles")) ids.add(n.isTextual() ? n.asText() : n.path("id").asText(n.path("name").asText("")));
                     // 角色读不到时（平台对个人账号返回空），用「应用准入」表达：OneCloud 里的开关应用 lite-cloud-phone / lite-platform
-                    for (JsonNode n : me.path("apps")) ids.add(n.isTextual() ? n.asText() : n.path("id").asText(""));
+                    for (JsonNode n : appMe.path("apps")) ids.add(n.isTextual() ? n.asText() : n.path("id").asText(""));
                     roles = JSON.writeValueAsString(ids);
-                    log.info("个人账号角色/应用准入：{}；app/me 字段={} appId={} mode={}", roles, me.fieldNames().hasNext() ? String.join(",", (Iterable<String>) () -> me.fieldNames()) : "(空)", me.path("appId").asText(""), me.path("mode").asText(""));
+                    log.info("个人账号角色/应用准入：{}；app/me 字段={} appId={} mode={}", roles, appMe.fieldNames().hasNext() ? String.join(",", (Iterable<String>) () -> appMe.fieldNames()) : "(空)", appMe.path("appId").asText(""), appMe.path("mode").asText(""));
                 } else {
                     log.warn("读取个人账号角色失败：HTTP {}", r.statusCode());
                 }
@@ -664,8 +689,9 @@ public class LiteCloudAuthController {
         if (!mine.isEmpty()) {
             long userId = ((Number) mine.get(0).get("local_user_id")).longValue();
             if (perms != null) {
-                jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, perm_at = now(), last_login_at = now() WHERE sub = ? AND realm = ?",
-                        username, display, perms.menuIds(), perms.permVersion(), perms.roles(), sub, realmId);
+                jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, tenant_id = COALESCE(?, tenant_id), platform_admin = COALESCE(?, platform_admin), platform_roles = COALESCE(?, platform_roles), perm_at = now(), last_login_at = now() WHERE sub = ? AND realm = ?",
+                        username, display, perms.menuIds(), perms.permVersion(), perms.roles(),
+                        perms.tenantId(), platformAdminFlag(perms), perms.platformRoles(), sub, realmId);
             } else {
                 jdbc.update("UPDATE cloud_identity SET username = ?, display_name = ?, last_login_at = now() WHERE sub = ? AND realm = ?",
                         username, display, sub, realmId);
@@ -686,9 +712,10 @@ public class LiteCloudAuthController {
 
         if (consumer) {
             // 个人账号：一台机器只一个，换账号时改绑到主机用户 1（数据仍在原处）
-            int n = jdbc.update("UPDATE cloud_identity SET sub = ?, username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, perm_at = now(), last_login_at = now() WHERE realm = 'consumer' AND local_user_id = 1",
+            int n = jdbc.update("UPDATE cloud_identity SET sub = ?, username = ?, display_name = ?, menu_ids = ?, perm_version = ?, roles = ?, tenant_id = COALESCE(?, tenant_id), platform_admin = COALESCE(?, platform_admin), platform_roles = COALESCE(?, platform_roles), perm_at = now(), last_login_at = now() WHERE realm = 'consumer' AND local_user_id = 1",
                     sub, username, display, perms == null ? "[]" : perms.menuIds(),
-                    perms == null ? null : perms.permVersion(), perms == null ? null : perms.roles());
+                    perms == null ? null : perms.permVersion(), perms == null ? null : perms.roles(),
+                    perms == null ? null : perms.tenantId(), platformAdminFlag(perms), perms == null ? null : perms.platformRoles());
             if (n == 0) insertIdentity(sub, realmId, username, display, 1L, "owner", perms);
             log.info("个人账号已绑定到主机用户 user_id=1");
             return 1L;
@@ -768,12 +795,20 @@ public class LiteCloudAuthController {
     }
 
     private void insertIdentity(String sub, String realmId, String username, String display, long userId, String role, Perms perms) {
-        jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, member_role, menu_ids, perm_version, roles, perm_at, created_at, last_login_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now(), now())",
+        jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, member_role, menu_ids, perm_version, roles, tenant_id, platform_admin, platform_roles, perm_at, created_at, last_login_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now(), now())",
                 sub, realmId, username, display, userId, role,
                 perms == null ? "[]" : perms.menuIds(),
                 perms == null ? null : perms.permVersion(),
-                perms == null ? null : perms.roles());
+                perms == null ? null : perms.roles(),
+                perms == null ? null : perms.tenantId(),
+                platformAdminFlag(perms),
+                perms == null ? null : perms.platformRoles());
+    }
+
+    private static Integer platformAdminFlag(Perms perms) {
+        if (perms == null || perms.platformAdmin() == null) return null;
+        return perms.platformAdmin() ? 1 : 0;
     }
 
     // ───────────────────────── 工具 ─────────────────────────

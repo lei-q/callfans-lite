@@ -29,6 +29,8 @@ public class LiteAuthController {
     @Autowired
     private LiteMenuAccess menuAccess;
     @Autowired
+    private LiteEnterpriseAccess enterpriseAccess;
+    @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
     public static class UserInfo<T> extends AjaxResult<T> {
         private SysUser user;
@@ -39,6 +41,8 @@ public class LiteAuthController {
         private boolean platform;
         /** 当前登录身份的门户：consumer（个人）/ business（企业）。企业才显示分配入口 */
         private String realm;
+        /** 当前企业账号是否企业管理员（平台角色优先，识别不到回退本机 member_role）：头像菜单才显示「成员菜单」 */
+        private boolean enterpriseAdmin;
         public SysUser getUser() { return user; }
         public void setUser(SysUser user) { this.user = user; }
         public Set<String> getRoles() { return roles; }
@@ -51,6 +55,8 @@ public class LiteAuthController {
         public void setRealm(String realm) { this.realm = realm; }
         public Set<String> getPermissions() { return permissions; }
         public void setPermissions(Set<String> permissions) { this.permissions = permissions; }
+        public boolean isEnterpriseAdmin() { return enterpriseAdmin; }
+        public void setEnterpriseAdmin(boolean enterpriseAdmin) { this.enterpriseAdmin = enterpriseAdmin; }
     }
 
     /** 获取当前用户信息 */
@@ -71,6 +77,8 @@ public class LiteAuthController {
         if (!idn.isEmpty() && idn.get(0).get("realm") != null) info.setRealm(String.valueOf(idn.get(0).get("realm")));
         info.setGrants(menuAccess.grants(user.getUserId()));
         info.setPlatform(menuAccess.hasPlatform(user.getUserId()));
+        enterpriseAccess.refreshAsync(user.getUserId());
+        info.setEnterpriseAdmin(enterpriseAccess.isEnterpriseAdmin(user.getUserId()));
         return info;
     }
 
@@ -78,6 +86,7 @@ public class LiteAuthController {
     @GetMapping("/system/menu/{appId}/tree")
     public AjaxResult<List<SysMenu>> menuTree(@PathVariable("appId") Long appId) {
         Long userId = SecurityUtils.getUserId();
+        enterpriseAccess.refreshForMenu(userId);
         return AjaxResult.success(menuAccess.filter(menuService.displayMenu(appId, userId), userId));
     }
 }
