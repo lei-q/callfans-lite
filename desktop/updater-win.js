@@ -16,11 +16,15 @@ function buildWindowsUpdateScript() {
     '$Pkg = [string]$env:CALLFANS_UPDATE_PKG',
     '$LogPath = [string]$env:CALLFANS_UPDATE_LOG',
     '$AppExe = [string]$env:CALLFANS_UPDATE_APP_EXE',
+    '$ReadyPath = [string]$env:CALLFANS_UPDATE_READY',
     'function Write-Log([string]$m) {',
     '  try { Add-Content -LiteralPath $LogPath -Value ("{0} [win] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $m) -Encoding UTF8 } catch {}',
     '}',
-    'Write-Log "script start: oldPid=$OldPid pkg=$Pkg appExe=$AppExe"',
+    '# tell the Electron main process that this script really started; it waits for this marker before quitting',
+    'if ($ReadyPath) { try { Set-Content -LiteralPath $ReadyPath -Value "ready" -Encoding ASCII } catch {} }',
+    'Write-Log "script start: oldPid=$OldPid pkg=$Pkg appExe=$AppExe ps=$($PSVersionTable.PSVersion) is64=$([Environment]::Is64BitProcess)"',
     'if (-not $Pkg -or -not (Test-Path -LiteralPath $Pkg)) { Write-Log "installer not found: $Pkg"; exit 2 }',
+    'try { Write-Log "installer size=$((Get-Item -LiteralPath $Pkg).Length)" } catch {}',
     '# wait for the old main process to exit so the installer can replace files',
     '$deadline = (Get-Date).AddSeconds(180)',
     'while ($OldPid -gt 0 -and (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }',
@@ -40,9 +44,18 @@ function buildWindowsUpdateScript() {
     'Write-Log "run installer: /S --updated --force-run"',
     '$code = -1',
     'try {',
-    '  $p = Start-Process -FilePath $Pkg -ArgumentList "/S --updated --force-run" -PassThru -Wait',
-    '  $code = $p.ExitCode',
-    '  Write-Log "installer exit code=$code"',
+    '  # do not use -Wait: PowerShell -Wait can wait for the newly launched app process tree as well',
+    '  $p = Start-Process -FilePath $Pkg -ArgumentList "/S --updated --force-run" -PassThru',
+    '  if ($p) {',
+    '    if ($p.WaitForExit(180000)) {',
+    '      $code = $p.ExitCode',
+    '      Write-Log "installer exit code=$code"',
+    '    } else {',
+    '      Write-Log "installer still running after 180s"',
+    '    }',
+    '  } else {',
+    '    Write-Log "Start-Process returned no process"',
+    '  }',
     '} catch {',
     '  Write-Log "failed to start installer: $($_.Exception.Message)"',
     '}',
@@ -77,7 +90,7 @@ function buildWindowsUpdateScript() {
   ].join('\r\n');
 }
 
-function buildWindowsUpdateCommand({ installerPath, oldPid, logPath, appExe, env = process.env }) {
+function buildWindowsUpdateCommand({ installerPath, oldPid, logPath, appExe, readyPath, env = process.env }) {
   const script = buildWindowsUpdateScript();
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   return {
@@ -92,6 +105,7 @@ function buildWindowsUpdateCommand({ installerPath, oldPid, logPath, appExe, env
       CALLFANS_UPDATE_PKG: String(installerPath),
       CALLFANS_UPDATE_LOG: String(logPath),
       CALLFANS_UPDATE_APP_EXE: String(appExe),
+      CALLFANS_UPDATE_READY: String(readyPath || ''),
     },
   };
 }

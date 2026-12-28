@@ -260,13 +260,28 @@ public class LiteEnterpriseAccess {
         return false;
     }
 
+    /**
+     * 平台角色 lite_social_menus / lite_platform / lite_cloud_phone 会通过 /access/me 返回大量 lite.menu.&lt;id&gt;
+     * 全量菜单权限；企业普通成员应改为使用管理员直绑的权限（目录码为 social.menu.* / platform.menu.*，以及其他角色权限），
+     * 否则角色自带的全量菜单会把管理员分配的菜单覆盖成“全部菜单”。
+     */
+    public static boolean isLegacyRoleMenuCode(String code) {
+        return code != null && code.trim().toLowerCase(Locale.ROOT).startsWith("lite.menu.");
+    }
+
     public static AccessSnapshot parseAccessMe(JsonNode j) {
+        return parseAccessMe(j, true);
+    }
+
+    /** includeRoleMenus=false：忽略 lite.menu.* 角色全量菜单，只保留管理员直绑/其他角色权限（企业普通成员）。 */
+    public static AccessSnapshot parseAccessMe(JsonNode j, boolean includeRoleMenus) {
         LinkedHashSet<Long> ids = new LinkedHashSet<>();
         boolean listPresent = j != null && j.has("permissions") && j.path("permissions").isArray();
         if (listPresent) {
             for (JsonNode p : j.path("permissions")) {
                 String code = p.isTextual() ? p.asText("")
                         : firstNonBlank(p.path("code").asText(null), p.path("permission").asText(null), p.path("name").asText(null), p.path("key").asText(null));
+                if (!includeRoleMenus && isLegacyRoleMenuCode(code)) continue;
                 Long id = LiteCloudAuthController.menuIdFromPermission(code);
                 if (id != null) ids.add(id);
             }
@@ -396,9 +411,10 @@ public class LiteEnterpriseAccess {
             JsonNode workspaceMe = getJson(access, "/workspace/me");
             if (workspaceMe != null) meta = metaFrom(claims, accessMe, me, workspaceMe);
         }
-        AccessSnapshot snap = accessMe != null ? parseAccessMe(accessMe) : null;
-
         Map<String, Object> row = requireBusiness(localUserId);
+        // 平台角色优先；普通成员忽略角色下发的 lite.menu.* 全量菜单，只保留管理员直绑（social.menu.* / platform.menu.*）
+        boolean includeRoleMenus = meta.platformAdmin() != null ? meta.platformAdmin() : isEnterpriseAdmin(localUserId);
+        AccessSnapshot snap = accessMe != null ? parseAccessMe(accessMe, includeRoleMenus) : null;
         if (snap != null) {
             String storedVersion = row.get("perm_version") == null ? "" : String.valueOf(row.get("perm_version"));
             String storedMenus = row.get("menu_ids") == null ? "" : String.valueOf(row.get("menu_ids"));

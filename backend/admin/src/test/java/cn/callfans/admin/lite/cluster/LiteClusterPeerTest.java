@@ -104,4 +104,57 @@ class LiteClusterPeerTest {
         assertNotNull(peersB.authenticate(tokenForPeerSent.get()), "B 校验 A 回调用的令牌");
         assertFalse(tokenForPeerSent.get().equals(aTokenForB));
     }
+
+    @Test
+    void handleJoinPicksReachableAddressInsteadOfFirstAdvertisedOne() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterIdentity idA = new LiteClusterIdentity(jdbc, "node-a", "node-a-id-0001");
+        LiteClusterServer srvA = ClusterTestSupport.server("https://172.25.1.214:13202", ClusterTestSupport.fp('a'));
+        LiteClusterPeerService peersA = spy(new LiteClusterPeerService(jdbc, idA, srvA));
+        LiteClusterPeerService.InviteView inv = peersA.createInvite(1L, 24L);
+
+        LiteClusterCodec.NodeInfo joiner = new LiteClusterCodec.NodeInfo("node-b", "leiq-mac",
+                List.of("https://172.19.0.1:13202", "https://172.25.9.51:13202", "https://127.0.0.1:13202"),
+                ClusterTestSupport.fp('b'));
+        doAnswer(invocation -> {
+            String url = invocation.getArgument(0);
+            if (url.contains("172.19.0.1")) return new LiteClusterPeerService.HttpResult(0, "ConnectException");
+            if (url.contains("172.25.9.51")) return new LiteClusterPeerService.HttpResult(401, "{\"code\":401}");
+            return new LiteClusterPeerService.HttpResult(0, "unreachable");
+        }).when(peersA).callUrl(anyString(), anyString(), eq("GET"), eq("/team/cluster/heartbeat"), isNull(), isNull(), anyInt());
+
+        peersA.handleJoin(inv.code(), joiner, LiteClusterCodec.randomToken());
+        LiteClusterPeerService.Peer saved = peersA.byNodeId("node-b");
+        assertNotNull(saved);
+        assertEquals("https://172.25.9.51:13202", saved.baseUrl(), "跳过不可达的 Docker 网桥地址，保存实际可达的地址");
+        assertEquals(List.of("https://172.25.9.51:13202", "https://172.19.0.1:13202", "https://127.0.0.1:13202"),
+                saved.candidateUrls(), "全部候选地址落库（可达地址排最前），回环地址排最后");
+    }
+
+    @Test
+    void switchToReachableFailsOverAndPersistsNewBaseUrl() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterIdentity id = new LiteClusterIdentity(jdbc, "node-b", "node-b-id-0002");
+        LiteClusterServer srv = ClusterTestSupport.server("https://172.25.9.51:13202", ClusterTestSupport.fp('b'));
+        LiteClusterPeerService peers = spy(new LiteClusterPeerService(jdbc, id, srv));
+        long now = System.currentTimeMillis();
+        jdbc.update("INSERT INTO lite_cluster_peer (node_id, name, base_url, base_urls, fingerprint, token_out, token_in_hash, permission, status, online, joined_at, updated_at) "
+                        + "VALUES (?,?,?,?,?,?,?,?, 'active', 0, ?, ?)",
+                "node-a", "armPhone-cs", "https://172.19.0.1:13202",
+                "https://172.19.0.1:13202\nhttps://172.25.1.214:13202", ClusterTestSupport.fp('a'),
+                "token-out-1234567890abcdef", ClusterTestSupport.fp('0'), "operate", now, now);
+        doAnswer(invocation -> {
+            String url = invocation.getArgument(0);
+            if (url.contains("172.25.1.214")) return new LiteClusterPeerService.HttpResult(200, "{\"code\":200}");
+            return new LiteClusterPeerService.HttpResult(0, "ConnectException");
+        }).when(peers).callUrl(anyString(), anyString(), eq("GET"), eq("/team/cluster/heartbeat"), isNull(), anyString(), anyInt());
+
+        LiteClusterPeerService.Peer before = peers.byNodeId("node-a");
+        assertEquals("https://172.19.0.1:13202", before.baseUrl());
+        LiteClusterPeerService.Peer switched = peers.switchToReachable(before);
+        assertNotNull(switched);
+        assertEquals("https://172.25.1.214:13202", switched.baseUrl());
+        assertEquals("https://172.25.1.214:13202", peers.byNodeId("node-a").baseUrl(), "切换后的地址要落库");
+        assertEquals(2, switched.candidateUrls().size());
+    }
 }

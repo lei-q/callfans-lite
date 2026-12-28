@@ -201,20 +201,80 @@ public class LiteLanShareService {
 
     public void revokeAll() { shares.clear(); }
 
-    /** 本机的局域网 IPv4 地址（优先 192.168 / 10 / 172.16-31 的私网地址，跳过回环、虚拟网卡和未启用的网卡）。 */
+    /**
+     * 本机的局域网 IPv4 地址（只取私网地址，跳过回环、虚拟网卡、容器/Docker 网桥和未启用的网卡）。
+     * <p>Docker 自定义网络（{@code br-xxxx}）、veth、virbr、cni 等网桥只存在于本机内部，其他机器不可达；
+     * 把它们当成本机地址广告出去会导致对端心跳、连接和局域网共享全都失败。
+     * 主出口地址排在第一位，其次 192.168/10/172.16-31 私网地址按字典序排列。</p>
+     */
     public static List<String> lanAddresses() {
-        List<String> out = new ArrayList<>();
+        List<NetworkInterface> all = new ArrayList<>();
         try {
-            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual() || ni.isPointToPoint()) continue;
-                String n = ni.getName();
-                if (n.startsWith("utun") || n.startsWith("awdl") || n.startsWith("llw") || n.startsWith("bridge") || n.startsWith("docker") || n.startsWith("vmnet")) continue;
-                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
-                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) out.add(a.getHostAddress());
+            all.addAll(Collections.list(NetworkInterface.getNetworkInterfaces()));
+        } catch (SocketException ignored) { }
+        return lanAddresses(all);
+    }
+
+    static List<String> lanAddresses(Collection<NetworkInterface> interfaces) {
+        List<String> out = new ArrayList<>();
+        for (NetworkInterface ni : interfaces) {
+            if (!isUsableInterface(ni)) continue;
+            for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+                    String ip = a.getHostAddress();
+                    if (!out.contains(ip)) out.add(ip);
                 }
             }
-        } catch (SocketException ignored) { }
-        out.sort(Comparator.comparing((String s) -> !s.startsWith("192.168.")).thenComparing(s -> s));
+        }
+        return sortLanAddresses(out, preferredOutboundAddress());
+    }
+
+    static boolean isUsableInterface(NetworkInterface ni) {
+        if (ni == null) return false;
+        try {
+            if (!ni.isUp() || ni.isLoopback() || ni.isVirtual() || ni.isPointToPoint()) return false;
+        } catch (SocketException e) {
+            return false;
+        }
+        String name = ni.getName() == null ? "" : ni.getName().trim().toLowerCase(Locale.ROOT);
+        if (isIgnoredInterfaceName(name)) return false;
+        // Linux 网桥（/sys/class/net/<name>/bridge 存在）：容器/Docker 网桥一律跳过；br0 可能是宿主机真实网桥，保留
+        if (!name.equals("br0") && Files.isDirectory(Paths.get("/sys/class/net", name, "bridge"))) return false;
+        return true;
+    }
+
+    /** 容器、虚拟机、隧道等虚拟网卡名前缀（小写比较）。 */
+    private static final List<String> IGNORED_IFACE_PREFIXES = List.of(
+            "lo", "utun", "awdl", "llw", "bridge", "docker", "vmnet", "vboxnet",
+            "br-", "br_", "veth", "virbr", "lxcbr", "lxdbr", "cni", "flannel", "cali",
+            "kube", "podman", "vnet", "vethernet");
+
+    static boolean isIgnoredInterfaceName(String name) {
+        if (name == null) return true;
+        String n = name.trim().toLowerCase(Locale.ROOT);
+        for (String p : IGNORED_IFACE_PREFIXES) {
+            if (n.startsWith(p)) return true;
+        }
+        return false;
+    }
+
+    /** 当前主出口地址（UDP connect 只选路由，不发包）；没有默认路由返回 null。 */
+    static String preferredOutboundAddress() {
+        try (DatagramSocket s = new DatagramSocket()) {
+            s.connect(InetAddress.getByName("10.255.255.255"), 9);
+            InetAddress a = s.getLocalAddress();
+            if (a instanceof Inet4Address && !a.isLoopbackAddress() && a.isSiteLocalAddress()) return a.getHostAddress();
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    static List<String> sortLanAddresses(Collection<String> ips, String preferred) {
+        List<String> out = new ArrayList<>();
+        if (ips != null) for (String ip : ips) if (ip != null && !out.contains(ip)) out.add(ip);
+        out.sort(Comparator
+                .comparing((String s) -> !s.equals(preferred))
+                .thenComparing(s -> !s.startsWith("192.168."))
+                .thenComparing(Comparator.naturalOrder()));
         return out;
     }
 

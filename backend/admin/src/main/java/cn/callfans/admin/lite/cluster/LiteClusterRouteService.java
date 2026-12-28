@@ -214,7 +214,8 @@ public class LiteClusterRouteService {
         String key = req == null ? "" : req.path("deviceKey").asText("").trim();
         if (key.isEmpty() || key.length() > 128) return lookupError("缺少 deviceKey");
         LiteClusterCodec.NodeInfo origin = LiteClusterCodec.nodeInfo(req.path("origin"));
-        if (origin == null) origin = new LiteClusterCodec.NodeInfo(caller.nodeId(), caller.name(), List.of(caller.baseUrl()), caller.fingerprint());
+        if (origin == null) origin = new LiteClusterCodec.NodeInfo(caller.nodeId(), caller.name(),
+                caller.candidateUrls().isEmpty() ? List.of(caller.baseUrl()) : caller.candidateUrls(), caller.fingerprint());
         List<String> visited = new ArrayList<>();
         for (JsonNode x : req.path("visited")) visited.add(x.asText());
         int ttl = req.hasNonNull("ttl") ? req.get("ttl").asInt() : Math.max(0, maxHops - 1);
@@ -359,9 +360,12 @@ public class LiteClusterRouteService {
         req.set("node", LiteClusterCodec.nodeJson(self));
         req.put("tokenForPeer", tokenForPeer);
         String body = JSON.writeValueAsString(req);
-        LiteClusterPeerService.HttpResult r = peers.callUrl(hit.owner().urls().get(0), hit.owner().fingerprint(), "POST",
-                "/team/cluster/bind", body, null, 8);
-        if (!r.ok()) throw new IllegalStateException("归属节点拒绝绑定（HTTP " + r.status() + "）");
+        LiteClusterPeerService.HttpResult r = null;
+        for (String url : hit.owner().urls()) {
+            r = peers.callUrl(url, hit.owner().fingerprint(), "POST", "/team/cluster/bind", body, null, 8);
+            if (r.ok()) break;
+        }
+        if (r == null || !r.ok()) throw new IllegalStateException("归属节点拒绝绑定（HTTP " + (r == null ? 0 : r.status()) + "）");
         JsonNode j = JSON.readTree(r.body());
         String token = j.path("token").asText("");
         if (token.isEmpty()) throw new IllegalStateException("归属节点返回数据不完整");
@@ -429,15 +433,18 @@ public class LiteClusterRouteService {
                           String deviceName, String path, long ttlMs) {
         long now = System.currentTimeMillis();
         long exp = now + Math.max(10_000L, ttlMs);
+        LiteClusterPeerService.Peer known = peers.byNodeId(owner.nodeId());
+        String ownerUrl = known != null && known.baseUrl() != null && !known.baseUrl().isBlank()
+                ? known.baseUrl() : (owner.urls().isEmpty() ? null : owner.urls().get(0));
         List<Long> ids = jdbc.query("SELECT 1 FROM lite_cluster_route WHERE device_key = ?", (rs, i) -> rs.getLong(1), key);
         if (ids.isEmpty()) {
             jdbc.update("INSERT INTO lite_cluster_route (device_key, owner_node_id, owner_name, owner_url, owner_fingerprint, direct, connection_type, device_name, status, discovery_path, created_at, updated_at, verified_at, expires_at) "
                             + "VALUES (?,?,?,?,?,?,?,?, 'active', ?, ?, ?, ?, ?)",
-                    key, owner.nodeId(), owner.name(), owner.urls().isEmpty() ? null : owner.urls().get(0), owner.fingerprint(),
+                    key, owner.nodeId(), owner.name(), ownerUrl, owner.fingerprint(),
                     direct ? 1 : 0, connectionType, deviceName, path, now, now, now, exp);
         } else {
             jdbc.update("UPDATE lite_cluster_route SET owner_node_id=?, owner_name=?, owner_url=?, owner_fingerprint=?, direct=?, connection_type=?, device_name=?, status='active', discovery_path=?, updated_at=?, verified_at=?, expires_at=? WHERE device_key=?",
-                    owner.nodeId(), owner.name(), owner.urls().isEmpty() ? null : owner.urls().get(0), owner.fingerprint(),
+                    owner.nodeId(), owner.name(), ownerUrl, owner.fingerprint(),
                     direct ? 1 : 0, connectionType, deviceName, path, now, now, exp, key);
         }
         existsCache.remove(owner.nodeId() + "|" + key);

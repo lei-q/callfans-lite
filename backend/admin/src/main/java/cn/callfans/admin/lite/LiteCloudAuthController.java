@@ -274,17 +274,24 @@ public class LiteCloudAuthController {
                     HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() == 200) {
                 JsonNode j = JSON.readTree(r.body());
+                LiteEnterpriseAccess.Meta meta = consumer ? null
+                        : LiteEnterpriseAccess.metaFrom(idClaims, LiteEnterpriseAccess.decodeJwtClaims(accessToken), me, workspaceMe, j);
+                // 企业普通成员：平台角色下发的 lite.menu.* 是全量角色菜单，忽略它们，只保留管理员直绑/其他权限
+                boolean ignoreRoleMenus = !consumer && meta != null && Boolean.FALSE.equals(meta.platformAdmin());
                 List<Long> ids = new ArrayList<>();
                 List<String> unknown = new ArrayList<>();
+                int skippedRoleMenus = 0;
                 for (JsonNode p : j.path("permissions")) {
                     // 权限码可能是纯字符串，也可能是 {code:...}/{permission:...}/{name:...} 对象
                     String code = p.isTextual() ? p.asText("")
                             : firstNonBlank(p.path("code").asText(null), p.path("permission").asText(null), p.path("name").asText(null));
+                    if (ignoreRoleMenus && LiteEnterpriseAccess.isLegacyRoleMenuCode(code)) { skippedRoleMenus++; continue; }
                     Long id = menuIdFromPermission(code);
                     if (id != null) ids.add(id);
                     else if (!code.isBlank() && unknown.size() < 10) unknown.add(code.length() > 80 ? code.substring(0, 80) : code);
                 }
-                log.info("已同步平台菜单权限：{} 项（快照 {}）", ids.size(), j.path("version").asText(""));
+                log.info("已同步平台菜单权限：{} 项（快照 {}）{}", ids.size(), j.path("version").asText(""),
+                        skippedRoleMenus > 0 ? "，已忽略角色全量菜单权限 " + skippedRoleMenus + " 项" : "");
                 if (ids.isEmpty()) {
                     // 企业账号登录后没有菜单时，靠这条看清平台到底回了什么（权限码不是敏感信息，不含令牌）
                     List<String> fields = new ArrayList<>();
@@ -292,8 +299,6 @@ public class LiteCloudAuthController {
                     log.warn("平台权限快照里没有可识别的菜单权限码：realm={} 字段={} 权限码数={} 示例={}",
                             rm.id(), fields, j.path("permissions").size(), unknown);
                 }
-                LiteEnterpriseAccess.Meta meta = consumer ? null
-                        : LiteEnterpriseAccess.metaFrom(idClaims, LiteEnterpriseAccess.decodeJwtClaims(accessToken), me, workspaceMe, j);
                 return new Perms(JSON.writeValueAsString(ids), j.path("version").asText(""), null,
                         meta == null ? null : meta.tenantId(),
                         meta == null ? null : meta.platformAdmin(),

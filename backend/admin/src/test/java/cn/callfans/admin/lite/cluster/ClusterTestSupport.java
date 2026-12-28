@@ -29,6 +29,10 @@ final class ClusterTestSupport {
             if (in == null) throw new IllegalStateException("V38__lite_cluster_review.sql 不在测试类路径上");
             runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
+        try (InputStream in = ClusterTestSupport.class.getResourceAsStream("/db/sqlite/V48__lite_cluster_peer_urls.sql")) {
+            if (in == null) throw new IllegalStateException("V48__lite_cluster_peer_urls.sql 不在测试类路径上");
+            runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
         jdbc.execute("CREATE TABLE IF NOT EXISTS mobile_device ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT, device_code TEXT, device_name TEXT, asset_source TEXT, device_status TEXT, "
                 + "device_ip TEXT, device_port INTEGER, model TEXT, brand TEXT, system_version TEXT, is_real_phone TEXT, deleted INTEGER DEFAULT 0, "

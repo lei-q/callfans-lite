@@ -181,6 +181,45 @@ class LiteEnterpriseAccessTest {
         assertEquals("[3046]", jdbc.queryForObject("SELECT menu_ids FROM cloud_identity WHERE sub='b1'", String.class));
     }
 
+    @Test
+    void accessMeParsingCanIgnoreLegacyRoleMenus() throws Exception {
+        JsonNode accessMe = JSON.readTree("{\"permissions\":[\"lite.menu.3046\",\"lite.menu.2031\",\"social.menu.2930\",\"platform.menu.3012\"],\"version\":\"v116\"}");
+        assertEquals("[3046,2031,2930,3012]", LiteEnterpriseAccess.parseAccessMe(accessMe).menuIdsJson());
+        assertEquals("[2930,3012]", LiteEnterpriseAccess.parseAccessMe(accessMe, false).menuIdsJson());
+    }
+
+    @Test
+    void memberRefreshDropsLegacyRoleMenusAndKeepsDirectPermissions() throws Exception {
+        insertRow("b1", "business", "lijingao", "member", 0, 1);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/access/me", ex -> respond(ex, 200,
+                "{\"tenantId\":\"humility\",\"roles\":[\"lite_social_menus\",\"lite_platform\",\"tenant_member\"],"
+                        + "\"permissions\":[\"lite.menu.3046\",\"lite.menu.2031\",\"social.menu.2930\"],\"version\":\"v116\"}"));
+        server.start();
+        LiteEnterpriseAccess access = new LiteEnterpriseAccess(jdbc, tokens, baseUrl());
+
+        access.refreshNow(1);
+
+        assertEquals("[2930]", jdbc.queryForObject("SELECT menu_ids FROM cloud_identity WHERE sub='b1'", String.class),
+                "普通企业成员不能把角色全量菜单当自己的菜单，只保留管理员分配的直绑权限");
+        assertEquals(0, ((Number) jdbc.queryForObject("SELECT platform_admin FROM cloud_identity WHERE sub='b1'", Object.class)).intValue());
+    }
+
+    @Test
+    void adminRefreshKeepsAllMenus() throws Exception {
+        insertRow("b1", "business", "humiadmin", "admin", 1, 1);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/access/me", ex -> respond(ex, 200,
+                "{\"tenantId\":\"humility\",\"roles\":[\"lite_social_menus\",\"tenant_admin\"],"
+                        + "\"permissions\":[\"lite.menu.3046\",\"lite.menu.2031\",\"social.menu.2930\"],\"version\":\"v116\"}"));
+        server.start();
+        LiteEnterpriseAccess access = new LiteEnterpriseAccess(jdbc, tokens, baseUrl());
+
+        access.refreshNow(1);
+
+        assertEquals("[3046,2031,2930]", jdbc.queryForObject("SELECT menu_ids FROM cloud_identity WHERE sub='b1'", String.class));
+    }
+
     private void insertRow(String sub, String realm, String username, String memberRole, Integer platformAdmin, long localUserId) {
         jdbc.update("INSERT INTO cloud_identity (sub, realm, username, display_name, local_user_id, member_role, platform_admin, last_login_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))", sub, realm, username, username, localUserId, memberRole, platformAdmin);

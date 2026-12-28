@@ -8,7 +8,8 @@
 4. **空闲才安装**：下载完成后每分钟问一次本机后端（`GET /lite/update/idle`，数设备任务的排队+运行数），**连续两次空闲**才弹窗询问「现在安装并重启 / 稍后」；选稍后 1 小时后再问。在界面点「立即安装」也一样：有任务在执行就拒绝。查不到后端也当作不空闲。
 5. **安装**：
    - macOS：应用退出后由临时脚本挂载 dmg → 备份旧 app → `ditto` 新 app → `codesign --verify` → 失败则还原 → 重新打开。
-   - Windows：应用退出后由 PowerShell 等待旧进程退出，静默运行 NSIS 安装程序（`/S --updated --force-run`）。脚本通过 `-EncodedCommand`（UTF-16LE）+ 环境变量传参，避免中文 Windows 按 ANSI 读取脚本或路径含空格时失败；静默安装异常时自动打开交互式安装向导作为兜底，安装成功但未自动启动时会启动新 exe；过程记录到 `~/.callfans/logs/update-install.log`。
+   - Windows：应用退出后由 PowerShell 等待旧进程退出，静默运行 NSIS 安装程序（`/S --updated --force-run`）。脚本通过 `-EncodedCommand`（UTF-16LE）+ 环境变量传参，避免中文 Windows 按 ANSI 读取脚本或路径含空格时失败；脚本启动后会先写就绪标记，Electron 收到标记才退出应用（10 秒内未就绪则保留应用并打开安装包向导兜底，不再退出后无反应）；安装进程用 `WaitForExit(180000)` 等待而不是 `Start-Process -Wait`，避免等待新启动的 app 进程树；静默安装异常时自动打开交互式安装向导作为兜底，安装成功但未自动启动时会启动新 exe；过程记录到 `~/.callfans/logs/update-install.log`。
+   - 说明：Windows 旧版本（低于 1.0.109）自带的更新脚本仍是有缺陷的旧逻辑，需要手动运行一次新版安装包；之后即可使用上面的更新流程。
 
 ## 更新源
 

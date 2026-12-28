@@ -92,6 +92,19 @@ public class LiteClusterHeartbeatJob {
         } catch (Exception e) {
             r = new LiteClusterPeerService.HttpResult(0, e.getClass().getSimpleName());
         }
+        if (!r.ok()) {
+            // 对端可能有多块网卡/地址变化：先尝试保存下来的其他候选地址，切换成功后按新地址重试
+            LiteClusterPeerService.Peer alt = null;
+            try { alt = peers.switchToReachable(p); } catch (Exception e) { log.debug("切换候选地址失败：{}", e.toString()); }
+            if (alt != null) {
+                p = alt;
+                try {
+                    r = peers.call(p, "GET", "/team/cluster/heartbeat", null, timeoutSec);
+                } catch (Exception e) {
+                    r = new LiteClusterPeerService.HttpResult(0, e.getClass().getSimpleName());
+                }
+            }
+        }
         int latency = (int) Math.max(0, System.currentTimeMillis() - start);
         if (r.ok()) {
             JsonNode j;

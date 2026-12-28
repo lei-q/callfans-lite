@@ -187,4 +187,42 @@ class LiteClusterHeartbeatEventTest {
         assertEquals("OFFLINE", nodeEvents.get(1).get("state"));
         assertNotNull(nodeEvents.get(1).get("recoveredAt"));
     }
+
+    @Test
+    void heartbeatSwitchesToAlternateCandidateUrlBeforeCountingFailure() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterIdentity identity = new LiteClusterIdentity(jdbc, "self-node", "node-self-001");
+        LiteClusterPeerService peers = mock(LiteClusterPeerService.class);
+        when(peers.identity()).thenReturn(identity);
+        LiteClusterDeviceService devices = mock(LiteClusterDeviceService.class);
+        LiteClusterEventService events = mock(LiteClusterEventService.class);
+        LiteClusterRouteService routes = mock(LiteClusterRouteService.class);
+
+        List<String> urls = List.of("https://172.19.0.1:13202", "https://172.25.1.214:13202");
+        LiteClusterPeerService.Peer oldPeer = new LiteClusterPeerService.Peer(1, "node-remote", "armPhone-cs",
+                urls.get(0), ClusterTestSupport.fp('r'), "tok", "operate", "active", false, 0L, null, null, null, 0L, urls);
+        LiteClusterPeerService.Peer newPeer = new LiteClusterPeerService.Peer(1, "node-remote", "armPhone-cs",
+                urls.get(1), ClusterTestSupport.fp('r'), "tok", "operate", "active", false, 0L, null, null, null, 0L, urls);
+        when(peers.activePeers()).thenReturn(List.of(oldPeer));
+        when(peers.call(eq(oldPeer), eq("GET"), eq("/team/cluster/heartbeat"), isNull(), anyInt()))
+                .thenReturn(new LiteClusterPeerService.HttpResult(0, "ConnectException"));
+        when(peers.switchToReachable(oldPeer)).thenReturn(newPeer);
+        when(peers.call(eq(newPeer), eq("GET"), eq("/team/cluster/heartbeat"), isNull(), anyInt()))
+                .thenAnswer(inv -> {
+                    ObjectNode n = JSON.createObjectNode();
+                    n.put("code", 200);
+                    n.put("nodeId", "node-remote");
+                    n.put("deviceVersion", 1);
+                    n.put("deviceHash", "h");
+                    return new LiteClusterPeerService.HttpResult(200, JSON.writeValueAsString(n));
+                });
+        when(peers.call(eq(newPeer), eq("GET"), eq("/team/cluster/devices"), isNull(), anyInt()))
+                .thenReturn(new LiteClusterPeerService.HttpResult(200, "{\"devices\":[]}"));
+
+        LiteClusterHeartbeatJob hb = new LiteClusterHeartbeatJob(peers, devices, events, routes, 1, 1000);
+        hb.tick();
+        verify(peers).switchToReachable(oldPeer);
+        verify(peers).markOnline(eq("node-remote"), eq(true), any(), eq(1L), eq("h"));
+        verify(peers, never()).markOnline(eq("node-remote"), eq(false), any(), any(), any());
+    }
 }

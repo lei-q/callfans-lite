@@ -394,7 +394,7 @@ function installUpdate(installerPath) {
     if (!validInstaller(installerPath)) {
       return reject(new Error('安装包不存在或不完整，请重新下载'));
     }
-    const launch = (cmd, args, opts, label, external = false) => {
+    const launch = (cmd, args, opts, label, external = false, beforeQuit = null) => {
       let settled = false;
       let child;
       try {
@@ -411,12 +411,22 @@ function installUpdate(installerPath) {
       });
       child.once('spawn', () => {
         if (settled) return;
-        settled = true;
-        child.unref();
-        updateLog(`${label}已启动，安装包=${installerPath}`);
-        if (external) return resolve({ external: true });
-        resolve();
-        quitApp();
+        (async () => {
+          if (beforeQuit) await beforeQuit(child);
+          if (settled) return;
+          settled = true;
+          child.unref();
+          updateLog(`${label}已启动，安装包=${installerPath}`);
+          if (external) return resolve({ external: true });
+          resolve();
+          quitApp();
+        })().catch((e) => {
+          if (settled) return;
+          settled = true;
+          try { child.kill(); } catch { /* 已退出 */ }
+          updateLog(`${label}启动后校验失败：${e.message}`);
+          reject(new Error(e.message));
+        });
       });
     };
 
@@ -462,14 +472,33 @@ function installUpdate(installerPath) {
       // .ps1 导致乱码/解析失败，也避免安装包路径含空格时命令行引用出错。
       // assisted installer（oneClick=false）静默升级必须带 --updated --force-run。
       try {
+        const readyPath = path.join(os.tmpdir(), `callfans-update-${process.pid}.ready`);
+        try { fs.rmSync(readyPath, { force: true }); } catch { /* 不存在 */ }
         const cmd = buildWindowsUpdateCommand({
           installerPath,
           oldPid: process.pid,
           logPath: UPDATE_LOG,
           appExe: process.execPath,
+          readyPath,
         });
-        updateLog('[win] 准备启动更新脚本');
-        return launch(cmd.command, cmd.args, { windowsHide: true, env: cmd.env }, '更新脚本');
+        updateLog(`[win] 准备启动更新脚本，ready=${readyPath}`);
+        const waitReady = async () => {
+          // 先确认 PowerShell 脚本真正执行起来了，再退出应用；否则应用退出后什么都没发生
+          const deadline = Date.now() + 10000;
+          while (Date.now() < deadline) {
+            if (fs.existsSync(readyPath)) {
+              try { fs.rmSync(readyPath, { force: true }); } catch { /* ignore */ }
+              return;
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
+          updateLog('[win] 更新脚本 10 秒内未就绪，改为打开安装包');
+          let openErr = '';
+          try { openErr = await shell.openPath(installerPath); } catch (e) { openErr = e.message; }
+          if (openErr) throw new Error(`自动更新脚本未能启动，打开安装包也失败：${openErr}`);
+          throw new Error('自动更新脚本未能启动，已打开安装包，请按安装向导完成更新');
+        };
+        return launch(cmd.command, cmd.args, { windowsHide: true, env: cmd.env }, '更新脚本', false, waitReady);
       } catch (e) {
         return reject(new Error(`准备更新脚本失败：${e.message}`));
       }
