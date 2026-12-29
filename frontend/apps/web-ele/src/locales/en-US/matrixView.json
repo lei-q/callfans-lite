@@ -173,7 +173,8 @@
       "noProxy": "No proxy",
       "proxyEnabled": "Enabled",
       "proxyDisabled": "Disabled",
-      "poweredOff": "Powered off"
+      "poweredOff": "Powered off",
+      "sharedFrom": "Shared · from {name}"
     },
     "detail": {
       "cancelSelection": "Deselect",
@@ -206,7 +207,9 @@
       "jumpFailedTask": "Open corresponding schedule in Task Management",
       "notifyPreviewFallback": "{name} · {n} unread",
       "notifyTitle": "Alerts",
-      "notifyMarkAllRead": "Mark all as read"
+      "notifyMarkAllRead": "Mark all as read",
+      "sharedFrom": "Shared · from {name}",
+      "ownerOffline": "Owner node offline; basic info only"
     },
     "sidebar": {
       "title": "Running projects",
@@ -330,7 +333,8 @@
       "statusRefreshed": "Device status refreshed",
       "offlineCannotInstall": "Selected devices include offline ones. Please reboot and try again!",
       "offlineCannotPowerOff": "All selected devices are already offline; nothing to power off",
-      "powerOffSkipOffline": "Skipped {n} offline device(s); powering off the rest"
+      "powerOffSkipOffline": "Skipped {n} offline device(s); powering off the rest",
+      "sharedDeviceOpNotAllowed": "Device operations on shared devices must be performed on the owner node"
     }
   }
 }

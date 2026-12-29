@@ -30,6 +30,11 @@
     "groupDesc": "Group Description",
     "pleaseInput": "Please input",
     "pleaseInputGroupName": "Please input group name",
-    "groupNameMaxLength": "Group name length cannot exceed {max}"
+    "groupNameMaxLength": "Group name length cannot exceed {max}",
+    "sharedSourceNode": "Source node",
+    "sharedSourcePlaceholder": "Select source node",
+    "sharedTag": "Shared",
+    "sharedConnectionType": "Connection",
+    "sharedLastHeartbeat": "Last heartbeat"
   }
 }

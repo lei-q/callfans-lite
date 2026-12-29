@@ -1796,6 +1796,11 @@ export function useMatrixView() {
 
     const quietCards = options?.quietCards === true;
     const targets = activeSelectedDevices.value;
+    // 共享设备只允许查看、执行任务、投屏控制，不允许在本机做开关机/重启/刷新/安装等设备管理操作
+    if (targets.some((d) => d.shared)) {
+      ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
+      return;
+    }
     if (!quietCards) {
       operatingDeviceKeys.value = new Set(targets.map(deviceKey));
     }

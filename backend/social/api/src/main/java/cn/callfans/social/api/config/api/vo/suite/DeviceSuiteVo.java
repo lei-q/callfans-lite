@@ -250,6 +250,18 @@ public class DeviceSuiteVo extends BaseDTO<MobileDevice> {
 
     private String routeIp;
 
+    /** 是否集群共享设备（来自其他节点，本机只读/可执行任务，不可管理） */
+    private Boolean shared;
+
+    /** 集群共享设备来源节点名称 */
+    private String sharedSourceNode;
+
+    /** 集群共享设备连接方式（usb / wifi） */
+    private String sharedConnectionType;
+
+    /** 集群共享设备最近心跳时间（epoch ms） */
+    private Long sharedLastHeartbeat;
+
     @Override
     public MobileDevice toEntity() {
         return super.convert2entity(this, MobileDevice.class);

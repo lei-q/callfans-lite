@@ -30,6 +30,11 @@
     "groupDesc": "คำอธิบายกลุ่ม",
     "pleaseInput": "กรุณากรอก",
     "pleaseInputGroupName": "กรุณากรอกชื่อกลุ่ม",
-    "groupNameMaxLength": "ความยาวชื่อกลุ่มต้องไม่เกิน {max}"
+    "groupNameMaxLength": "ความยาวชื่อกลุ่มต้องไม่เกิน {max}",
+    "sharedSourceNode": "โหนดต้นทาง",
+    "sharedSourcePlaceholder": "เลือกโหนดต้นทาง",
+    "sharedTag": "แชร์",
+    "sharedConnectionType": "การเชื่อมต่อ",
+    "sharedLastHeartbeat": " heartbeat ล่าสุด"
   }
 }

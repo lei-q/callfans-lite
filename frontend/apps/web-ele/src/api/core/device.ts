@@ -8,6 +8,7 @@ export interface DevicePageParams {
   deviceIdx?: string;
   deviceStatuses?: string;
   phoneUser?: string;
+  sharedSourceNode?: string;
   size?: number;
   suiteId?: number;
 }
@@ -347,4 +348,9 @@ export async function getDevicePowerStatusApi(
     // 前置检查挡在重连关键路径上：超时即降级放行，不能沿用 100s 默认值
     timeout: 5000,
   });
+}
+
+/** 设备管理·来源节点筛选项：当前集群共享设备按来源节点聚合 */
+export async function getSharedDeviceSourcesApi() {
+  return socialClient.get('/cluster/shared-sources');
 }

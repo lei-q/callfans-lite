@@ -28,6 +28,17 @@ public class PlatformSuiteController {
     private final AccountSuiteController accountSuites;
     private final ProxySuiteController proxySuites;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterDeviceService liteClusterDevices;
+
+    private String rejectSharedDevices(SuiteUpdDTO dto) {
+        if (liteClusterDevices == null || dto == null || dto.getMobiles() == null) return null;
+        java.util.List<String> ids = dto.getMobiles().stream()
+                .map(SuiteUpdDTO.SuiteMobile::getDeviceId).filter(java.util.Objects::nonNull).toList();
+        java.util.List<String> shared = liteClusterDevices.sharedIdsAmong(ids);
+        return shared.isEmpty() ? null : "共享设备不支持在本机分组：" + String.join(",", shared);
+    }
+
     public PlatformSuiteController(MobileSuiteController suites, AccountSuiteController accountSuites,
                                    ProxySuiteController proxySuites) {
         this.suites = suites;
@@ -57,6 +68,8 @@ public class PlatformSuiteController {
 
     @PostMapping("/suite/device/add")
     public AjaxResult<?> addDevice(@Validated @RequestBody SuiteUpdDTO dto) {
+        String reject = rejectSharedDevices(dto);
+        if (reject != null) return AjaxResult.error(reject);
         return suites.addDevice(dto);
     }
 

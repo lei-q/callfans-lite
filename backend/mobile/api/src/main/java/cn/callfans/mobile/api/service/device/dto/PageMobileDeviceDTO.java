@@ -295,4 +295,7 @@ public class PageMobileDeviceDTO extends BaseEntity {
      */
     private String workState;
 
+
+    /** 设备来源（LOCAL_USB / LOCAL_LAN / CLUSTER_SHARED 等） */
+    private String assetSource;
 }

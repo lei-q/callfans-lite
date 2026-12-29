@@ -173,7 +173,8 @@
       "noProxy": "ไม่มีพร็อกซี",
       "proxyEnabled": "เปิดใช้",
       "proxyDisabled": "ปิดใช้",
-      "poweredOff": "ปิดเครื่องแล้ว"
+      "poweredOff": "ปิดเครื่องแล้ว",
+      "sharedFrom": "แชร์ · จาก {name}"
     },
     "detail": {
       "cancelSelection": "ยกเลิกการเลือก",
@@ -206,7 +207,9 @@
       "jumpFailedTask": "เปิดตารางงานที่เกี่ยวข้องในหน้าจัดการงาน",
       "notifyPreviewFallback": "{name} · ยังไม่อ่าน {n} รายการ",
       "notifyTitle": "การแจ้งเตือน",
-      "notifyMarkAllRead": "อ่านทั้งหมดแล้ว"
+      "notifyMarkAllRead": "อ่านทั้งหมดแล้ว",
+      "sharedFrom": "แชร์ · จาก {name}",
+      "ownerOffline": "โหนดเจ้าของออฟไลน์ แสดงข้อมูลพื้นฐานเท่านั้น"
     },
     "sidebar": {
       "title": "โปรเจกต์ที่กำลังรัน",
@@ -329,7 +332,8 @@
       "projectEditPending": "ยังไม่เชื่อมต่อ API แก้ไขโปรเจกต์ ปัจจุบันรองรับเฉพาะการสร้างใหม่",
       "statusRefreshed": "รีเฟรชสถานะอุปกรณ์แล้ว",
       "offlineCannotInstall": "มีอุปกรณ์ออฟไลน์ในรายการที่เลือก กรุณารีสตาร์ทแล้วลองใหม่!",
-      "offlineCannotPowerOff": "มีอุปกรณ์ออฟไลน์ ปิดเครื่องไม่ได้"
+      "offlineCannotPowerOff": "มีอุปกรณ์ออฟไลน์ ปิดเครื่องไม่ได้",
+      "sharedDeviceOpNotAllowed": "ไม่รองรับการดำเนินการอุปกรณ์บนอุปกรณ์ที่แชร์ กรุณาดำเนินการที่โหนดเจ้าของ"
     }
   }
 }

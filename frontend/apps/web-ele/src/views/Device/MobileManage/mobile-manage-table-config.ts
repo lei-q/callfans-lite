@@ -24,15 +24,34 @@ export type DeviceRow = {
   phoneUsers?: Array<{ nickName: string }>;
   suiteName?: string[];
   systemVersion?: string;
+  shared?: boolean;
+  sharedSourceNode?: string;
+  sharedConnectionType?: string;
+  sharedLastHeartbeat?: number | string;
 };
 
 export const getFormOptions = (
   statusOptions: DictOption[] = [],
   brandOptions: DictOption[] = [],
   suiteOptions: SuiteOption[] = [],
+  sharedSourceOptions: Array<{ nodeId: string; nodeName: string }> = [],
 ): VbenFormProps => ({
   collapsed: false,
   schema: [
+    {
+      component: 'Select',
+      fieldName: 'sharedSourceNode',
+      label: $t('mobileManage.sharedSourceNode'),
+      componentProps: {
+        clearable: true,
+        filterable: true,
+        options: sharedSourceOptions.map((item) => ({
+          label: item.nodeName,
+          value: item.nodeId,
+        })),
+        placeholder: $t('mobileManage.sharedSourcePlaceholder'),
+      },
+    },
     {
       component: 'Select',
       fieldName: 'deviceStatuses',
@@ -122,6 +141,34 @@ export function useColumns() {
       field: 'deviceAliases',
       title: $t('mobileManage.deviceAliases'),
       minWidth: 140,
+    },
+    {
+      field: 'sharedSourceNode',
+      title: $t('mobileManage.sharedSourceNode'),
+      minWidth: 160,
+      formatter: ({ cellValue, row }: { cellValue: string; row: DeviceRow }) =>
+        row?.shared && cellValue
+          ? `${$t('mobileManage.sharedTag')} · ${cellValue}`
+          : $t('mobileManage.empty'),
+    },
+    {
+      field: 'sharedConnectionType',
+      title: $t('mobileManage.sharedConnectionType'),
+      minWidth: 100,
+      formatter: ({ cellValue, row }: { cellValue: string; row: DeviceRow }) =>
+        row?.shared && cellValue
+          ? cellValue.toUpperCase()
+          : $t('mobileManage.empty'),
+    },
+    {
+      field: 'sharedLastHeartbeat',
+      title: $t('mobileManage.sharedLastHeartbeat'),
+      minWidth: 160,
+      formatter: ({ cellValue, row }: { cellValue: number | string; row: DeviceRow }) => {
+        if (!row?.shared || !cellValue) return $t('mobileManage.empty');
+        const d = new Date(Number(cellValue));
+        return Number.isNaN(d.getTime()) ? $t('mobileManage.empty') : d.toLocaleString();
+      },
     },
     {
       field: 'deviceCategory',

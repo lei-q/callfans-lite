@@ -175,6 +175,7 @@
                 '' AS org_id, tmd.device_idx, as2.chip_code, tmd.device_no, tmd.device_aliases, tmd.battery,
                 tmd.net_operator, tmd.deployed, tmd.ws_port ,as2.arm_area,tmd.is_lock,tmd.remark,tmd.relation_status,
                 tmd.risk_status as riskStatus,
+                tmd.asset_source,
                 as2.address as server,
                 DATE_FORMAT(tmd.create_time, '%Y-%m-%d %H:%i:%s') as inputTime,
                 as2.chip_code as chip,
@@ -211,6 +212,7 @@
                 tmd.net_operator, tmd.deployed, tmd.ws_port,as2.arm_area,tmd.is_lock,tmd.remark,tmd.relation_status,
                 tmd.risk_status as
                 riskStatus,
+                tmd.asset_source,
                 tmd.route_ip,
                 as2.address as server,
                 DATE_FORMAT(tmd.create_time, '%Y-%m-%d %H:%i:%s') as inputTime,
@@ -231,7 +233,7 @@
                 FROM mobile_device tmd
                 LEFT JOIN mobile_arm_node t ON t.id = tmd.node_id
                 INNER JOIN mobile_arm_server as2 on as2.id = COALESCE(tmd.arm_id, t.arm_id)
-                INNER JOIN mobile_device_org tdo ON tdo.device_id = tmd.id
+                LEFT JOIN mobile_device_org tdo ON tdo.device_id = tmd.id
             </when>
         </choose>
         <where>
@@ -310,7 +312,7 @@
                 AND COALESCE(tmd.arm_id, t.arm_id) =#{con.armId ,jdbcType=VARCHAR}
             </if>
             <if test="false == con.isShowAll and null != con.userId and '' != con.userId">
-                AND tdo.user_Id =#{con.userId ,jdbcType=VARCHAR}
+                AND (tdo.user_Id = #{con.userId ,jdbcType=VARCHAR} OR tmd.asset_source = 'CLUSTER_SHARED')
             </if>
             <if test="null != con.imgId and '' != con.imgId">
                 AND tmd.image_id =#{con.imgId,jdbcType=VARCHAR}

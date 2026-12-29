@@ -110,6 +110,36 @@ import java.util.stream.Collectors;
 @Service
 @DS(DB.CS)
 public class MatrixQueryServiceImpl implements IMatrixQueryService {
+    /** Lite 集群共享设备镜像在 mobile_device.asset_source 中的标识 */
+    private static final String CLUSTER_SHARED_ASSET = "CLUSTER_SHARED";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    private static boolean isClusterShared(MobileDevice d) {
+        return d != null && CLUSTER_SHARED_ASSET.equalsIgnoreCase(d.getAssetSource());
+    }
+
+    private record SharedOwnerInfo(String nodeId, String ownerName, boolean online) { }
+
+    /** 批量查集群共享设备的来源节点信息；标准版没有 lite_cluster_* 表时静默返回空。 */
+    private Map<Long, SharedOwnerInfo> loadSharedOwnerInfo(java.util.Collection<Long> ids) {
+        Map<Long, SharedOwnerInfo> out = new HashMap<>();
+        if (jdbcTemplate == null || ids == null || ids.isEmpty()) return out;
+        List<Long> clean = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (clean.isEmpty()) return out;
+        try {
+            StringBuilder ph = new StringBuilder();
+            for (int i = 0; i < clean.size(); i++) { if (i > 0) ph.append(','); ph.append('?'); }
+            jdbcTemplate.query("SELECT r.id, r.node_id, COALESCE(p.name, r.node_id), COALESCE(p.online, 0) "
+                            + "FROM lite_cluster_device_ref r LEFT JOIN lite_cluster_peer p ON p.node_id = r.node_id "
+                            + "WHERE r.id IN (" + ph + ")",
+                    rs -> {
+                        out.put(rs.getLong(1), new SharedOwnerInfo(rs.getString(2), rs.getString(3), rs.getInt(4) == 1));
+                    }, clean.toArray());
+        } catch (Exception ignored) { }
+        return out;
+    }
 
     /** stats 缓存(前端 1Hz 轮询,DB 层 5s 已足够) */
     private Cache<String, MatrixStatsVO> statsCache;
@@ -810,6 +840,26 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                 .eq(MobileDevice::getDeleted, 0)
                 .in(MobileDevice::getNodeId, nodeIds);
         List<MobileDevice> devices = mobileDeviceService.list(q);
+        if (devices != null) {
+            // 本机优先：同序列号已有本机真机时隐藏远端共享影子行
+            List<String> sharedCodes = devices.stream().filter(MatrixQueryServiceImpl::isClusterShared)
+                    .map(MobileDevice::getDeviceCode).filter(c -> c != null && !c.isBlank()).distinct().toList();
+            if (!sharedCodes.isEmpty()) {
+                Set<String> localCodes = new HashSet<>();
+                try {
+                    for (MobileDevice local : mobileDeviceService.list(Wrappers.<MobileDevice>lambdaQuery()
+                            .select(MobileDevice::getDeviceCode)
+                            .eq(MobileDevice::getDeleted, 0)
+                            .in(MobileDevice::getAssetSource, List.of("LOCAL_USB", "LOCAL_LAN"))
+                            .in(MobileDevice::getDeviceCode, sharedCodes))) {
+                        if (local.getDeviceCode() != null) localCodes.add(local.getDeviceCode());
+                    }
+                } catch (Exception ignored) { }
+                if (!localCodes.isEmpty()) {
+                    devices = devices.stream().filter(d -> !isClusterShared(d) || !localCodes.contains(d.getDeviceCode())).toList();
+                }
+            }
+        }
         Map<Long, List<MobileDevice>> grouped = new LinkedHashMap<>();
         for (MobileDevice d : devices) {
             grouped.computeIfAbsent(d.getNodeId(), k -> new ArrayList<>()).add(d);
@@ -1512,6 +1562,15 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
         if (d == null) {
             return AvailabilityFilterEnum.UNAVAILABLE;
         }
+        if (isClusterShared(d)) {
+            // 共享设备的可用性以归属节点同步的在线状态为准，不看本机代理/一键新机/ADB
+            if (!"ONLINE".equalsIgnoreCase(d.getDeviceStatus())) return AvailabilityFilterEnum.UNAVAILABLE;
+            String sid = d.getId() == null ? null : String.valueOf(d.getId());
+            if (lastTaskFailedMap != null && sid != null && Boolean.TRUE.equals(lastTaskFailedMap.get(sid))) {
+                return AvailabilityFilterEnum.ANOMALY;
+            }
+            return AvailabilityFilterEnum.AVAILABLE;
+        }
         // 1. UNAVAILABLE —— 任一命中即落入
         boolean isLocked = Boolean.TRUE.equals(d.getIsLock());
         boolean deployed = Boolean.TRUE.equals(d.getDeployed());
@@ -2043,7 +2102,13 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
      * 当前登录用户的可见设备集合：{@code null} = 不限制（管理员），空集合 = 无任何设备。
      */
     private Set<String> loadAllowedDeviceIdsForCurrentUser() {
-        Long userId = SecurityUtils.getUserId();
+        Long userId;
+        try {
+            userId = SecurityUtils.getUserId();
+        } catch (Exception e) {
+            // 集群节点间调用（/team/cluster/**）没有登录上下文，按内部调用不限制设备范围处理
+            return null;
+        }
         return loadAllowedDeviceIds(userId == null ? null : String.valueOf(userId));
     }
 
@@ -2065,7 +2130,8 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                 return;
             }
             List<MobileDevice> keep = devs.stream()
-                    .filter(d -> d != null && d.getId() != null && allowedDeviceIds.contains(String.valueOf(d.getId())))
+                    .filter(d -> d != null && d.getId() != null
+                            && (isClusterShared(d) || allowedDeviceIds.contains(String.valueOf(d.getId()))))
                     .collect(Collectors.toList());
             if (!keep.isEmpty()) {
                 filtered.put(nodeId, keep);
@@ -2147,6 +2213,14 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                                                      boolean hasPermission,
                                                      Map<String, Boolean> adbAliveMap) {
         DeviceAvailabilityVO vo = new DeviceAvailabilityVO();
+        if (isClusterShared(d)) {
+            AvailabilityStatusEnum st = "ONLINE".equalsIgnoreCase(d.getDeviceStatus())
+                    ? AvailabilityStatusEnum.AVAILABLE : AvailabilityStatusEnum.UNAVAILABLE;
+            vo.setStatus(st);
+            vo.setUnavailableReasons(List.of());
+            vo.setStatusText(I18nUtils.getMessage(st.getContent()));
+            return vo;
+        }
         List<UnavailableReasonEnum> reasons = new ArrayList<>(4);
         if (Boolean.TRUE.equals(d.getIsLock())) {
             reasons.add(UnavailableReasonEnum.MANUALLY_MARKED);
@@ -2203,6 +2277,9 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
                                        Map<String, Boolean> adbAliveMap) {
         if (dev == null) {
             return null;
+        }
+        if (isClusterShared(dev)) {
+            return null; // 共享设备不按本机的未新机/无代理/无响应规则提示
         }
         // 1) 未新机:未执行一键新机(deployed != true) — 最高优先级,命中即停
         if (!Boolean.TRUE.equals(dev.getDeployed())) {
@@ -2494,6 +2571,8 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
         }
 
         // 今日日程(social_system_task_schedule)按设备聚合
+        Map<Long, SharedOwnerInfo> sharedOwners = loadSharedOwnerInfo(deviceById.values().stream()
+                .filter(MatrixQueryServiceImpl::isClusterShared).map(MobileDevice::getId).toList());
         Map<Long, List<SystemTaskSchedule>> schedulesByDev = loadTodaySchedules(deviceIds);
         // 一次性拿这些日程对应的执行结果(social_system_task)
         Set<Long> allScheduleIds = schedulesByDev.values().stream()
@@ -2551,8 +2630,18 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
 
                 // 设备卡·五维派生
                 if (dev != null) {
-                    // 权限:null 表示"不过滤"
-                    dv.setHasPermission(allowedDeviceIds == null || allowedDeviceIds.contains(did));
+                    boolean sharedDev = isClusterShared(dev);
+                    if (sharedDev) {
+                        SharedOwnerInfo owner = sharedOwners.get(didLong);
+                        dv.setShared(true);
+                        if (owner != null) {
+                            dv.setSharedOwnerNodeId(owner.nodeId());
+                            dv.setSharedOwnerNodeName(owner.ownerName());
+                            dv.setSharedOwnerOnline(owner.online());
+                        }
+                    }
+                    // 权限:null 表示"不过滤"；共享设备对所有本机登录用户可见
+                    dv.setHasPermission(sharedDev || allowedDeviceIds == null || allowedDeviceIds.contains(did));
                     // 运行时
                     DeviceRuntimeStatusVO runtimeVO = resolveRuntime(dev);
                     dv.setRuntime(runtimeVO);
@@ -3421,7 +3510,7 @@ private Map<String, Boolean> getCachedAdbAliveMap(List<MobileDevice> devices) {
         // 这一 connect 就把 RPA 正在用的那条顶掉了（对方一直 offline）。
         // 云机的可用性走 conn_ip 近似：隧道建好时后端会把对外地址写回设备行，
         // conn_ip 有值就说明通道是通的。
-        if (cloudArmIds.contains(d.getArmId())) continue;
+        if (cloudArmIds.contains(d.getArmId()) || isClusterShared(d)) continue;
         String target = probeTarget(d, cloudArmIds);
         if (target == null) continue;
         Long phoneIdLong = d.getId();
@@ -3513,7 +3602,7 @@ private Map<String, Boolean> loadAdbAliveMap(List<MobileDevice> devices) {
     int cacheHits = 0;
     for (MobileDevice d : devices) {
         // 云机不探测（adb connect 会把 RPA 的传输顶掉），走 conn_ip 近似
-        if (cloudArmIds.contains(d.getArmId())) continue;
+        if (cloudArmIds.contains(d.getArmId()) || isClusterShared(d)) continue;
         String target = probeTarget(d, cloudArmIds);
         if (target == null) continue;
         Long phoneIdLong = d.getId();
@@ -3694,9 +3783,11 @@ private static boolean probeAdbAlive(String target) {
         }
         // 设备权限：非管理员只能看分配给自己的设备；未分配按“不存在”返回，避免泄露设备是否存在
         Set<String> allowedDeviceIds = loadAllowedDeviceIdsForCurrentUser();
-        if (allowedDeviceIds != null && !allowedDeviceIds.contains(String.valueOf(device.getId()))) {
+        if (allowedDeviceIds != null && !allowedDeviceIds.contains(String.valueOf(device.getId())) && !isClusterShared(device)) {
             throw new BusinessException(I18nUtils.getMessage("error.workstation.device.not.exists", deviceId));
         }
+        boolean sharedDevice = isClusterShared(device);
+        SharedOwnerInfo sharedOwner = sharedDevice ? loadSharedOwnerInfo(List.of(device.getId())).get(device.getId()) : null;
         ArmNodes node = device.getNodeId() == null ? null
                 : armNodesService.getById(device.getNodeId());
         ArmServer server = (node != null && node.getArmId() != null)
@@ -3825,8 +3916,17 @@ private static boolean probeAdbAlive(String target) {
         DeviceDetailVO vo = new DeviceDetailVO();
         vo.setDevice(snap);
         vo.setProxy(buildBoundProxy(proxy));
-        vo.setChipName(server == null ? "" : server.getArmName());
+        vo.setChipName(sharedDevice ? "集群共享设备" : (server == null ? "" : server.getArmName()));
         vo.setRecentTasks(items);
+        if (sharedDevice) {
+            vo.setShared(true);
+            if (sharedOwner != null) {
+                vo.setSharedOwnerNodeId(sharedOwner.nodeId());
+                vo.setSharedOwnerNodeName(sharedOwner.ownerName());
+                vo.setSharedOwnerOnline(sharedOwner.online());
+            }
+            snap.setOnline("ONLINE".equalsIgnoreCase(device.getDeviceStatus()) ? "ONLINE" : "OFFLINE");
+        }
         return vo;
     }
 

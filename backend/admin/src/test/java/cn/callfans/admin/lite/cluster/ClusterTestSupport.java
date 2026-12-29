@@ -34,9 +34,12 @@ final class ClusterTestSupport {
             runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
         jdbc.execute("CREATE TABLE IF NOT EXISTS mobile_device ("
-                + "id INTEGER PRIMARY KEY AUTOINCREMENT, device_code TEXT, device_name TEXT, asset_source TEXT, device_status TEXT, "
-                + "device_ip TEXT, device_port INTEGER, model TEXT, brand TEXT, system_version TEXT, is_real_phone TEXT, deleted INTEGER DEFAULT 0, "
-                + "arm_id INTEGER, node_id INTEGER, node_ip TEXT, create_time TEXT, creator_id TEXT, update_time TEXT)");
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, device_code TEXT, device_name TEXT, device_aliases TEXT, device_mode TEXT, asset_source TEXT, device_status TEXT, "
+                + "device_ip TEXT, device_port INTEGER, model TEXT, model_name TEXT, brand TEXT, manufacturer TEXT, device_category TEXT, conn_ip TEXT, system_version TEXT, serial_number TEXT, is_real_phone TEXT, deleted INTEGER DEFAULT 0, "
+                + "arm_id INTEGER, node_id INTEGER, node_ip TEXT, deployed INTEGER DEFAULT 1, is_lock TEXT DEFAULT '0', remark TEXT DEFAULT '', risk_status TEXT DEFAULT 'NONE', "
+                + "is_bind_account TEXT DEFAULT 'UNUSED', relation_status TEXT DEFAULT 'UNUSED', battery TEXT DEFAULT '100%', device_no TEXT, create_time TEXT, creator_id TEXT, update_time TEXT)");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS mobile_arm_server (id INTEGER PRIMARY KEY, arm_name TEXT, arm_state TEXT, address TEXT, create_time TEXT, chip_code TEXT, node_user TEXT, node_passwd TEXT, arm_port TEXT, arm_area TEXT, creator_id TEXT, description TEXT, deleted INTEGER DEFAULT 0)");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS mobile_arm_node (id INTEGER PRIMARY KEY, node_name TEXT, node_code INTEGER, node_address TEXT, node_state TEXT, image_num INTEGER DEFAULT 0, is_lock INTEGER DEFAULT 0, arm_id INTEGER, create_time TEXT, deleted INTEGER DEFAULT 0)");
         return jdbc;
     }
 

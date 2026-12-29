@@ -30,6 +30,11 @@
     "groupDesc": "Mô tả nhóm",
     "pleaseInput": "Vui lòng nhập",
     "pleaseInputGroupName": "Vui lòng nhập tên nhóm",
-    "groupNameMaxLength": "Độ dài tên nhóm không được vượt quá {max}"
+    "groupNameMaxLength": "Độ dài tên nhóm không được vượt quá {max}",
+    "sharedSourceNode": "Nguồn nút",
+    "sharedSourcePlaceholder": "Chọn nguồn nút",
+    "sharedTag": "Chia sẻ",
+    "sharedConnectionType": "Kết nối",
+    "sharedLastHeartbeat": "Nhịp tim gần nhất"
   }
 }

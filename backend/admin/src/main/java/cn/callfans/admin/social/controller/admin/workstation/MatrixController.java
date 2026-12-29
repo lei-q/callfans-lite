@@ -67,6 +67,11 @@ public class MatrixController {
     @Resource
     private IWorkstationFilterService filterService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterDeviceService clusterDevices;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterPeerService clusterPeers;
+
     /**
      * 矩阵总览分页查询。
      *
@@ -503,8 +508,66 @@ public class MatrixController {
      * 设备不存在时,code=业务错误码,msg 为国际化消息。
      */
     @GetMapping("/devices/{id}")
-    public AjaxResult<DeviceDetailVO> deviceDetail(@PathVariable("id") String id) {
+    public AjaxResult<?> deviceDetail(@PathVariable("id") String id) {
+        cn.callfans.admin.lite.cluster.LiteClusterDeviceService.SharedInfo sharedInfo = null;
+        if (clusterDevices != null && clusterPeers != null) {
+            long did;
+            try { did = Long.parseLong(id.trim()); } catch (Exception e) { did = -1; }
+            if (did > 0 && clusterDevices.isSharedDeviceId(did)) {
+                sharedInfo = clusterDevices.sharedInfoByIds(java.util.List.of(did)).get(did);
+                if (sharedInfo != null && sharedInfo.ownerOnline()) {
+                    com.fasterxml.jackson.databind.JsonNode remote = fetchRemoteSharedDetail(did, sharedInfo);
+                    if (remote != null && remote.isObject()) {
+                        com.fasterxml.jackson.databind.node.ObjectNode obj =
+                                (com.fasterxml.jackson.databind.node.ObjectNode) remote;
+                        if (obj.path("device").isObject()) {
+                            ((com.fasterxml.jackson.databind.node.ObjectNode) obj.get("device")).put("id", id);
+                        }
+                        obj.put("shared", true);
+                        obj.put("sharedOwnerNodeId", sharedInfo.nodeId());
+                        obj.put("sharedOwnerNodeName", sharedInfo.ownerNodeName());
+                        obj.put("sharedOwnerOnline", true);
+                        return success(obj);
+                    }
+                }
+            }
+        }
         DeviceDetailVO vo = matrixQueryService.getDeviceDetail(id);
+        if (sharedInfo != null) {
+            // 归属节点离线/详情查询失败：只展示本地同步的基础信息，不展示本机残留的任务/账号/代理数据
+            vo.setShared(true);
+            vo.setSharedOwnerNodeId(sharedInfo.nodeId());
+            vo.setSharedOwnerNodeName(sharedInfo.ownerNodeName());
+            vo.setSharedOwnerOnline(sharedInfo.ownerOnline());
+            vo.setRecentTasks(java.util.List.of());
+            vo.setProxy(null);
+            vo.setChipName("集群共享设备");
+            if (vo.getDevice() != null) {
+                vo.getDevice().setAccounts(java.util.List.of());
+                vo.getDevice().setOnline("ONLINE".equalsIgnoreCase(vo.getDevice().getOnline()) ? "ONLINE" : "OFFLINE");
+            }
+        }
         return success(vo);
+    }
+
+    /** 共享设备详情实时向归属节点查询；归属节点不可达/请求失败返回 null，由调用方降级展示本地基础信息。 */
+    private com.fasterxml.jackson.databind.JsonNode fetchRemoteSharedDetail(
+            long sharedDeviceId, cn.callfans.admin.lite.cluster.LiteClusterDeviceService.SharedInfo info) {
+        try {
+            cn.callfans.admin.lite.cluster.LiteClusterPeerService.Peer peer = clusterPeers.byNodeId(info.nodeId());
+            if (peer == null || !peer.online() || !"active".equals(peer.status())) return null;
+            String keyEnc = java.net.URLEncoder.encode(info.deviceKey(), java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20");
+            java.net.URI uri = java.net.URI.create(peer.baseUrl() + "/team/cluster/device/" + keyEnc + "/detail");
+            java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder(uri)
+                    .timeout(java.time.Duration.ofSeconds(8))
+                    .header("X-Cluster-Token", peer.tokenOut())
+                    .GET().build();
+            java.net.http.HttpResponse<String> resp = clusterPeers.client(peer.fingerprint()).send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+        } catch (Exception e) {
+            log.debug("实时获取共享设备 {} 详情失败：{}", sharedDeviceId, e.toString());
+            return null;
+        }
     }
 }

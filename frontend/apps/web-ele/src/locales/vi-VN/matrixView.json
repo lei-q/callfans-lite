@@ -173,7 +173,8 @@
       "noProxy": "Không proxy",
       "proxyEnabled": "Bật",
       "proxyDisabled": "Tắt",
-      "poweredOff": "Đã tắt máy"
+      "poweredOff": "Đã tắt máy",
+      "sharedFrom": "Chia sẻ · từ {name}"
     },
     "detail": {
       "cancelSelection": "Bỏ chọn",
@@ -206,7 +207,9 @@
       "jumpFailedTask": "Mở lịch trình tương ứng trong Quản lý nhiệm vụ",
       "notifyPreviewFallback": "{name} · {n} chưa đọc",
       "notifyTitle": "Nhắc nhở",
-      "notifyMarkAllRead": "Đánh dấu đã đọc tất cả"
+      "notifyMarkAllRead": "Đánh dấu đã đọc tất cả",
+      "sharedFrom": "Chia sẻ · từ {name}",
+      "ownerOffline": "Nút chủ ngoại tuyến, chỉ hiển thị thông tin cơ bản"
     },
     "sidebar": {
       "title": "Dự án đang chạy",
@@ -329,7 +332,8 @@
       "projectEditPending": "API sửa dự án chưa được kết nối, hiện chỉ hỗ trợ tạo mới",
       "statusRefreshed": "Đã làm mới trạng thái thiết bị",
       "offlineCannotInstall": "Thiết bị đã chọn có trạng thái ngoại tuyến, vui lòng khởi động lại rồi thử lại!",
-      "offlineCannotPowerOff": "Có thiết bị ngoại tuyến, không thể tắt máy"
+      "offlineCannotPowerOff": "Có thiết bị ngoại tuyến, không thể tắt máy",
+      "sharedDeviceOpNotAllowed": "Không hỗ trợ thao tác thiết bị trên thiết bị chia sẻ, vui lòng thực hiện tại nút chủ"
     }
   }
 }

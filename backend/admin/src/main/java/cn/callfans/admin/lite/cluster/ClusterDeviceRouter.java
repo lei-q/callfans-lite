@@ -35,6 +35,12 @@ public class ClusterDeviceRouter {
             if (!rows.isEmpty()) {
                 Map<String, Object> r = rows.get(0);
                 String src = String.valueOf(r.get("asset_source"));
+                if ("CLUSTER_SHARED".equalsIgnoreCase(src)) {
+                    // 共享设备影子行（id = 引用 id）：路由仍按 lite_cluster_device_ref 代理到归属节点
+                    LiteClusterDeviceService.RefDevice ref = devices.refById(deviceId);
+                    if (ref == null || devices.ownsLocal(ref.deviceKey())) return null;
+                    return remote(deviceId, ref.deviceKey(), ref.connectionType() == null ? "usb" : ref.connectionType());
+                }
                 if (!"1".equals(String.valueOf(r.get("is_real_phone"))) || (!"LOCAL_USB".equals(src) && !"LOCAL_LAN".equals(src))) {
                     return null;    // 云机 / 盒子 / ARM 服务器设备不走集群真机路由
                 }

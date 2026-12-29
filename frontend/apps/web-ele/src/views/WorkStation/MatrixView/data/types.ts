@@ -125,6 +125,10 @@ export interface MatrixDeviceDetail {
   proxy?: MatrixDeviceProxy;
   chipName?: string;
   recentTasks: MatrixDeviceRecentTask[];
+  shared?: boolean;
+  sharedOwnerNodeId?: string;
+  sharedOwnerNodeName?: string;
+  sharedOwnerOnline?: boolean;
 }
 
 /** 矩阵分页槽位：接口 device 字段原样 + 网格所需 chipId/slotNumber */
@@ -158,6 +162,11 @@ export interface DeviceSlot {
   cornerHintText?: string;
   /** 投屏连接 IP（page/详情可能带回） */
   connIp?: string;
+  /** 是否集群共享设备（来自其他节点） */
+  shared?: boolean;
+  sharedOwnerNodeId?: string;
+  sharedOwnerNodeName?: string;
+  sharedOwnerOnline?: boolean;
   accounts: PlatformAccount[];
   network?: DeviceNetwork;
 }

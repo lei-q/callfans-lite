@@ -104,4 +104,16 @@ public class DeviceVO {
      * 节点找不到对应 ARM 服务器时为空串。
      */
     private String chipCode;
+
+    /** 是否集群共享设备（来自其他节点） */
+    private Boolean shared;
+
+    /** 集群共享设备来源节点 id */
+    private String sharedOwnerNodeId;
+
+    /** 集群共享设备来源节点名称 */
+    private String sharedOwnerNodeName;
+
+    /** 集群共享设备来源节点是否在线 */
+    private Boolean sharedOwnerOnline;
 }

@@ -34,6 +34,7 @@ public class LiteClusterHeartbeatJob {
     private final int timeoutSec;
     private final long roundTimeoutMs;
     private final Map<String, Integer> fails = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastSnapshotAt = new ConcurrentHashMap<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(8, new ThreadFactory() {
         private final AtomicInteger seq = new AtomicInteger();
         @Override public Thread newThread(Runnable r) {
@@ -121,7 +122,14 @@ public class LiteClusterHeartbeatJob {
             }
             boolean changed = version != null && (p.remoteDeviceVersion() == null || !version.equals(p.remoteDeviceVersion()))
                     || !hash.equals(p.remoteDeviceHash() == null ? "" : p.remoteDeviceHash());
-            if (changed) syncSnapshot(p);
+            // 节点从离线恢复或定期对齐一次快照，确保共享设备影子行（矩阵/设备管理展示）状态和基础信息最新
+            Long lastSnap = lastSnapshotAt.get(p.nodeId());
+            long now = System.currentTimeMillis();
+            boolean periodic = lastSnap == null || now - lastSnap > 60_000L;
+            if (changed || !wasOnline || periodic) {
+                syncSnapshot(p);
+                lastSnapshotAt.put(p.nodeId(), now);
+            }
         } else {
             failed(p);
         }

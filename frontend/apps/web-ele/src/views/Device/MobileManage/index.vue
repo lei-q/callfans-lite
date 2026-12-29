@@ -9,7 +9,7 @@ import { ArrowDown } from '#/components/AppIcon/element-plus';
 import { ElMessage } from 'element-plus';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
-import { getDevicePageApi, getSuitePageApi, updateDeviceApi } from '#/api';
+import { getDevicePageApi, getSharedDeviceSourcesApi, getSuitePageApi, updateDeviceApi } from '#/api';
 import { useDictStore } from '#/store';
 
 import SetGroupingDialog from './SetGroupingDialog.vue';
@@ -30,6 +30,7 @@ type FormValues = {
   deviceIdx?: string;
   deviceStatuses?: string | string[];
   phoneUser?: string;
+  sharedSourceNode?: string;
   suiteId?: number;
 };
 
@@ -39,6 +40,7 @@ const statusOptions = ref<DictOption[]>([]);
 const brandOptions = ref<DictOption[]>([]);
 const operationOptions = ref<DictOption[]>([]);
 const suiteOptions = ref<SuiteOption[]>([]);
+const sharedSourceOptions = ref<Array<{ nodeId: string; nodeName: string }>>([]);
 const dictInfo = computed(() => dictStore.dictInfo || {});
 const successCodes = new Set([200]);
 
@@ -51,7 +53,8 @@ const [Grid, gridApi] = useVbenVxeGrid({
     columns: useColumns(),
     checkboxConfig: {
       reserve: true,
-      checkMethod: ({ row }: { row: DeviceRow }) => !row?.isLock,
+      // 共享设备来自归属节点，设备管理里只读，不允许勾选做本机管理操作
+      checkMethod: ({ row }: { row: DeviceRow }) => !row?.isLock && !row?.shared,
     },
     pagerConfig: {
       enabled: true,
@@ -83,6 +86,7 @@ const [Grid, gridApi] = useVbenVxeGrid({
             suiteId: formValues?.suiteId,
             deviceCategories: formValues?.deviceCategories,
             phoneUser: formValues?.phoneUser || '',
+            sharedSourceNode: formValues?.sharedSourceNode || '',
           });
           const payload = response?.data || {};
           return {
@@ -109,8 +113,20 @@ function applyFormOptions() {
       statusOptions.value,
       brandOptions.value,
       suiteOptions.value,
+      sharedSourceOptions.value,
     ),
   });
+}
+
+async function loadSharedSourceOptions() {
+  try {
+    const response: any = await getSharedDeviceSourcesApi();
+    const records = response?.data ?? response ?? [];
+    sharedSourceOptions.value = Array.isArray(records) ? records : [];
+  } catch (error) {
+    sharedSourceOptions.value = [];
+  }
+  applyFormOptions();
 }
 
 async function loadSuiteOptions() {
@@ -139,7 +155,7 @@ function getSelectedRows() {
   const rows = [...reserve, ...current];
   const rowMap = new Map<number, DeviceRow>();
   rows.forEach((row) => {
-    if (row?.deviceId) rowMap.set(row.deviceId, row);
+    if (row?.deviceId && !row?.shared) rowMap.set(row.deviceId, row);
   });
   return [...rowMap.values()];
 }
@@ -170,7 +186,7 @@ function onSetGrouping() {
   setGroupingRef.value?.open(selectedRows, suiteOptions.value);
 }
 
-function onBatchOperationCommand(command) {
+function onBatchOperationCommand(command: string) {
   if (!command) return;
   void handleBatchOperation(command);
 }
@@ -190,7 +206,7 @@ watch(
 
 onMounted(async () => {
   syncDictOptions();
-  await loadSuiteOptions();
+  await Promise.all([loadSuiteOptions(), loadSharedSourceOptions()]);
 });
 </script>
 

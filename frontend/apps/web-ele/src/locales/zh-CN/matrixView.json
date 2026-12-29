@@ -173,7 +173,8 @@
       "noProxy": "无代理",
       "proxyEnabled": "启用",
       "proxyDisabled": "未启用",
-      "poweredOff": "已关机"
+      "poweredOff": "已关机",
+      "sharedFrom": "共享 · 来自 {name}"
     },
     "detail": {
       "cancelSelection": "取消选择",
@@ -206,7 +207,9 @@
       "jumpFailedTask": "跳转任务管理对应日程",
       "notifyPreviewFallback": "{name} · {n} 条未读",
       "notifyTitle": "信息提醒",
-      "notifyMarkAllRead": "全部已读"
+      "notifyMarkAllRead": "全部已读",
+      "sharedFrom": "共享 · 来自 {name}",
+      "ownerOffline": "归属节点离线，仅展示基础信息"
     },
     "sidebar": {
       "title": "运行中的项目",
@@ -330,7 +333,8 @@
       "statusRefreshed": "设备状态已刷新",
       "offlineCannotInstall": "选择的设备包含离线状态，请重启后再试！",
       "offlineCannotPowerOff": "所选设备均已离线，无需关机",
-      "powerOffSkipOffline": "已跳过 {n} 台离线设备，继续对其余设备关机"
+      "powerOffSkipOffline": "已跳过 {n} 台离线设备，继续对其余设备关机",
+      "sharedDeviceOpNotAllowed": "共享设备不支持该设备操作，请在归属节点操作"
     }
   }
 }

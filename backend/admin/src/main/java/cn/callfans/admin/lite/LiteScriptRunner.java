@@ -828,6 +828,23 @@ public class LiteScriptRunner {
         } catch (Exception e) { log.warn("任务回调失败（扫描任务会兜底）：" + e.getMessage()); }
     }
 
+    /** 取消指定设备（序列号/ip:port）上排队或运行中的脚本任务，不影响同作业其它设备。 */
+    public int cancelDevice(String device) {
+        if (device == null || device.isBlank()) return 0;
+        int n = 0;
+        for (Job job : jobs.values()) {
+            for (Task t : job.tasks) {
+                if (!device.equals(t.device)) continue;
+                if (!"Waiting".equals(t.state) && !"Running".equals(t.state)) continue;
+                t.cancelRequested = true;
+                Process p = t.process;
+                if (p != null) kill(p);
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** 取消：幂等；先标记，再杀整棵进程树（先 destroy，5 秒后强杀） */
     public boolean cancel(String jobId) {
         Job job = jobs.get(jobId);

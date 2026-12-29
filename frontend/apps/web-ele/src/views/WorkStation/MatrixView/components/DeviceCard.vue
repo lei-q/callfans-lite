@@ -280,6 +280,13 @@ function handleClick(e: MouseEvent) {
     <div class="card-header">
       <span class="slot">#{{ `${device.slotNumber}`.padStart(2, '0') }}</span>
       <span class="ip">{{ device.id ? deviceIpDisplay(device.deviceIp, device.chipCode) : device.deviceIp }}</span>
+      <span
+        v-if="device.shared"
+        class="shared-owner-tag"
+        :title="$t('matrixView.card.sharedFrom', { name: device.sharedOwnerNodeName || '' })"
+      >
+        {{ $t('matrixView.card.sharedFrom', { name: device.sharedOwnerNodeName || '' }) }}
+      </span>
       <!-- 关机：右上角关机图标，悬浮展示原因（cornerHintText 有值时） -->
       <el-tooltip
         v-if="isOffline"
@@ -1132,5 +1139,19 @@ html:not(.dark) .device-card.unavailable .card-header {
       height: 16px;
     }
   }
+}
+
+.card-header .shared-owner-tag {
+  flex-shrink: 1;
+  min-width: 0;
+  padding: 1px 5px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 16px;
+  color: #4b4bd6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #eef0ff;
+  border-radius: 4px;
 }
 </style>

@@ -76,6 +76,16 @@ public class LiteClusterDeviceService {
 
     public boolean adbAvailable() { return adb() != null; }
 
+    /** 应用启动时把已有共享引用补齐成影子行（升级后/重启后无需等心跳快照）。 */
+    @jakarta.annotation.PostConstruct
+    void materializeExistingRefs() {
+        try {
+            for (RefDevice r : allRefs()) {
+                syncShadowDevice(r.id(), r.deviceKey(), r.name(), r.status(), null, null, null, null, null);
+            }
+        } catch (Exception ignored) { }
+    }
+
     /** 该设备是否允许集群共享（没有记录默认共享）。 */
     public boolean isShared(String key) {
         if (key == null) return false;
@@ -229,19 +239,98 @@ public class LiteClusterDeviceService {
 
     /** 远端设备虚拟引用 id 的起始值：远高于本机 mobile_device 自增 id，避免和本机设备 id 撞车（< 2^53，前端 number 安全）。 */
     public static final long REF_ID_BASE = 1_000_000_000_000L;
+    /** 集群共享设备的影子记录统一挂到固定的“集群共享设备”合成芯片/节点下，只用于矩阵/设备管理展示。 */
+    public static final long SHARED_ARM_ID = 900_000_000_000_001L;
+    public static final long SHARED_NODE_ID = 900_000_000_000_002L;
+    public static final String ASSET_SOURCE_SHARED = "CLUSTER_SHARED";
+    public static final String SHARED_GROUP_NAME = "集群共享设备";
 
     public void upsertRef(String nodeId, String deviceKey, Long remoteDeviceId, String name, String connectionType, String status) {
+        upsertRef(nodeId, deviceKey, remoteDeviceId, name, connectionType, status, null, null, null, null, null);
+    }
+
+    /** 同步远端设备引用，并把完整基础信息镜像到 mobile_device（挂合成“集群共享设备”节点，供矩阵/设备管理展示）。 */
+    public void upsertRef(String nodeId, String deviceKey, Long remoteDeviceId, String name, String connectionType, String status,
+                          String ip, Integer port, String model, String brand, String android) {
         if (nodeId == null || deviceKey == null) return;
         long now = System.currentTimeMillis();
         List<Long> ids = jdbc.query("SELECT id FROM lite_cluster_device_ref WHERE node_id=? AND device_key=?", (rs, i) -> rs.getLong(1), nodeId, deviceKey);
+        long refId;
         if (ids.isEmpty()) {
             Long max = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM lite_cluster_device_ref", Long.class);
-            long newId = Math.max(REF_ID_BASE, (max == null ? 0L : max) + 1);
+            refId = Math.max(REF_ID_BASE, (max == null ? 0L : max) + 1);
             jdbc.update("INSERT INTO lite_cluster_device_ref (id, node_id, device_key, remote_device_id, name, connection_type, status, last_seen_at) VALUES (?,?,?,?,?,?,?,?)",
-                    newId, nodeId, deviceKey, remoteDeviceId, trim(name, 120), connectionType, status, now);
+                    refId, nodeId, deviceKey, remoteDeviceId, trim(name, 120), connectionType, status, now);
         } else {
+            refId = ids.get(0);
             jdbc.update("UPDATE lite_cluster_device_ref SET remote_device_id = COALESCE(?, remote_device_id), name = COALESCE(?, name), connection_type = COALESCE(?, connection_type), status = ?, last_seen_at = ? WHERE id = ?",
-                    remoteDeviceId, trim(name, 120), connectionType, status, now, ids.get(0));
+                    remoteDeviceId, trim(name, 120), connectionType, status, now, refId);
+        }
+        syncShadowDevice(refId, deviceKey, name, status, ip, port, model, brand, android);
+    }
+
+    private void ensureSharedPoolRows() {
+        Integer arm = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_arm_server WHERE id=?", Integer.class, SHARED_ARM_ID);
+        if (arm == null || arm == 0) {
+            jdbc.update("INSERT INTO mobile_arm_server (id, arm_name, arm_state, address, create_time, chip_code, node_user, node_passwd, arm_port, arm_area, creator_id, description, deleted) "
+                            + "VALUES (?,?, 'ONLINE', '', datetime('now','localtime'), NULL, '', '', '0', '', '1', ?, 0)",
+                    SHARED_ARM_ID, SHARED_GROUP_NAME, "Lite 集群共享设备聚合分组");
+        }
+        Integer node = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_arm_node WHERE id=?", Integer.class, SHARED_NODE_ID);
+        if (node == null || node == 0) {
+            jdbc.update("INSERT INTO mobile_arm_node (id, node_name, node_code, node_address, node_state, image_num, is_lock, arm_id, create_time, deleted) "
+                            + "VALUES (?, ?, 999999, ?, 'ONLINE', 0, 0, ?, datetime('now','localtime'), 0)",
+                    SHARED_NODE_ID, SHARED_GROUP_NAME, SHARED_GROUP_NAME, SHARED_ARM_ID);
+        }
+    }
+
+    /**
+     * 把远端共享设备镜像成一行 mobile_device（id = 引用 id），使矩阵、设备管理、任务选设备等现有链路直接可见。
+     * 同一序列号已有本机真机时本机优先，不生成远端影子行。
+     */
+    private void syncShadowDevice(long shadowId, String deviceKey, String name, String status,
+                                  String ip, Integer port, String model, String brand, String android) {
+        if (deviceKey == null || deviceKey.isBlank()) return;
+        try {
+            Integer local = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM mobile_device WHERE deleted=0 AND asset_source IN ('LOCAL_USB','LOCAL_LAN') AND device_code=? AND id<>?",
+                    Integer.class, deviceKey, shadowId);
+            if (local != null && local > 0) {
+                jdbc.update("DELETE FROM mobile_device WHERE id=? AND asset_source=?", shadowId, ASSET_SOURCE_SHARED);
+                return;
+            }
+            ensureSharedPoolRows();
+            String st = status == null || status.isBlank() ? "OFFLINE" : status.trim().toUpperCase(Locale.ROOT);
+            String nm = name == null || name.isBlank() ? deviceKey : name.trim();
+            String portStr = port == null ? null : String.valueOf(port);
+            String category = brand != null && !brand.isBlank() ? brand : model;
+            Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM mobile_device WHERE id=?", Integer.class, shadowId);
+            if (exists == null || exists == 0) {
+                jdbc.update("INSERT INTO mobile_device (id, device_code, device_name, device_aliases, device_mode, model, model_name, brand, manufacturer, device_category, "
+                                + "device_ip, device_port, conn_ip, system_version, device_status, create_time, creator_id, deleted, is_real_phone, serial_number, asset_source, "
+                                + "arm_id, node_id, node_ip, deployed, is_lock, remark, risk_status, is_bind_account, relation_status, battery, device_no) "
+                                + "VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?, datetime('now','localtime'), '1', 0, '1', ?, ?, ?,?,?, 1, '0', '', 'NONE', 'UNUSED', 'UNUSED', '100%', '')",
+                        shadowId, deviceKey, nm, nm, model, model, model, brand, brand, category,
+                        ip, portStr, ip, android, st, deviceKey, ASSET_SOURCE_SHARED, SHARED_ARM_ID, SHARED_NODE_ID, "");
+            } else {
+                jdbc.update("UPDATE mobile_device SET device_code=?, device_name=COALESCE(?, device_name), device_aliases=COALESCE(?, device_aliases), "
+                                + "device_status=?, device_ip=COALESCE(?, device_ip), device_port=COALESCE(?, device_port), conn_ip=COALESCE(?, conn_ip), "
+                                + "model=COALESCE(?, model), model_name=COALESCE(?, model_name), brand=COALESCE(?, brand), manufacturer=COALESCE(?, manufacturer), "
+                                + "device_category=COALESCE(?, device_category), system_version=COALESCE(?, system_version), device_mode=COALESCE(?, device_mode), "
+                                + "serial_number=?, is_real_phone='1', asset_source=?, arm_id=?, node_id=?, deleted=0, update_time=datetime('now','localtime') WHERE id=?",
+                        deviceKey, nm, nm, st, ip, portStr, ip, model, model, brand, brand, category, android, model,
+                        deviceKey, ASSET_SOURCE_SHARED, SHARED_ARM_ID, SHARED_NODE_ID, shadowId);
+            }
+        } catch (Exception e) {
+            log.debug("同步共享设备影子记录失败 {}：{}", deviceKey, e.toString());
+        }
+    }
+
+    private void deleteShadowDevices(java.util.Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        for (Long id : ids) {
+            if (id == null) continue;
+            try { jdbc.update("DELETE FROM mobile_device WHERE id=? AND asset_source=?", id, ASSET_SOURCE_SHARED); } catch (Exception ignored) { }
         }
     }
 
@@ -275,20 +364,41 @@ public class LiteClusterDeviceService {
 
     public void updateRefStatus(String nodeId, String key, String status) {
         try { jdbc.update("UPDATE lite_cluster_device_ref SET status=?, last_seen_at=? WHERE node_id=? AND device_key=?", status, System.currentTimeMillis(), nodeId, key); } catch (Exception ignored) { }
+        try {
+            List<Long> ids = jdbc.queryForList("SELECT id FROM lite_cluster_device_ref WHERE node_id=? AND device_key=?", Long.class, nodeId, key);
+            if (!ids.isEmpty()) {
+                jdbc.update("UPDATE mobile_device SET device_status=?, update_time=datetime('now','localtime') WHERE id=? AND asset_source=?",
+                        status == null ? "OFFLINE" : status.trim().toUpperCase(Locale.ROOT), ids.get(0), ASSET_SOURCE_SHARED);
+            }
+        } catch (Exception ignored) { }
     }
 
     public void markNodeRefsOffline(String nodeId) {
+        try { jdbc.update("UPDATE mobile_device SET device_status='OFFLINE', update_time=datetime('now','localtime') WHERE asset_source=? AND id IN (SELECT id FROM lite_cluster_device_ref WHERE node_id=?)", ASSET_SOURCE_SHARED, nodeId); } catch (Exception ignored) { }
         try { jdbc.update("UPDATE lite_cluster_device_ref SET status='OFFLINE' WHERE node_id=? AND COALESCE(status,'')<>'OFFLINE'", nodeId); } catch (Exception ignored) { }
     }
 
     public void removeNodeRefs(String nodeId) {
+        try {
+            List<Long> ids = jdbc.queryForList("SELECT id FROM lite_cluster_device_ref WHERE node_id=?", Long.class, nodeId);
+            deleteShadowDevices(ids);
+        } catch (Exception ignored) { }
         try { jdbc.update("DELETE FROM lite_cluster_device_ref WHERE node_id=?", nodeId); } catch (Exception ignored) { }
     }
 
     public RefDevice removeRef(String nodeId, String key) {
         RefDevice old = refByNodeAndKey(nodeId, key);
         try { jdbc.update("DELETE FROM lite_cluster_device_ref WHERE node_id=? AND device_key=?", nodeId, key); } catch (Exception ignored) { }
+        if (old != null) deleteShadowDevices(List.of(old.id()));
         return old;
+    }
+
+    /** 本机出现了同序列号的真机：本机优先，移除远端影子行（引用保留用于路由判断）。 */
+    public void hideShadowForLocalDevice(String deviceKey) {
+        if (deviceKey == null || deviceKey.isBlank()) return;
+        try {
+            jdbc.update("DELETE FROM mobile_device WHERE asset_source=? AND device_code=?", ASSET_SOURCE_SHARED, deviceKey);
+        } catch (Exception ignored) { }
     }
 
     /** 聚合视图：本机设备 + 远端引用（带归属节点名称/在线状态与路由类型）。 */
@@ -348,6 +458,88 @@ public class LiteClusterDeviceService {
                                 rs.getObject(8) == null ? null : ((Number) rs.getObject(8)).longValue()));
                     });
         } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** 共享设备展示扩展信息（来源节点、在线状态）。 */
+    public record SharedInfo(long deviceId, String nodeId, String ownerNodeName, String deviceKey, boolean ownerOnline,
+                             String connectionType, Long lastSeenAt) { }
+
+    public Map<Long, SharedInfo> sharedInfoByIds(Collection<Long> ids) {
+        Map<Long, SharedInfo> out = new HashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        try {
+            StringBuilder ph = new StringBuilder();
+            List<Object> args = new ArrayList<>();
+            for (Long id : ids) {
+                if (id == null) continue;
+                if (ph.length() > 0) ph.append(',');
+                ph.append('?');
+                args.add(id);
+            }
+            if (args.isEmpty()) return out;
+            jdbc.query("SELECT r.id, r.node_id, r.device_key, COALESCE(p.name, r.node_id) AS owner_name, COALESCE(p.online, 0) AS online, "
+                            + "r.connection_type, r.last_seen_at "
+                            + "FROM lite_cluster_device_ref r LEFT JOIN lite_cluster_peer p ON p.node_id = r.node_id WHERE r.id IN (" + ph + ")",
+                    rs -> {
+                        long id = rs.getLong(1);
+                        Object seen = rs.getObject(7);
+                        out.put(id, new SharedInfo(id, rs.getString(2), rs.getString(4), rs.getString(3), rs.getInt(5) == 1,
+                                rs.getString(6), seen == null ? null : ((Number) seen).longValue()));
+                    }, args.toArray());
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** 设备管理筛选用：当前共享设备来源节点列表。 */
+    public List<Map<String, Object>> sharedSourceNodes() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        try {
+            jdbc.query("SELECT r.node_id, COALESCE(p.name, r.node_id) AS node_name, COUNT(*) AS cnt "
+                            + "FROM lite_cluster_device_ref r LEFT JOIN lite_cluster_peer p ON p.node_id = r.node_id "
+                            + "GROUP BY r.node_id, COALESCE(p.name, r.node_id) ORDER BY node_name",
+                    rs -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("nodeId", rs.getString(1));
+                        m.put("nodeName", rs.getString(2));
+                        m.put("deviceCount", rs.getInt(3));
+                        out.add(m);
+                    });
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** 按来源节点 id 或节点名匹配共享设备 id（设备管理来源节点筛选）。 */
+    public List<String> sharedDeviceIdsBySource(String source) {
+        List<String> out = new ArrayList<>();
+        if (source == null || source.isBlank()) return out;
+        String key = source.trim();
+        try {
+            jdbc.query("SELECT r.id FROM lite_cluster_device_ref r LEFT JOIN lite_cluster_peer p ON p.node_id = r.node_id "
+                            + "WHERE r.node_id = ? OR COALESCE(p.name, r.node_id) = ?",
+                    rs -> { out.add(String.valueOf(rs.getLong(1))); }, key, key);
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public boolean isSharedDeviceId(long deviceId) {
+        try {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM lite_cluster_device_ref WHERE id=?", Integer.class, deviceId);
+            return n != null && n > 0;
+        } catch (Exception e) { return false; }
+    }
+
+    /** 冲突/拦截用：从给定 id 中找出属于共享设备的 id。 */
+    public List<String> sharedIdsAmong(Collection<?> ids) {
+        List<String> out = new ArrayList<>();
+        if (ids == null) return out;
+        for (Object o : ids) {
+            if (o == null) continue;
+            try {
+                long id = Long.parseLong(String.valueOf(o).trim());
+                if (isSharedDeviceId(id)) out.add(String.valueOf(id));
+            } catch (Exception ignored) { }
+        }
         return out;
     }
 

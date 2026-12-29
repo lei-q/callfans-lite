@@ -31,6 +31,8 @@ public class LiteClusterController {
     private final LiteClusterServer server;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LiteClusterAuditService audit;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.social.api.config.api.service.workstation.IMatrixQueryService matrixQueryService;
 
     public LiteClusterController(LiteClusterIdentity identity, LiteClusterPeerService peers, LiteClusterRouteService routes,
                                  LiteClusterDeviceService devices, LiteClusterEventService events, LiteClusterServer server) {
@@ -159,6 +161,13 @@ public class LiteClusterController {
         }
     }
 
+    /** 设备管理来源节点筛选选项（当前集群共享设备按来源节点聚合）。 */
+    @GetMapping("/social/cluster/shared-sources")
+    public Object sharedSources() {
+        if (currentUserId() == null) return err(401, "请先登录");
+        return ok(devices.sharedSourceNodes());
+    }
+
     @GetMapping("/social/cluster/audit")
     public Object clusterAudit(@RequestParam(required = false) String nodeId,
                                @RequestParam(defaultValue = "1") int page,
@@ -213,6 +222,7 @@ public class LiteClusterController {
     @PostMapping("/social/cluster/off")
     public Object off() {
         if (currentUserId() == null) return err(401, "请先登录");
+        try { events.propagateAllUnshared(); } catch (Exception ignored) { }
         server.disable();
         return ok(Map.of("clusterEnabled", false));
     }
@@ -252,6 +262,7 @@ public class LiteClusterController {
     public Map<String, Object> leaveRemote(@RequestHeader(value = "X-Cluster-Token", required = false) String token) {
         LiteClusterPeerService.Peer p = auth(token);
         peers.leave(token);
+        if (p != null) { try { devices.removeNodeRefs(p.nodeId()); } catch (Exception ignored) { } }
         if (audit != null && p != null) audit.recordPeer(p, "cluster.leave", "本节点", "OK");
         return Map.of("code", 200);
     }
@@ -338,6 +349,23 @@ public class LiteClusterController {
                                                       @PathVariable String key) {
         if (auth(token) == null) return err(401, "节点身份无效");
         return ResponseEntity.ok(routes.existsInfo(decode(key)));
+    }
+
+    /** 对端获取本机共享设备的完整详情（矩阵右侧详情面板实时查询归属节点用）。 */
+    @GetMapping("/team/cluster/device/{key:.+}/detail")
+    public ResponseEntity<?> remoteDeviceDetail(@PathVariable String key,
+                                                @RequestHeader(value = "X-Cluster-Token", required = false) String token) {
+        if (auth(token) == null) return err(401, "节点身份无效");
+        if (matrixQueryService == null) return err(503, "设备详情服务不可用");
+        String k = decode(key);
+        Long localId = devices.findSharedLocalDeviceId(k);
+        if (localId == null) return err(404, "设备不存在或未共享");
+        try {
+            return ResponseEntity.ok(matrixQueryService.getDeviceDetail(String.valueOf(localId)));
+        } catch (Exception e) {
+            log.warn("获取共享设备详情失败 {}：{}", k, e.toString());
+            return err(404, e.getMessage() == null ? "设备不存在" : e.getMessage());
+        }
     }
 
     @PostMapping("/team/cluster/events")

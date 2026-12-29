@@ -36,6 +36,9 @@ public class MobileDevice extends BaseProfile {
     /**设备编号*/
     private String deviceCode;
 
+    /** 设备来源（LOCAL_USB / LOCAL_LAN / LOCAL_ARM / CLOUD_PHONE / CLUSTER_SHARED 等） */
+    private String assetSource;
+
     /**设备型号*/
     private String deviceMode;
 

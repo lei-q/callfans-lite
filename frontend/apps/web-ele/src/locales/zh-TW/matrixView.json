@@ -173,7 +173,8 @@
       "noProxy": "無代理",
       "proxyEnabled": "啟用",
       "proxyDisabled": "未啟用",
-      "poweredOff": "已關機"
+      "poweredOff": "已關機",
+      "sharedFrom": "共享 · 來自 {name}"
     },
     "detail": {
       "cancelSelection": "取消選擇",
@@ -206,7 +207,9 @@
       "jumpFailedTask": "跳轉任務管理對應日程",
       "notifyPreviewFallback": "{name} · {n} 則未讀",
       "notifyTitle": "資訊提醒",
-      "notifyMarkAllRead": "全部已讀"
+      "notifyMarkAllRead": "全部已讀",
+      "sharedFrom": "共享 · 來自 {name}",
+      "ownerOffline": "歸屬節點離線，僅展示基礎資訊"
     },
     "sidebar": {
       "title": "運行中的專案",
@@ -330,7 +333,8 @@
       "statusRefreshed": "裝置狀態已重新整理",
       "offlineCannotInstall": "選擇的裝置包含離線狀態，請重啟後再試！",
       "offlineCannotPowerOff": "所選裝置均已離線，無需關機",
-      "powerOffSkipOffline": "已跳過 {n} 台離線裝置，繼續對其餘裝置關機"
+      "powerOffSkipOffline": "已跳過 {n} 台離線裝置，繼續對其餘裝置關機",
+      "sharedDeviceOpNotAllowed": "共享設備不支援該設備操作，請在歸屬節點操作"
     }
   }
 }

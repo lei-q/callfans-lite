@@ -66,6 +66,8 @@ public class LiteAdbDeviceService {
     /** 注入集群事件服务（可选；单测环境/未加载集群时为空）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private cn.callfans.admin.lite.cluster.LiteClusterEventService clusterEvents;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterDeviceService clusterDevices;
 
     /** 本机 adb 当前在线（状态 device）的序列号。 */
     public Set<String> ownedSerials() { return onlineSerials; }
@@ -723,6 +725,7 @@ public class LiteAdbDeviceService {
     }
 
     private long upsertOnline(String adb, long sid, AdbDevice d, Map<String, String> known) {
+        if (clusterDevices != null) { try { clusterDevices.hideShadowForLocalDevice(d.serial()); } catch (Exception ignored) { } }
         List<Map<String, Object>> ex = jdbc.queryForList("SELECT id, device_status, device_name FROM mobile_device WHERE device_code=? AND arm_id=? AND deleted=0", d.serial(), sid);
         long now = System.currentTimeMillis();
         boolean lan = d.serial().contains(":");

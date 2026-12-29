@@ -30,6 +30,11 @@
     "groupDesc": "分組描述",
     "pleaseInput": "請輸入",
     "pleaseInputGroupName": "請輸入分組名稱",
-    "groupNameMaxLength": "分組名稱長度不能超過 {max}"
+    "groupNameMaxLength": "分組名稱長度不能超過 {max}",
+    "sharedSourceNode": "來源節點",
+    "sharedSourcePlaceholder": "請選擇來源節點",
+    "sharedTag": "共享",
+    "sharedConnectionType": "連線方式",
+    "sharedLastHeartbeat": "最近心跳"
   }
 }

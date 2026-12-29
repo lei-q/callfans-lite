@@ -94,6 +94,18 @@ public class LiteDeviceScreenService {
         Map<String, Object> d = r.get(0);
         String src = String.valueOf(d.get("asset_source"));
         String chip = String.valueOf(d.get("chip_code"));
+        if ("CLUSTER_SHARED".equalsIgnoreCase(src)) {
+            // 集群共享设备：USB 设备应由 ClusterDeviceProxyFilter 代理到归属节点；
+            // 这里是 WiFi 直连放行后的本机 adb 直连，用设备 key（ip:port）作为序列号。
+            if (!"ONLINE".equalsIgnoreCase(String.valueOf(d.get("device_status")))) throw new DeviceUnavailable("设备离线");
+            String key = String.valueOf(d.get("device_code")).trim();
+            int c = key.lastIndexOf(':');
+            if (c > 0 && IPV4.matcher(key.substring(0, c)).matches() && key.substring(c + 1).matches("\\d{1,5}")) {
+                int port = Integer.parseInt(key.substring(c + 1));
+                if (port >= 1 && port <= 65535) return new Target(key, false);
+            }
+            throw new DeviceUnavailable("共享设备由归属节点执行该操作");
+        }
         if ("CLOUD_PHONE".equalsIgnoreCase(chip)) throw new DeviceUnavailable("云机使用 WebRTC 投屏，不走 adb");
         if ("LOCAL_USB".equals(src) || "LOCAL_LAN".equals(src)) {
             if (!"ONLINE".equals(d.get("device_status"))) throw new DeviceUnavailable("设备离线");

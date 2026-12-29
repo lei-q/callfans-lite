@@ -175,6 +175,9 @@ public class MobilePageDTO extends Page<MobileDevice> {
      */
     private Long projectId;
 
+    /** 设备管理·来源节点筛选（集群共享设备按归属节点 id 或名称过滤） */
+    private String sharedSourceNode;
+
     @Override
     public MobileDevice toEntity() {
         return super.convert2entity(this, MobileDevice.class);

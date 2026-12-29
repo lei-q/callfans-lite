@@ -47,6 +47,10 @@ public class LiteClusterEventService {
     private LiteClusterRouteService routes;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ClusterWsBridge wsBridge;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.LiteScriptRunner scriptRunner;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.LiteStreamService streamService;
 
     public LiteClusterEventService(JdbcTemplate jdbc, LiteClusterPeerService peers, LiteClusterDeviceService devices,
                                    LiteClusterIdentity identity,
@@ -90,6 +94,25 @@ public class LiteClusterEventService {
                 System.currentTimeMillis(), ver, 0);
         try { recordEvent(e); } catch (Exception ex) { log.debug("记录设备共享变化失败：{}", ex.toString()); }
         propagateAsync(e, null);
+        if (!shared) stopLocalDeviceWork(key);
+    }
+
+    /** 结束共享时立即停止本机在该设备上的运行中任务和投屏会话。 */
+    private void stopLocalDeviceWork(String key) {
+        try { if (scriptRunner != null) scriptRunner.cancelDevice(key); } catch (Exception ignored) { }
+        try { if (streamService != null) streamService.resetSessions(key); } catch (Exception ignored) { }
+    }
+
+    /** 关闭本机集群共享端口前，通知在线对端把所有本机共享设备标为 UNSHARED 并移除。 */
+    public void propagateAllUnshared() {
+        identity.ensure();
+        for (LiteClusterDeviceService.LocalDevice d : devices.sharedLocalDevices()) {
+            stopLocalDeviceWork(d.key());
+            long ver = deviceVersion.incrementAndGet();
+            EventMsg e = new EventMsg(UUID.randomUUID().toString(), "DEVICE", d.key(), d.name(), identity.nodeId(), identity.name(),
+                    "UNSHARED", "cluster_off", identity.nodeId(), System.currentTimeMillis(), ver, 0);
+            propagateAsync(e, null);
+        }
     }
 
     private void handleUnshared(String ownerNodeId, String key, String name) {
@@ -176,8 +199,13 @@ public class LiteClusterEventService {
             String name = n.path("name").asText(key);
             String type = n.path("connectionType").asText("usb");
             Long remoteId = n.hasNonNull("deviceId") ? n.get("deviceId").asLong() : null;
+            String ip = n.hasNonNull("ip") ? n.get("ip").asText(null) : null;
+            Integer port = n.hasNonNull("port") && n.get("port").canConvertToInt() ? n.get("port").asInt() : null;
+            String model = n.hasNonNull("model") ? n.get("model").asText(null) : null;
+            String brand = n.hasNonNull("brand") ? n.get("brand").asText(null) : null;
+            String android = n.hasNonNull("android") ? n.get("android").asText(null) : null;
             LiteClusterDeviceService.RefDevice old = devices.refByNodeAndKey(peer.nodeId(), key);
-            devices.upsertRef(peer.nodeId(), key, remoteId, name, type, status);
+            devices.upsertRef(peer.nodeId(), key, remoteId, name, type, status, ip, port, model, brand, android);
             if (old != null && !Objects.equals(old.status(), status)) {
                 EventMsg e = new EventMsg(UUID.randomUUID().toString(), "DEVICE", key, name, peer.nodeId(), peer.name(),
                         status, "snapshot", identity.nodeId(), System.currentTimeMillis(), null, 0);
@@ -245,7 +273,12 @@ public class LiteClusterEventService {
                     try { recordEvent(e); } catch (Exception ex) { log.debug("记录设备停止共享事件失败：{}", ex.toString()); }
                 } else {
                     if (e.ownerNodeId() != null && !e.ownerNodeId().equals(identity.nodeId())) {
-                        devices.updateRefStatus(e.ownerNodeId(), e.targetId(), e.state());
+                        if ("ONLINE".equals(e.state()) && devices.refByNodeAndKey(e.ownerNodeId(), e.targetId()) == null) {
+                            // 重新开启共享（share_on）：立即重建引用和影子行，详细基础信息随后由心跳快照补齐
+                            devices.upsertRef(e.ownerNodeId(), e.targetId(), null, e.targetName(), null, "ONLINE");
+                        } else {
+                            devices.updateRefStatus(e.ownerNodeId(), e.targetId(), e.state());
+                        }
                     }
                     try { recordEvent(e); } catch (Exception ex) { log.debug("记录设备事件失败：{}", ex.toString()); }
                 }

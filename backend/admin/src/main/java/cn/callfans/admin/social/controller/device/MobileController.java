@@ -117,6 +117,15 @@ import java.util.stream.Collectors;
 @RequestMapping("/social/device")
 public class MobileController {
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterDeviceService liteClusterDevices;
+
+    private String rejectSharedDeviceIds(java.util.Collection<?> ids) {
+        if (liteClusterDevices == null || ids == null || ids.isEmpty()) return null;
+        java.util.List<String> shared = liteClusterDevices.sharedIdsAmong(ids);
+        return shared.isEmpty() ? null : "共享设备不支持该操作：" + String.join(",", shared);
+    }
+
     private static final Logger logger = LoggerFactory.getLogger(MobileController.class);
 
     @Value("${callfans.mobile.direct-app}")
@@ -412,6 +421,8 @@ public class MobileController {
     @PutMapping("/modify")
     public AjaxResult modifyDeviceInfo(@Valid @RequestBody ModifyMobileInfoReq mobileInfoReq) {
         logger.info("开始更新设备信息, req:{}", JSON.toJSONString(mobileInfoReq));
+        String reject = rejectSharedDeviceIds(java.util.List.of(mobileInfoReq.getDeviceId()));
+        if (reject != null) return AjaxResult.error(reject);
         mobileDeviceService.modifyDeviceInfo(MobileDevice.builder().id(Long.valueOf(mobileInfoReq.getDeviceId()))
                 .deviceAliases(mobileInfoReq.getDeviceAliases()).build());
         accountRepository.getService().update(Wrappers.lambdaUpdate(Account.class)
@@ -442,6 +453,18 @@ public class MobileController {
         boolean deviceIdsSpecified = dto.getDeviceIds() != null && !dto.getDeviceIds().isEmpty();
         if (deviceIdsSpecified) {
             pageParam.setDeviceIds(dto.getDeviceIds());
+        }
+        // 集群共享设备来源节点筛选：先解析出来源节点对应的共享设备 id，再走 deviceIds 白名单
+        if (liteClusterDevices != null && StrUtil.isNotBlank(dto.getSharedSourceNode())) {
+            List<String> sharedIds = liteClusterDevices.sharedDeviceIdsBySource(dto.getSharedSourceNode());
+            if (sharedIds.isEmpty()) return AjaxResult.success(deviceSuiteVoIPage);
+            if (deviceIdsSpecified) {
+                List<String> keep = dto.getDeviceIds().stream().filter(sharedIds::contains).toList();
+                if (keep.isEmpty()) return AjaxResult.success(deviceSuiteVoIPage);
+                pageParam.setDeviceIds(keep);
+            } else {
+                pageParam.setDeviceIds(sharedIds);
+            }
         }
 
         if (Objects.isNull(dto.getSuiteIds()) && StrUtil.isNotBlank(dto.getSuiteId())) {
@@ -792,8 +815,8 @@ public class MobileController {
                 mobileDevice.setRiskStatus(RiskLevel.UNUSED.toString());
             }
 
-            // 比较已存值，收集待更新
-            if (existingDevice != null) {
+            // 比较已存值，收集待更新（共享设备影子行由集群同步维护，这里不回写本地状态）
+            if (existingDevice != null && !"CLUSTER_SHARED".equalsIgnoreCase(device.getAssetSource())) {
                 if (!Objects.equals(mobileDevice.getRiskStatus(), existingDevice.getRiskStatus())
                         || !Objects.equals(mobileDevice.getRelationStatus(), existingDevice.getRelationStatus())) {
                     devicesToUpdate.add(mobileDevice);
@@ -841,6 +864,33 @@ public class MobileController {
         if (deviceSortOrderMap != null && !suiteRecords.isEmpty()) {
             suiteRecords.sort(Comparator.comparingInt(r -> deviceSortOrderMap.getOrDefault(Long.valueOf(r.getDeviceId()), Integer.MAX_VALUE)));
         }
+        if (liteClusterDevices != null && CollUtil.isNotEmpty(suiteRecords)) {
+            try {
+                List<Long> ids = suiteRecords.stream().map(DeviceSuiteVo::getDeviceId)
+                        .filter(StrUtil::isNotBlank).map(Long::parseLong).toList();
+                Map<Long, cn.callfans.admin.lite.cluster.LiteClusterDeviceService.SharedInfo> sharedMap =
+                        liteClusterDevices.sharedInfoByIds(ids);
+                for (DeviceSuiteVo vo : suiteRecords) {
+                    Long did = null;
+                    try { did = Long.parseLong(vo.getDeviceId()); } catch (Exception ignored) { }
+                    cn.callfans.admin.lite.cluster.LiteClusterDeviceService.SharedInfo info =
+                            did == null ? null : sharedMap.get(did);
+                    if (info != null) {
+                        vo.setShared(true);
+                        vo.setSharedSourceNode(info.ownerNodeName());
+                        vo.setSharedConnectionType(info.connectionType());
+                        vo.setSharedLastHeartbeat(info.lastSeenAt());
+                        vo.setServer(info.ownerNodeName());
+                        // 共享设备不归属本机账号/分组/用户，管理字段留空
+                        vo.setPhoneUsers(List.of());
+                        vo.setSuiteName(List.of());
+                        vo.setDeviceGroup(List.of());
+                    }
+                }
+            } catch (Exception e) {
+                logger.debug("回填共享设备来源节点信息失败：{}", e.toString());
+            }
+        }
         deviceSuiteVoIPage.setRecords(suiteRecords);
         logger.info("查询设备分组信息结束，共查询到 {} 条记录", pageMobileDeviceDTOPage.getTotal());
         return AjaxResult.success(deviceSuiteVoIPage);
@@ -865,6 +915,8 @@ public class MobileController {
     @PatchMapping("/update")
     public AjaxResult update(@Valid @RequestBody MobileUpdDTO updDTO) throws IOException {
         logger.info("开始更新云手机设备运行状态");
+        String reject = rejectSharedDeviceIds(updDTO.getDeviceIds());
+        if (reject != null) return AjaxResult.error(reject);
         MobileFunctionEnum convert = MobileFunctionEnum.convert(updDTO.getOperation());
         String apkPath = null;
         if (Objects.nonNull(convert)) {

@@ -621,6 +621,17 @@ defineExpose({ setScrcpyOp });
             <span class="loc-ip">{{ proxyLocationIp }}</span>
             <span class="model">{{ deviceDetail.device.brand }}</span>
           </div>
+          <div v-if="deviceDetail.shared" class="shared-owner-row">
+            <span class="shared-owner-tag">
+              {{ $t('matrixView.detail.sharedFrom', { name: deviceDetail.sharedOwnerNodeName || '' }) }}
+            </span>
+            <span
+              v-if="deviceDetail.sharedOwnerOnline === false"
+              class="shared-owner-offline"
+            >
+              {{ $t('matrixView.detail.ownerOffline') }}
+            </span>
+          </div>
 
           <div class="bound-platforms">
             <div
@@ -1492,5 +1503,26 @@ defineExpose({ setScrcpyOp });
   color: var(--el-text-color-placeholder);
   font-size: 13px;
   text-align: center;
+}
+
+.shared-owner-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.shared-owner-row .shared-owner-tag {
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #4b4bd6;
+  background: #eef0ff;
+  border-radius: 4px;
+}
+
+.shared-owner-row .shared-owner-offline {
+  font-size: 11px;
+  color: #e6a23c;
 }
 </style>

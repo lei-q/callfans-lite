@@ -36,6 +36,18 @@ public class DeviceDetailVO {
      */
     private List<RecentTaskItemVO> recentTasks;
 
+    /** 是否集群共享设备（来自其他节点） */
+    private Boolean shared;
+
+    /** 集群共享设备来源节点 id */
+    private String sharedOwnerNodeId;
+
+    /** 集群共享设备来源节点名称 */
+    private String sharedOwnerNodeName;
+
+    /** 集群共享设备来源节点是否在线 */
+    private Boolean sharedOwnerOnline;
+
     /**
      * 设备快照,字段取自 mobile_device。
      */
