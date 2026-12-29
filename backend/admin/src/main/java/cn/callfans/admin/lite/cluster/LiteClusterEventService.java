@@ -48,9 +48,9 @@ public class LiteClusterEventService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ClusterWsBridge wsBridge;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private cn.callfans.admin.lite.LiteScriptRunner scriptRunner;
+    private org.springframework.beans.factory.ObjectProvider<cn.callfans.admin.lite.LiteScriptRunner> scriptRunnerProvider;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private cn.callfans.admin.lite.LiteStreamService streamService;
+    private org.springframework.beans.factory.ObjectProvider<cn.callfans.admin.lite.LiteStreamService> streamServiceProvider;
 
     public LiteClusterEventService(JdbcTemplate jdbc, LiteClusterPeerService peers, LiteClusterDeviceService devices,
                                    LiteClusterIdentity identity,
@@ -99,8 +99,14 @@ public class LiteClusterEventService {
 
     /** 结束共享时立即停止本机在该设备上的运行中任务和投屏会话。 */
     private void stopLocalDeviceWork(String key) {
-        try { if (scriptRunner != null) scriptRunner.cancelDevice(key); } catch (Exception ignored) { }
-        try { if (streamService != null) streamService.resetSessions(key); } catch (Exception ignored) { }
+        try {
+            var sr = scriptRunnerProvider == null ? null : scriptRunnerProvider.getIfAvailable();
+            if (sr != null) sr.cancelDevice(key);
+        } catch (Exception ignored) { }
+        try {
+            var ss = streamServiceProvider == null ? null : streamServiceProvider.getIfAvailable();
+            if (ss != null) ss.resetSessions(key);
+        } catch (Exception ignored) { }
     }
 
     /** 关闭本机集群共享端口前，通知在线对端把所有本机共享设备标为 UNSHARED 并移除。 */
