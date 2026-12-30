@@ -452,6 +452,11 @@ jobs:
         with:
           node-version: '20'
 
+      # 打包脚本使用 scripts/trim-lite-backend.py 与 scripts/build-lite-runtime.py 做平台裁剪/精简 JRE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       # ============================ macOS ============================
       - name: 缓存内置 Redis（官方源码自编译的通用二进制）
         if: matrix.family == 'mac'

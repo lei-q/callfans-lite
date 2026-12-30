@@ -105,8 +105,7 @@ mv "$APP/Contents/MacOS/Electron" "$APP/Contents/MacOS/CallFans Lite"
 plutil -replace CFBundleExecutable -string "CallFans Lite" "$P"
 
 echo "== 3/5 精简 JRE + 后端 + Redis"
-"$JDK/bin/jlink" --add-modules ALL-MODULE-PATH --output "$B/runtime" --strip-debug --no-header-files --no-man-pages --compress=2
-rm -f "$B/runtime/lib/ct.sym"
+python3 -I scripts/build-lite-runtime.py --jdk "$JDK" --output "$B/runtime" --compress 2
 python3 -I scripts/trim-lite-backend.py --platform mac --arch "$ARCH" \
   --jar backend/admin/target/callfans-standard.jar --out "$B/callfans-lite.jar" --require-wheel
 cp "$REDIS_BIN" "$B/redis-server"; chmod 755 "$B/redis-server"

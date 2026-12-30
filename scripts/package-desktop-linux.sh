@@ -58,9 +58,7 @@ echo "== 2/4 准备 backend（JRE + jar + redis）"
 STAGE="$ROOT/dist/linux-stage-x64/backend"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/streaming-server"
-"$JDK/bin/jlink" --add-modules ALL-MODULE-PATH --output "$STAGE/runtime" \
-  --strip-debug --no-header-files --no-man-pages --compress=2
-rm -f "$STAGE/runtime/lib/ct.sym"
+python3 -I scripts/build-lite-runtime.py --jdk "$JDK" --output "$STAGE/runtime" --compress 2
 python3 -I scripts/trim-lite-backend.py --platform linux --arch x64 \
   --jar "$JAR" --out "$STAGE/callfans-lite.jar" --require-wheel
 cp "$REDIS_BIN" "$STAGE/redis-server"

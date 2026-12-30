@@ -65,12 +65,13 @@ if (-not (Test-Path $Jar)) { throw "缺少 $Jar" }
 
 Write-Host "== 2/4 准备 backend 目录（精简 JRE + jar + redis）"
 $Stage = Join-Path $Root "dist\win-stage-$Arch\backend"
+$env:PYTHONUTF8 = "1"
 Remove-Item -Recurse -Force (Split-Path $Stage) -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $Stage | Out-Null
 # jlink 要求输出目录不存在；--module-path 指向目标架构 JDK 的 jmods
-Invoke-Native { & (Join-Path $Jdk "bin\jlink.exe") --module-path (Join-Path $ModJdk "jmods") --add-modules ALL-MODULE-PATH `
-  --output (Join-Path $Stage "runtime") --strip-debug --no-header-files --no-man-pages --compress=2 } "jlink"
-Remove-Item -Force (Join-Path $Stage "runtime\lib\ct.sym") -ErrorAction SilentlyContinue
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+Invoke-Native { & python -I scripts/build-lite-runtime.py --jdk $Jdk --module-path (Join-Path $ModJdk "jmods") --output (Join-Path $Stage "runtime") --compress 2 } "jlink"
 Invoke-Native { & python -I scripts/trim-lite-backend.py --platform win --arch $Arch --jar $Jar --out (Join-Path $Stage "callfans-lite.jar") --require-wheel } "后端 jar 平台裁剪"
 Copy-Item $RedisExe (Join-Path $Stage "redis-server.exe")
 # main.js 按 resources\backend\runtime\bin\java.exe、callfans-lite.jar、redis-server.exe 查找，这里必须一致

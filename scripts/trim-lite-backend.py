@@ -20,6 +20,13 @@ import sys
 import time
 import zipfile
 
+# Windows 控制台默认代码页可能无法编码中文日志
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 WHEEL_PREFIX = "BOOT-INF/classes/lite/python/"
 
 SQLITE_DIRS = {
@@ -45,6 +52,22 @@ JNA_NATIVE = {
     ("linux", "x64"): "com/sun/jna/linux-x86-64/libjnidispatch.so",
     ("linux", "arm64"): "com/sun/jna/linux-aarch64/libjnidispatch.so",
 }
+
+SNAPPY_NATIVE = {
+    ("win", "x64"): "org/xerial/snappy/native/Windows/x86_64/snappyjava.dll",
+    ("win", "arm64"): "org/xerial/snappy/native/Windows/aarch64/snappyjava.dll",
+    ("mac", "arm64"): "org/xerial/snappy/native/Mac/aarch64/libsnappyjava.dylib",
+    ("mac", "x64"): "org/xerial/snappy/native/Mac/x86_64/libsnappyjava.dylib",
+    ("linux", "x64"): "org/xerial/snappy/native/Linux/x86_64/libsnappyjava.so",
+    ("linux", "arm64"): "org/xerial/snappy/native/Linux/aarch64/libsnappyjava.so",
+}
+
+# Lite 桌面版用本机定时器（LocalJobScheduler），不启动 XXL-JOB 执行器，不加载 Groovy GLUE；
+# MySQL Connector 仅 X DevAPI 引用 protobuf，JDBC 连接不走该路径。两者仅用于对应标准服务端模式。
+DROP_JARS = [
+    re.compile(r"^BOOT-INF/lib/groovy-[0-9].*\.jar$"),
+    re.compile(r"^BOOT-INF/lib/protobuf-java-[0-9].*\.jar$"),
+]
 
 
 def wheel_matches(name: str, platform: str, arch: str) -> bool:
@@ -112,8 +135,10 @@ def main() -> int:
 
     sqlite_re = re.compile(r"^BOOT-INF/lib/sqlite-jdbc-.*\.jar$")
     jna_re = re.compile(r"^BOOT-INF/lib/jna-[0-9].*\.jar$")
+    snappy_re = re.compile(r"^BOOT-INF/lib/snappy-java-[0-9].*\.jar$")
     sqlite_dirs = SQLITE_DIRS[key]
     jna_native = JNA_NATIVE[key]
+    snappy_native = SNAPPY_NATIVE[key]
 
     def keep_sqlite(fn: str) -> bool:
         if "/native/" in fn:
@@ -126,10 +151,18 @@ def main() -> int:
             return fn == jna_native
         return True
 
+    def keep_snappy(fn: str) -> bool:
+        if fn.startswith("org/xerial/snappy/native/"):
+            base = fn.rsplit("/", 1)[-1]
+            if base.endswith((".so", ".dll", ".dylib", ".jnilib", ".a")):
+                return fn == snappy_native
+        return True
+
     t0 = time.time()
     src_size = os.path.getsize(args.jar)
     skipped_wheels = []
     kept_wheels = []
+    dropped_jars = []
     seen_sqlite = False
     seen_jna = False
     sqlite_native_kept = 0
@@ -150,6 +183,9 @@ def main() -> int:
                     else:
                         skipped_wheels.append(name)
                         continue
+                if any(rx.match(name) for rx in DROP_JARS):
+                    dropped_jars.append(name)
+                    continue
                 data = None
                 if sqlite_re.match(name):
                     seen_sqlite = True
@@ -173,6 +209,13 @@ def main() -> int:
                     jna_native_kept = sum(1 for n in inner_names if n == jna_native)
                     print(
                         "  jna: 保留条目 %d，剔除 %d（约 %.1f MB）"
+                        % (stats["kept_files"], stats["dropped_files"], stats["dropped_bytes"] / 1e6)
+                    )
+                elif snappy_re.match(name):
+                    stats = {"kept_files": 0, "dropped_files": 0, "dropped_bytes": 0}
+                    data = rewrite_inner_jar(zin.read(name), keep_snappy, stats)
+                    print(
+                        "  snappy-java: 保留条目 %d，剔除 %d（约 %.1f MB）"
                         % (stats["kept_files"], stats["dropped_files"], stats["dropped_bytes"] / 1e6)
                     )
                 entry = copy.copy(info)
@@ -229,6 +272,8 @@ def main() -> int:
     )
     print("  SQLite 原生库：%s" % ", ".join(sqlite_dirs))
     print("  JNA 原生库：%s" % jna_native)
+    print("  Snappy 原生库：%s" % snappy_native)
+    print("  移除非 Lite 运行期依赖：%s" % (", ".join(os.path.basename(x) for x in dropped_jars) or "无"))
     return 0
 
 
