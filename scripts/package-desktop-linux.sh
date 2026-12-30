@@ -60,7 +60,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/streaming-server"
 "$JDK/bin/jlink" --add-modules ALL-MODULE-PATH --output "$STAGE/runtime" \
   --strip-debug --no-header-files --no-man-pages --compress=2
-cp "$JAR" "$STAGE/callfans-lite.jar"
+rm -f "$STAGE/runtime/lib/ct.sym"
+python3 -I scripts/trim-lite-backend.py --platform linux --arch x64 \
+  --jar "$JAR" --out "$STAGE/callfans-lite.jar" --require-wheel
 cp "$REDIS_BIN" "$STAGE/redis-server"
 chmod 755 "$STAGE/redis-server"
 cp desktop/streaming-server/app.mjs "$STAGE/streaming-server/app.mjs"

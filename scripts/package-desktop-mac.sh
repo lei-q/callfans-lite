@@ -106,11 +106,27 @@ plutil -replace CFBundleExecutable -string "CallFans Lite" "$P"
 
 echo "== 3/5 精简 JRE + 后端 + Redis"
 "$JDK/bin/jlink" --add-modules ALL-MODULE-PATH --output "$B/runtime" --strip-debug --no-header-files --no-man-pages --compress=2
-cp backend/admin/target/callfans-standard.jar "$B/callfans-lite.jar"
+rm -f "$B/runtime/lib/ct.sym"
+python3 -I scripts/trim-lite-backend.py --platform mac --arch "$ARCH" \
+  --jar backend/admin/target/callfans-standard.jar --out "$B/callfans-lite.jar" --require-wheel
 cp "$REDIS_BIN" "$B/redis-server"; chmod 755 "$B/redis-server"
 # 内置直播流服务（RTMP 收流 + HTTP-FLV 拉流）：单文件 JS，后端用 Electron 自带的 Node 启动（不需要单独装 node）
 mkdir -p "$B/streaming-server"
 cp desktop/streaming-server/app.mjs "$B/streaming-server/app.mjs"
+
+echo "== 3.1/5 精简 Electron 语言包（只保留中英文）"
+for locdir in \
+  "$APP/Contents/Resources" \
+  "$APP/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources"; do
+  [ -d "$locdir" ] || continue
+  for loc in "$locdir"/*.lproj; do
+    [ -d "$loc" ] || continue
+    case "$(basename "$loc")" in
+      en.lproj|en_GB.lproj|zh_CN.lproj|zh_TW.lproj|Base.lproj) ;;
+      *) rm -rf "$loc" ;;
+    esac
+  done
+done
 
 echo "== 4/5 签名（先签内置的可执行文件，再签整个 .app）"
 if [ -z "${MAC_SIGN_IDENTITY:-}" ]; then
@@ -132,7 +148,7 @@ codesign --verify --deep --strict "$APP" && echo "签名校验通过"
 
 echo "== 5/5 生成 dmg"
 mkdir -p "$OUT/dmg-stage"; cp -R "$APP" "$OUT/dmg-stage/"; ln -s /Applications "$OUT/dmg-stage/Applications"
-hdiutil create -volname "CallFans Lite" -srcfolder "$OUT/dmg-stage" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "CallFans Lite" -srcfolder "$OUT/dmg-stage" -ov -format ULMO "$DMG" >/dev/null
 rm -rf "$OUT/dmg-stage"
 if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$MAC_SIGN_IDENTITY" "$DMG"

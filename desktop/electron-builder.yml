@@ -12,6 +12,12 @@ directories:
   output: ../dist/electron-builder
   buildResources: build
 asar: true
+# Electron 只保留中英文界面语言包（其它语言包约 40MB；未覆盖的系统语言自动回退英文）
+electronLanguages:
+  - zh-CN
+  - zh-TW
+  - en-US
+  - en-GB
 # 只打入外壳需要的文件（main.js 会读 build/icon.png、tray.png 作为托盘图标）
 files:
   # 桌面壳的所有顶层 JS（main/preload/updater*/home-dir 等）统一打包，避免新增模块漏进安装包
@@ -60,6 +66,8 @@ linux:
   maintainer: CallFans
   vendor: CallFans
   executableName: callfans-lite
+  # AppImage 使用 xz 压缩（electron-builder 仅在 compression=maximum 时传 --compression xz）
+  compression: maximum
   # electron-builder 在 Linux 上会把 ${arch} 展开成 Debian 架构名（AppImage=x86_64、deb=amd64），
   # 与打包脚本、冒烟测试和 Release 约定的 linux-x64 不一致，因此这里固定写 x64（Linux 只构建 x64）。
   artifactName: CallFans-Lite-${version}-linux-x64.${ext}
@@ -71,7 +79,7 @@ appImage:
 deb:
   packageName: callfans-lite
   artifactName: CallFans-Lite-${version}-linux-x64.deb
-  # gzip 比 xz 体积大约 15%，但解压速度快一个数量级，Linux 升级安装明显更快
-  compression: gz
+  # xz 压缩率最高，安装包体积显著小于 gzip（解压多花几秒）
+  compression: xz
   # 使用精简后的安装后置脚本，避免重复重建系统 mime/desktop 数据库
   afterInstall: build/after-install.sh
