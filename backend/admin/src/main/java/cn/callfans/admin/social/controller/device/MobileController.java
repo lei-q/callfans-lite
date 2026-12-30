@@ -465,6 +465,8 @@ public class MobileController {
             } else {
                 pageParam.setDeviceIds(sharedIds);
             }
+            // 共享来源筛选已写入 deviceIds 白名单，后续 suiteIds/suiteName 分支不得再覆盖
+            deviceIdsSpecified = true;
         }
 
         if (Objects.isNull(dto.getSuiteIds()) && StrUtil.isNotBlank(dto.getSuiteId())) {
@@ -1572,6 +1574,10 @@ public class MobileController {
     @PostMapping("/screenCap")
     public ResponseEntity<byte[]> screenCap(@RequestBody MobileUpdDTO updDTO, HttpServletResponse response) throws IOException {
         logger.info("开始云手机设备截屏到电脑");
+        String sharedReject = rejectSharedDeviceIds(updDTO.getDeviceIds());
+        if (sharedReject != null) {
+            return new ResponseEntity<>(sharedReject.getBytes(java.nio.charset.StandardCharsets.UTF_8), HttpStatus.BAD_REQUEST);
+        }
         MobileFunctionEnum convert = MobileFunctionEnum.convert(updDTO.getOperation());
         if (Objects.isNull(convert) || !MobileFunctionEnum.SCREENSHOT_TO_COMPUTER.equals(convert)) {
             logger.error("不支持的操作");
@@ -1604,6 +1610,10 @@ public class MobileController {
     public AjaxResult<List<AiboxAdbdRestartResultVO>> restartAiboxAdbd(@Valid @RequestBody AiboxAdbdRestartReq req) {
         if (CollUtil.isEmpty(req.getDeviceIds()) && CollUtil.isEmpty(req.getDeviceIps())) {
             return AjaxResult.error("设备ID与设备IP不能同时为空");
+        }
+        String sharedReject = rejectSharedDeviceIds(req.getDeviceIds());
+        if (sharedReject != null) {
+            return AjaxResult.error(sharedReject);
         }
         logger.info("开始重启 AIBOX 容器 adbd（5555）：{}", JSON.toJSONString(req));
         List<AiboxAdbdRestartResultVO> results = mobileDeviceService.restartAiboxAdbd(req.getDeviceIds(), req.getDeviceIps());
@@ -1881,6 +1891,10 @@ public class MobileController {
     @PutMapping("/refresh")
     public AjaxResult refresh(@Valid @RequestBody RefreshScreenReq screenReq) {
         logger.info("开始重启设备投屏服务：{}", JSON.toJSONString(screenReq));
+        String sharedReject = rejectSharedDeviceIds(screenReq.getDeviceIds());
+        if (sharedReject != null) {
+            return AjaxResult.error(sharedReject);
+        }
         Map<String, String> deviceIpMap = mobileDeviceService.refreshScreen(screenReq.getDeviceIds(), screenReq.getIsRestart());
         if (deviceIpMap == null) {
             logger.error("服务重启失败");

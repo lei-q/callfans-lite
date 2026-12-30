@@ -309,3 +309,17 @@ html[data-shell='darwin'] .el-dialog,
 html[data-shell='darwin'] .el-popper {
   -webkit-app-region: no-drag;
 }
+
+/* 根滚动条（html 自身）不能用后代选择器命中主题里的 ::-webkit-scrollbar 规则：
+   Windows 桌面端页面高度偶发超出视口时会露出系统经典深色滚动条（右侧黑竖条 + 箭头按钮），
+   并把顶栏/标签栏右侧图标挤到可视区外。这里直接隐藏根滚动条，页面滚动仍可用滚轮/触控板，
+   内部滚动容器各自的滚动条样式保持不变。 */
+html::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+html {
+  scrollbar-width: none;
+}

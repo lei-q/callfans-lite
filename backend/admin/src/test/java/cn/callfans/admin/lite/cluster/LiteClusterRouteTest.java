@@ -220,4 +220,23 @@ class LiteClusterRouteTest {
         assertNull(d.routes.resolveOwner("NOPE-KEY"));
         assertEquals(1, calls.get(), "负缓存 5 秒内不重复查链");
     }
+
+    @Test
+    void sharedRefResolvesDirectlyToOwnerEvenWhenHeartbeatMarkedOffline() throws Exception {
+        Node d = new Node("node-d-0004", "leiq-mac", "https://172.25.59.4:13202", 'd', Set.of());
+        Node a = new Node("node-a-0001", "armPhone-cs", "https://172.25.59.1:13202", 'a', Set.of());
+        String key = "arm-node-a-0-2077602031437783043";
+        d.devices.upsertRef(a.id, key, 2077602031437783043L, "aibox-59", "arm", "ONLINE");
+        // 心跳偶发超时：peer 仍是 active 但 online=false，共享设备仍应直接解析到归属节点
+        LiteClusterPeerService.Peer offline = new LiteClusterPeerService.Peer(1, a.id, a.name, a.url, a.fp, "tok", "operate",
+                "active", false, System.currentTimeMillis(), 5, null, null, System.currentTimeMillis());
+        d.peerMap.put(a.id, offline);
+
+        LiteClusterRouteService.Resolution res = d.routes.resolveOwner(key);
+        assertNotNull(res, "共享引用记录了归属节点，不应因为 online=false 或没有路由缓存而判不可达");
+        assertFalse(res.local());
+        assertEquals(a.id, res.ownerNodeId());
+        assertNotNull(res.peer());
+        assertEquals(0, d.lookupCalls.get(), "直接按引用解析，不应发起查链");
+    }
 }

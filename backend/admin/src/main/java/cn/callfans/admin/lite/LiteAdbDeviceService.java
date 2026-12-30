@@ -455,19 +455,11 @@ public class LiteAdbDeviceService {
     /** 执行命令并返回标准输出；超时或失败返回 null。 */
     public String run(int timeoutSec, String... args) { return run(timeoutSec, false, args); }
 
-    /** dedicated=true 时命令发给 Lite 专用的 adb server。 */
+    /** dedicated=true 时命令发给 Lite 专用的 adb server。硬超时，避免 adb server 继承管道导致读取卡死。 */
     public String run(int timeoutSec, boolean dedicated, String... args) {
-        try {
-            ProcessBuilder pb = new ProcessBuilder(args).redirectErrorStream(true);
-            if (dedicated) pb.environment().put("ANDROID_ADB_SERVER_PORT", String.valueOf(dedicatedPort));
-            Process p = pb.start();
-            byte[] out = p.getInputStream().readAllBytes();
-            if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) { p.destroyForcibly(); return null; }
-            return new String(out, StandardCharsets.UTF_8);
-        } catch (IOException | InterruptedException e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            return null;
-        }
+        Map<String, String> env = dedicated ? Map.of("ANDROID_ADB_SERVER_PORT", String.valueOf(dedicatedPort)) : Map.of();
+        LiteProcess.Result r = LiteProcess.run(timeoutSec, env, args);
+        return r == null ? null : r.output();
     }
 
     private String shell(String adb, String serial, String... cmd) {

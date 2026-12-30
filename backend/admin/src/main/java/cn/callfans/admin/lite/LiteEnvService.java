@@ -414,13 +414,7 @@ public class LiteEnvService {
     }
 
     private String exec(int sec, String... cmd) {
-        try {
-            ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
-            pb.environment().put("PATH", path());
-            Process p = pb.start();
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!p.waitFor(sec, TimeUnit.SECONDS)) { p.destroyForcibly(); return ""; }
-            return out;
-        } catch (Exception e) { return ""; }
+        LiteProcess.Result r = LiteProcess.run(sec, Map.of("PATH", path()), cmd);
+        return r == null ? "" : r.output();
     }
 }

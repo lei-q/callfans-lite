@@ -13,6 +13,7 @@ interface Body<T> {
 }
 
 export interface ClusterStatus {
+  appVersion?: string;
   clusterEnabled: boolean;
   deviceHash: string;
   deviceVersion: number;
@@ -50,12 +51,24 @@ export interface ClusterPeer {
   baseUrl: string;
   fingerprint: string;
   joinedAt: number;
+  deviceCount?: number;
+  deviceScopeAll?: boolean;
   lastSeenAt?: null | number;
+  lastSyncAt?: null | number;
   latencyMs?: null | number;
   name: string;
   nodeId: string;
   online: boolean;
   permission: 'operate' | 'view';
+  remoteAppVersion?: null | string;
+}
+
+export interface ClusterPeerDevice {
+  allowed: boolean;
+  connectionType: string;
+  deviceKey: string;
+  name: string;
+  readonly: boolean;
 }
 
 export interface ClusterRoute {
@@ -75,7 +88,8 @@ export interface ClusterRoute {
 export interface ClusterDevice {
   busy?: boolean;
   connectionType: 'usb' | 'wifi' | string;
-  deviceId: number;
+  /** 19 位雪花 ID 超过 JS Number 安全范围，后端以字符串返回 */
+  deviceId: string;
   deviceKey: string;
   lastSeenAt?: null | number;
   name?: string;
@@ -85,9 +99,13 @@ export interface ClusterDevice {
   refId?: null | number;
   remoteDeviceId?: null | number;
   remoteTaskHint?: string;
+  routeExpiresAt?: null | number;
   routePath?: null | string;
   routeType: 'cached' | 'direct' | 'local' | 'none' | string;
+  routeVerifiedAt?: null | number;
+  readonly?: boolean;
   self: boolean;
+  shareExpiresAt?: null | number;
   shared?: boolean;
   status: string;
   taskNote?: string;
@@ -156,6 +174,19 @@ export async function joinClusterApi(invite: string) {
   return r.data;
 }
 
+export async function joinClusterManualApi(payload: {
+  code: string;
+  fingerprint: string;
+  url: string;
+}) {
+  const r = await clusterClient.post<Body<Record<string, unknown>>>(
+    '/join',
+    payload,
+    { timeout: 60_000 },
+  );
+  return r.data;
+}
+
 export async function getDiscoveredNodesApi() {
   const r = await clusterClient.get<Body<DiscoveredNode[]>>('/discover');
   return r.data;
@@ -184,6 +215,61 @@ export async function setClusterPeerPermissionApi(
   return r.data;
 }
 
+export async function syncClusterPeerApi(nodeId: string) {
+  const r = await clusterClient.post<Body<{ nodeId: string; triggered: boolean }>>(
+    `/peers/${encodeURIComponent(nodeId)}/sync`,
+  );
+  return r.data;
+}
+
+export async function getClusterPeerDevicesApi(nodeId: string) {
+  const r = await clusterClient.get<
+    Body<{
+      devices: ClusterPeerDevice[];
+      nodeId: string;
+      scopeAll: boolean;
+    }>
+  >(`/peers/${encodeURIComponent(nodeId)}/devices`);
+  return r.data;
+}
+
+export async function setClusterPeerDevicesApi(
+  nodeId: string,
+  scopeAll: boolean,
+  deviceKeys: string[],
+) {
+  const r = await clusterClient.post<
+    Body<{ deviceCount: number; nodeId: string; scopeAll: boolean }>
+  >(`/peers/${encodeURIComponent(nodeId)}/devices`, { deviceKeys, scopeAll });
+  return r.data;
+}
+
+export async function setClusterDeviceShareBatchApi(
+  deviceKeys: string[],
+  shared: boolean,
+  expiresAt?: null | number,
+) {
+  const r = await clusterClient.post<
+    Body<{ shareExpiresAt?: number; shared: boolean; updated: number }>
+  >('/devices/share-batch', { deviceKeys, expiresAt, shared });
+  return r.data;
+}
+
+export async function kickClusterDeviceApi(deviceKey: string) {
+  const r = await clusterClient.post<Body<{ deviceKey: string; stopped: boolean }>>(
+    `/devices/${encodeURIComponent(deviceKey)}/kick`,
+  );
+  return r.data;
+}
+
+export async function exportClusterAuditApi(nodeId?: string) {
+  return clusterClient.request('/audit/export', {
+    method: 'GET',
+    params: nodeId ? { nodeId } : undefined,
+    responseType: 'blob',
+  });
+}
+
 export async function getClusterRoutesApi() {
   const r = await clusterClient.get<Body<ClusterRoute[]>>('/routes');
   return r.data;
@@ -205,11 +291,21 @@ export async function getClusterDevicesApi() {
 export async function setClusterDeviceShareApi(
   deviceKey: string,
   shared: boolean,
+  expiresAt?: null | number,
+  readOnly?: boolean,
 ) {
-  const r = await clusterClient.post<Body<{ deviceKey: string; shared: boolean }>>(
-    `/devices/${encodeURIComponent(deviceKey)}/share`,
-    { shared },
-  );
+  const r = await clusterClient.post<
+    Body<{
+      deviceKey: string;
+      readonly?: boolean;
+      shared: boolean;
+      shareExpiresAt?: number;
+    }>
+  >(`/devices/${encodeURIComponent(deviceKey)}/share`, {
+    expiresAt,
+    readOnly,
+    shared,
+  });
   return r.data;
 }
 

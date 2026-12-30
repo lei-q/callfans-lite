@@ -76,6 +76,8 @@ public class LiteClusterEventService {
     /** 本机共享设备上线/离线/新增/删除时调用（由 LiteAdbDeviceService 触发）。 */
     public void onLocalDeviceChanged(String key, String name, String state, String reason) {
         if (key == null || key.isBlank()) return;
+        // 未开启集群共享的本机设备状态变化不向对端广播，避免泄露设备序列号/名称或让对端建出幽灵引用
+        if (!devices.isShared(key)) return;
         identity.ensure();
         long ver = deviceVersion.incrementAndGet();
         EventMsg e = new EventMsg(UUID.randomUUID().toString(), "DEVICE", key, name, identity.nodeId(), identity.name(),
@@ -97,15 +99,23 @@ public class LiteClusterEventService {
         if (!shared) stopLocalDeviceWork(key);
     }
 
-    /** 结束共享时立即停止本机在该设备上的运行中任务和投屏会话。 */
-    private void stopLocalDeviceWork(String key) {
+    /** 结束共享/强制断开时立即停止本机在该设备上的运行中任务和投屏会话。 */
+    public void stopLocalDeviceWork(String key) {
+        String addr = key;
+        try { addr = devices.executionAddress(key); } catch (Exception ignored) { }
         try {
             var sr = scriptRunnerProvider == null ? null : scriptRunnerProvider.getIfAvailable();
-            if (sr != null) sr.cancelDevice(key);
+            if (sr != null) {
+                sr.cancelDevice(key);
+                if (!Objects.equals(addr, key)) sr.cancelDevice(addr);
+            }
         } catch (Exception ignored) { }
         try {
             var ss = streamServiceProvider == null ? null : streamServiceProvider.getIfAvailable();
-            if (ss != null) ss.resetSessions(key);
+            if (ss != null) {
+                ss.resetSessions(addr);
+                if (!Objects.equals(addr, key)) ss.resetSessions(key);
+            }
         } catch (Exception ignored) { }
     }
 
@@ -129,6 +139,11 @@ public class LiteClusterEventService {
                     try { wsBridge.closeByDevice(old.id(), "设备已停止集群共享"); } catch (Exception ignored) { }
                 }
             }
+            // WiFi 直连投屏会话直接跑在本机 LiteStreamService 上，不经过 wsBridge，也必须一并关闭
+            try {
+                var ss = streamServiceProvider == null ? null : streamServiceProvider.getIfAvailable();
+                if (ss != null) ss.resetSessions(key);
+            } catch (Exception ignored) { }
         }
         if (routes != null) {
             LiteClusterRouteService.RouteRow r = routes.route(key);
@@ -210,8 +225,9 @@ public class LiteClusterEventService {
             String model = n.hasNonNull("model") ? n.get("model").asText(null) : null;
             String brand = n.hasNonNull("brand") ? n.get("brand").asText(null) : null;
             String android = n.hasNonNull("android") ? n.get("android").asText(null) : null;
+            boolean readonly = n.path("readonly").asBoolean(false);
             LiteClusterDeviceService.RefDevice old = devices.refByNodeAndKey(peer.nodeId(), key);
-            devices.upsertRef(peer.nodeId(), key, remoteId, name, type, status, ip, port, model, brand, android);
+            devices.upsertRef(peer.nodeId(), key, remoteId, name, type, status, ip, port, model, brand, android, readonly);
             if (old != null && !Objects.equals(old.status(), status)) {
                 EventMsg e = new EventMsg(UUID.randomUUID().toString(), "DEVICE", key, name, peer.nodeId(), peer.name(),
                         status, "snapshot", identity.nodeId(), System.currentTimeMillis(), null, 0);
@@ -267,11 +283,18 @@ public class LiteClusterEventService {
     /** 对端推送事件过来：幂等落库 → 本地状态更新 → 继续向其它节点传播（TTL 递减）。 */
     public void handleIncomingEvents(LiteClusterPeerService.Peer caller, JsonNode events) {
         if (caller == null || events == null) return;
+        // 只接受具备操作权限的对端推送的、且归属/目标确为该对端自身的事件，防止伪造他人事件清除设备或制造幽灵引用
+        if (!LiteClusterPeerService.PERM_OPERATE.equalsIgnoreCase(caller.permission())) return;
         identity.ensure();
         Iterable<JsonNode> arr = events.isArray() ? events : List.of(events);
         for (JsonNode raw : arr) {
             EventMsg e = parseEvent(raw);
             if (e == null) continue;
+            if ("DEVICE".equals(e.kind())) {
+                if (e.ownerNodeId() == null || !e.ownerNodeId().equals(caller.nodeId())) continue;
+            } else if (!e.targetId().equals(caller.nodeId())) {
+                continue;
+            }
             if (eventExists(e.eventId())) continue;
             if ("DEVICE".equals(e.kind())) {
                 if ("UNSHARED".equals(e.state())) {
@@ -322,6 +345,7 @@ public class LiteClusterEventService {
                 try { payload = JSON.writeValueAsString(body); } catch (Exception ex) { return; }
                 for (LiteClusterPeerService.Peer p : targets) {
                     if (p.nodeId().equals(excludeNodeId) || p.nodeId().equals(out.ownerNodeId())) continue;
+                    if ("DEVICE".equals(out.kind()) && !devices.peerCanAccess(p.nodeId(), out.targetId())) continue;
                     LiteClusterPeerService.HttpResult r = peers.call(p, "POST", "/team/cluster/events", payload, 4);
                     if (!r.ok()) log.debug("推送事件到 {} 失败：{}", p.name(), r.status());
                 }

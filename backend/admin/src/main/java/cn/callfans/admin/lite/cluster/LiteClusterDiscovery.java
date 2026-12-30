@@ -32,6 +32,8 @@ public class LiteClusterDiscovery {
     private final LiteClusterPeerService peers;
     private final LiteClusterIdentity identity;
     private final LiteClusterServer server;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LiteClusterDeviceService devices;
     private final int port;
     private final long intervalMs;
     private final boolean enabled;
@@ -121,6 +123,7 @@ public class LiteClusterDiscovery {
             n.put("name", identity.name());
             n.put("port", teamPort);
             n.put("fingerprint", server.fingerprint());
+            n.put("deviceCount", devices == null ? 0 : devices.deviceCount());
             n.put("cluster", true);
             byte[] data = JSON.writeValueAsBytes(n);
             Set<String> addrs = new LinkedHashSet<>();
@@ -158,6 +161,11 @@ public class LiteClusterDiscovery {
                 if (id.equals(identity.nodeId())) continue;
                 seen.put(id, new Discovered(id, n.path("name").asText("Lite 节点"), p.getAddress().getHostAddress(), port, fp,
                         n.path("deviceCount").asInt(0), System.currentTimeMillis()));
+                try {
+                    String host = p.getAddress().getHostAddress();
+                    if (host != null && host.contains(":") && !host.startsWith("[")) host = "[" + host + "]";
+                    peers.addCandidateUrl(id, "https://" + host + ":" + port);
+                } catch (Exception ignored) { }
             } catch (SocketTimeoutException ignored) {
             } catch (Exception e) {
                 if (socket == null || socket.isClosed()) return;

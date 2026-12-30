@@ -208,9 +208,13 @@ public final class PythonRuntimeInstaller {
      * <p>正式安装包由 CI 用 sma_autoui master 重新编译 wheel，包含该文件；
      * 本地直接构建（仓库里跟踪的旧 wheel）可能没有，此时不能强制要求/自动重装旧包。</p>
      */
+    private static final java.util.Map<String, Boolean> OCR_ISOLATION_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static boolean bundledWheelHasOcrIsolation(Target target) {
         if (target == null) return false;
-        try { return wheelHasOcrIsolation(bundledWheel(target)); } catch (Exception e) { return false; }
+        return OCR_ISOLATION_CACHE.computeIfAbsent(target.rustTarget(), k -> {
+            try { return wheelHasOcrIsolation(bundledWheel(target)); } catch (Exception e) { return false; }
+        });
     }
 
     /** 当前虚拟环境里已安装的 sma-autoui 版本（读 dist-info/METADATA；没装返回 null）。 */
@@ -248,23 +252,24 @@ public final class PythonRuntimeInstaller {
         String rt = target.rustTarget().toLowerCase(Locale.ROOT);
         if (lower.endsWith("-py3-none-any.whl")) return 0;
         if (rt.contains("windows-msvc")) {
-            if (rt.startsWith("x86_64")) return lower.contains("-win_amd64.whl") ? 1 : -1;
-            if (rt.startsWith("aarch64")) return lower.contains("-win_arm64.whl") ? 1 : -1;
+            if (rt.startsWith("x86_64")) return lower.contains("-win_amd64.whl") ? 2 : -1;
+            if (rt.startsWith("aarch64")) return lower.contains("-win_arm64.whl") ? 2 : -1;
             return -1;
         }
         if (rt.contains("apple-darwin")) {
             boolean macWheel = lower.contains("-macosx_");
             if (!macWheel) return -1;
             if (lower.contains("_universal2.whl")) return 1;
-            if (rt.startsWith("aarch64")) return lower.contains("_arm64.whl") ? 1 : -1;
-            if (rt.startsWith("x86_64")) return lower.contains("_x86_64.whl") ? 1 : -1;
+            if (rt.startsWith("aarch64")) return lower.contains("_arm64.whl") ? 2 : -1;
+            if (rt.startsWith("x86_64")) return lower.contains("_x86_64.whl") ? 2 : -1;
+            return -1;
         }
         if (rt.contains("linux")) {
             // Nuitka 构建脚本产出的标签是 cp312-cp312-linux_x86_64；同时兼容 manylinux wheel
             boolean x64 = lower.contains("linux_x86_64.whl") || (lower.contains("manylinux") && lower.contains("_x86_64.whl"));
             boolean arm64 = lower.contains("linux_aarch64.whl") || (lower.contains("manylinux") && lower.contains("_aarch64.whl"));
-            if (rt.startsWith("x86_64")) return x64 ? 1 : -1;
-            if (rt.startsWith("aarch64")) return arm64 ? 1 : -1;
+            if (rt.startsWith("x86_64")) return x64 ? 2 : -1;
+            if (rt.startsWith("aarch64")) return arm64 ? 2 : -1;
             return -1;
         }
         return -1;
@@ -366,14 +371,8 @@ public final class PythonRuntimeInstaller {
     }
 
     static boolean isPy312(Path exe) {
-        try {
-            Process p = new ProcessBuilder(exe.toString(), "-V").redirectErrorStream(true).start();
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!p.waitFor(15, TimeUnit.SECONDS)) { p.destroyForcibly(); return false; }
-            return out.contains("Python 3.12");
-        } catch (Exception e) {
-            return false;
-        }
+        LiteProcess.Result r = LiteProcess.run(15, Map.of(), exe.toString(), "-V");
+        return r != null && r.exitCode() == 0 && r.output().contains("Python 3.12");
     }
 
     // ───────────────────────── 下载 ─────────────────────────

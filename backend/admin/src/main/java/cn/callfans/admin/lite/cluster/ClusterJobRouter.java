@@ -94,13 +94,16 @@ public class ClusterJobRouter {
         Map<String, List<String>> ownerPhones = new LinkedHashMap<>();
         for (String phone : phones) {
             if (devices.ownsLocal(phone)) { localPhones.add(phone); continue; }
-            if (!considerRemote(phone)) { localPhones.add(phone); continue; }
+            // 任务调度链路可能用 deviceIp:5555 / 影子设备 id 传共享设备，统一切换成共享引用的 arm-key 再路由
+            String sharedKey = devices.resolveSharedKeyForPhone(phone);
+            String routePhone = sharedKey != null ? sharedKey : phone;
+            if (!considerRemote(routePhone)) { localPhones.add(phone); continue; }
             LiteClusterRouteService.Resolution res;
-            try { res = routes.resolveOwner(phone); } catch (Exception e) { res = null; }
+            try { res = routes.resolveOwner(routePhone); } catch (Exception e) { res = null; }
             if (res != null && !res.local() && res.peer() != null) {
                 LiteClusterPeerService.Peer p = res.peer();
                 remoteOwners.putIfAbsent(p.nodeId(), p);
-                ownerPhones.computeIfAbsent(p.nodeId(), k -> new ArrayList<>()).add(phone);
+                ownerPhones.computeIfAbsent(p.nodeId(), k -> new ArrayList<>()).add(routePhone);
             } else {
                 localPhones.add(phone);
             }
@@ -128,6 +131,8 @@ public class ClusterJobRouter {
             for (String ph : group) arr.add(ph);
             req.put("clusterOriginNode", identity().nodeId());
             req.put("clusterOriginName", identity().name());
+            // 归属节点任务完成后凭这个 parentId 回调本节点 /team/cluster/rpa/callback，驱动任务终态
+            req.put("clusterParentJobId", parentId);
             tasks.add(() -> runRemote(parentId, jobName, p, req));
         }
 
@@ -232,6 +237,14 @@ public class ClusterJobRouter {
             jdbc.update("INSERT INTO lite_cluster_job (job_id, parent_job_id, job_name, owner_node_id, owner_name, created_at, expires_at) VALUES (?,?,?,?,?,?,?)",
                     row.jobId(), row.parentJobId(), trim(row.jobName(), 255), row.ownerNodeId(), row.ownerName(), row.createdAt(), now + JOB_TTL_MS);
         } catch (Exception e) { log.warn("保存集群子任务映射失败：{}", e.toString()); }
+    }
+
+    /** 定时清理过期的跨节点任务映射，避免 lite_cluster_job 无限增长。 */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 3600_000L, initialDelay = 300_000L)
+    public void cleanupExpiredJobs() {
+        try {
+            jdbc.update("DELETE FROM lite_cluster_job WHERE expires_at < ?", System.currentTimeMillis());
+        } catch (Exception ignored) { }
     }
 
     private boolean considerRemote(String phone) {

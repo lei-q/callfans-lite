@@ -67,7 +67,12 @@ public class ClusterDeviceProxyFilter extends OncePerRequestFilter {
         try { target = router.resolve(deviceId); } catch (Exception e) { target = null; }
         if (target == null) { chain.doFilter(req, resp); return; }
         if (!target.resolvable()) {
+            log.info("共享设备请求无法解析归属节点：deviceId={}（设备所属节点可能已被移除或未同步引用）", deviceId);
             writeJson(resp, 502, "设备归属节点当前不可达（节点可能离线，或设备已不存在）");
+            return;
+        }
+        if (target.missing()) {
+            writeJson(resp, 404, "设备已结束集群共享或不存在");
             return;
         }
         if ("wifi".equalsIgnoreCase(target.connectionType()) && !target.busy()

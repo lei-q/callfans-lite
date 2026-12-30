@@ -916,20 +916,25 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
                 }
                 // ★ 修复：离线设备首次 applyDeviceFirstGroup 后落库（与在线路径 updateById 对称）
                 if (offlineGroupApplied) {
+                    // 入队消息可能已被扫描线程取出执行（主表已翻 IN_EXECUTION/终态），写回前先对齐最新状态，避免 updateById 覆盖回 BE_EXECUTED
+                    try {
+                        SystemTask latest = this.getById(systemTask.getId());
+                        if (latest != null && latest.getTaskStatus() != null) {
+                            systemTask.setTaskStatus(latest.getTaskStatus());
+                        }
+                    } catch (Exception ignored) { }
                     this.updateById(systemTask);
                 }
 
                 // ★ 修复（t1 状态口径统一）：离线设备全部入队后，把 SystemTask 主表状态翻成 IN_QUEUE。
                 //   此前主表在 saveSystemTask 时写死为 BE_EXECUTED, 离线分支只翻了 SystemTaskLog,
                 //   前端查询 SystemTask.taskStatus 就永远显示"待执行"。
-                //   条件 UPDATE 带终态保护（与 TaskExecutorService.enqueue 同口径）,
-                //   避免覆盖已被并发置为 CANCEL/FAIL 的状态。
+                //   条件 UPDATE 只允许 BE_EXECUTED/IN_QUEUE 翻转，避免覆盖已 IN_EXECUTION 或终态的任务。
                 try {
                     boolean stQueued = this.update(new LambdaUpdateWrapper<SystemTask>()
                             .eq(SystemTask::getId, systemTask.getId())
-                            .notIn(SystemTask::getTaskStatus,
-                                    TaskStatusEnum.SUCCESS, TaskStatusEnum.FAIL,
-                                    TaskStatusEnum.CANCEL, TaskStatusEnum.TIMEOUT)
+                            .in(SystemTask::getTaskStatus,
+                                    TaskStatusEnum.BE_EXECUTED, TaskStatusEnum.IN_QUEUE)
                             .set(SystemTask::getTaskStatus, TaskStatusEnum.IN_QUEUE));
                     if (stQueued) {
                         systemTask.setTaskStatus(TaskStatusEnum.IN_QUEUE);
@@ -1289,7 +1294,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         }
         Account account = accountRepository.getOne(new LambdaQueryWrapper<Account>().eq(Account::getDeviceId, deviceId).eq(Account::getAppId, dynamicForm.getApplicationManagementId()));
         String deviceIp;
-        boolean realPhone = Boolean.TRUE.toString().equals(mobileDevice.getIsRealPhone());
+        boolean realPhone = mobileDevice.isRealPhoneFlag();
         if (realPhone) {
             deviceIp = mobileDevice.getSerialNumber();
         } else {
@@ -1303,7 +1308,9 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         boolean localAdbForbidden = cloudPhoneLocalAdbGuard.localAdbForbidden(mobileDevice);
 
         // Lite：不再做「磁盘挂载检查 / 失效重启设备」（原 FT 类任务专有逻辑）
-        if (localAdbForbidden) {
+        if ("CLUSTER_SHARED".equalsIgnoreCase(mobileDevice.getAssetSource())) {
+            // 集群共享设备不在本机执行，phone 已经用共享 key（serial_number）下发，由归属节点执行 adb
+        } else if (localAdbForbidden) {
             // 只建通道模式：应用不连云机的 ADB，连接由 RPA 自己发起
             log.info("只建通道模式，云机[{}]不建立本地 ADB 连接，连接由 RPA 发起", deviceId);
         } else {
@@ -1679,7 +1686,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
             return false;
         }
         // 真机走的是物理设备的 ADB
-        if (Boolean.TRUE.toString().equals(mobileDevice.getIsRealPhone())) {
+        if (mobileDevice.isRealPhoneFlag()) {
             return false;
         }
         return cloudDeviceRpaAddressResolver.isCloudArm(mobileDevice.getArmId());
@@ -1913,7 +1920,7 @@ public class SystemTaskServiceImpl extends ServiceImpl<SystemTaskMapper, SystemT
         // ★ 多设备任务逐条执行日志，账号必须按"当前日志的设备"反查，不能用任务上记录的单台设备
         Account account = accountRepository.getOne(new LambdaQueryWrapper<Account>().eq(Account::getDeviceId, systemTaskLog.getDeviceId()).eq(Account::getAppId, dynamicForm.getApplicationManagementId()));
         String deviceIp;
-        if (Boolean.TRUE.toString().equals(mobileDevice.getIsRealPhone())) {
+        if (mobileDevice.isRealPhoneFlag()) {
             deviceIp = mobileDevice.getSerialNumber();
         } else {
             // 云机 ADB 走本机隧道，RPA 要用「执行 IP + 隧道端口」；其余设备仍是 device_ip:5555

@@ -654,9 +654,10 @@ public class SystemTaskLogServiceImpl extends ServiceImpl<SystemTaskLogMapper, S
                 // 保留原行为：成功的日志不动
                 continue;
             }
+            TaskStatusEnum before = systemTaskLog.getTaskStatus();
             systemTaskLog.setTaskStatus(TaskStatusEnum.CANCEL);
-            // 与原逻辑对齐：endTime 仅对非 IN_EXECUTION 的日志设置
-            if (!TaskStatusEnum.IN_EXECUTION.equals(systemTaskLog.getTaskStatus())) {
+            // 与原逻辑对齐：endTime 仅对非 IN_EXECUTION 的日志设置（必须在覆盖状态前判断）
+            if (!TaskStatusEnum.IN_EXECUTION.equals(before)) {
                 systemTaskLog.setEndTime(now);
             }
             toUpdateLogs.add(systemTaskLog);

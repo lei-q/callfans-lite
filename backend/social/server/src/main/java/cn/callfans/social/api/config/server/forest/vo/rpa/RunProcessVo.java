@@ -39,14 +39,17 @@ public class RunProcessVo<T>  extends RpaVo{
 
     @Override
     public String getJob_id(){
+        if (data == null) {
+            return this.job_id;
+        }
         try {
             Field job_id = data.getClass().getSuperclass().getDeclaredField("job_id");
             Object o = job_id.get(data);
             if(Objects.nonNull(o)){
                 return String.valueOf(o);
             }
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-
+        } catch (Exception e) {
+            // data 不是 AccountInfoVo 结构（例如失败响应里为空 Map/对象）时回退顶层 job_id
         }
 
         return this.job_id;

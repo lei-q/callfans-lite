@@ -88,6 +88,7 @@ function startBackend() {
     '-Dspring.profiles.active=lite',
     `-Dserver.port=${port}`,
     `-Dcallfans.home=${HOME}`,
+    `-Dcallfans.app.version=${app.getVersion()}`,
     `-Dcallfans.cache.local.binary=${resPath(IS_WIN ? 'redis-server.exe' : 'redis-server')}`,
     // 设备直播：后端按需拉起内置流媒体服务，用 Electron 自带的 Node（ELECTRON_RUN_AS_NODE）运行打包进来的单文件
     `-Dcallfans.lite.live.node=${process.execPath}`,
@@ -141,13 +142,18 @@ function fail(msg) {
 
 function probe() {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/auth/cloud/identity', timeout: 2000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    // 只要本机 HTTP 端口能给出任何 HTTP 响应，就说明内置后端/Tomcat 已经起来了。
+    // 不能要求 /auth/cloud/identity 必须 200：数据库里身份数据异常时它可能 500，但这不影响界面打开并展示错误。
+    const req = http.get({ host: '127.0.0.1', port, path: '/auth/cloud/identity', timeout: 5000 }, (res) => {
+      res.resume();
+      resolve(typeof res.statusCode === 'number' && res.statusCode > 0);
+    });
     req.on('error', () => resolve(false));
     req.on('timeout', () => { req.destroy(); resolve(false); });
   });
 }
 
-async function waitReady(timeoutMs = 150000) {
+async function waitReady(timeoutMs = 300000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
     if (!backend) return false;
@@ -206,6 +212,12 @@ function appUrl() {
   return `${origin}/?v=${encodeURIComponent(app.getVersion())}`;
 }
 
+/** 精确比较 origin，禁止用 startsWith（避免 127.0.0.1:13200.evil.com / :132001 前缀绕过）。 */
+function isAppOrigin(url) {
+  if (!origin || !url) return false;
+  try { return new URL(url).origin === origin; } catch { return false; }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700, show: false, title: 'CallFans Lite',
@@ -216,7 +228,7 @@ function createWindow() {
   });
   // 重启后页面重新加载完成时，把待通知的事件发给页面（preload 里会缓冲到页面订阅为止）
   win.webContents.on('did-finish-load', () => {
-    if (!pendingNotices.size || !origin || !win.webContents.getURL().startsWith(origin)) return;
+    if (!pendingNotices.size || !isAppOrigin(win.webContents.getURL())) return;
     for (const n of pendingNotices) win.webContents.send('callfans:notice', n);
     pendingNotices.clear();
   });
@@ -228,13 +240,22 @@ function createWindow() {
     win.hide();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!origin || !url.startsWith(origin)) { shell.openExternal(url); return { action: 'deny' }; }
+    if (!isAppOrigin(url)) {
+      try {
+        const u = new URL(url);
+        if (u.protocol === 'http:' || u.protocol === 'https:') shell.openExternal(url);
+      } catch { /* 非法地址不打开 */ }
+      return { action: 'deny' };
+    }
     return { action: 'allow' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith('data:') || (origin && url.startsWith(origin))) return;
+    if (url.startsWith('data:') || isAppOrigin(url)) return;
     e.preventDefault();
-    shell.openExternal(url);
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'http:' || u.protocol === 'https:') shell.openExternal(url);
+    } catch { /* 非法地址不打开 */ }
   });
 }
 
@@ -355,7 +376,7 @@ async function restartBackendForConfig() {
 // 只放行本机后端页面发来的请求；只提供这一个方法
 ipcMain.handle('callfans:restart-backend', (e) => {
   const url = e.senderFrame && e.senderFrame.url;
-  if (!origin || !url || !url.startsWith(origin)) return { ok: false, error: 'forbidden' };
+  if (!isAppOrigin(url)) return { ok: false, error: 'forbidden' };
   if (restartingForConfig) return { ok: true, started: false, busy: true };
   restartBackendForConfig();     // 不等待：页面轮询后端就绪，主进程就绪后会重新加载页面
   return { ok: true, started: true };
@@ -565,7 +586,7 @@ const updater = createUpdater({
 // 只放行本机后端页面发来的请求
 function fromApp(e) {
   const url = e.senderFrame && e.senderFrame.url;
-  return !!(origin && url && url.startsWith(origin));
+  return isAppOrigin(url);
 }
 ipcMain.handle('callfans:update-state', (e) => (fromApp(e) ? updater.getState() : null));
 ipcMain.handle('callfans:update-check', (e) => (fromApp(e) ? updater.check({ manual: true }) : null));
@@ -581,7 +602,7 @@ async function boot() {
   origin = `http://127.0.0.1:${port}`;
   startBackend();
   const ok = await waitReady();
-  if (!ok) { if (!quitting && backend) fail('内置后端在 150 秒内没有就绪。'); return; }
+  if (!ok) { if (!quitting && backend) fail('内置后端在 300 秒内没有就绪。'); return; }
   backendReady = true;
   if (win) await win.loadURL(appUrl());
 }
@@ -600,8 +621,12 @@ app.whenReady().then(async () => {
     }
     cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
-    permission === 'media' ? isLocalPage(origin) && (!details || details.mediaType === 'audio') : false);
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (permission === 'media') {
+      return isLocalPage(origin) && (!details || !details.mediaType || details.mediaType === 'audio');
+    }
+    return ['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission) && isLocalPage(origin);
+  });
   buildMenu();
   createWindow();
   updater.start();

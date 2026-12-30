@@ -20,6 +20,7 @@ public class LiteClusterIdentity {
     private final String configuredId;
     private volatile String nodeId;
     private volatile String name;
+    private volatile boolean enabled;
 
     public LiteClusterIdentity(JdbcTemplate jdbc,
                                @Value("${callfans.lite.cluster.node-name:}") String configuredName,
@@ -32,11 +33,12 @@ public class LiteClusterIdentity {
     public synchronized void ensure() {
         if (nodeId != null) return;
         try {
-            List<String[]> rows = jdbc.query("SELECT node_id, name FROM lite_cluster_node WHERE id = 1",
-                    (rs, i) -> new String[]{rs.getString(1), rs.getString(2)});
+            List<String[]> rows = jdbc.query("SELECT node_id, name, enabled FROM lite_cluster_node WHERE id = 1",
+                    (rs, i) -> new String[]{rs.getString(1), rs.getString(2), String.valueOf(rs.getInt(3))});
             if (!rows.isEmpty()) {
                 nodeId = rows.get(0)[0];
                 name = rows.get(0)[1];
+                enabled = "1".equals(rows.get(0)[2]);
                 return;
             }
             String id = configuredId.matches("[A-Za-z0-9_-]{8,64}") ? configuredId : UUID.randomUUID().toString();
@@ -73,6 +75,15 @@ public class LiteClusterIdentity {
     public String nodeId() { ensure(); return nodeId; }
 
     public String name() { ensure(); return name; }
+
+    /** 集群端口上次是否处于开启状态（重启后自动恢复）。 */
+    public boolean enabled() { ensure(); return enabled; }
+
+    public synchronized void setEnabled(boolean value) {
+        ensure();
+        enabled = value;
+        try { jdbc.update("UPDATE lite_cluster_node SET enabled = ?, updated_at = ? WHERE id = 1", value ? 1 : 0, System.currentTimeMillis()); } catch (Exception ignored) { }
+    }
 
     public synchronized String rename(String newName) {
         String n = trim(newName);

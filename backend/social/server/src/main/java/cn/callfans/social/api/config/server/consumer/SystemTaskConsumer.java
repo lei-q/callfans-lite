@@ -112,9 +112,20 @@ public class SystemTaskConsumer /*implements RocketMQListener<SystemTaskMessageD
         //    ★ 必须直接用占位结果做判断 —— 旧实现是"先 tryOccupy 再 release 当查询用"，
         //      然后在 execute 前再 tryOccupy 且不看返回值，两次点击并发时两条都能漏进来。
         if (!taskExecutorService.tryOccupy(deviceIp)) {
-            log.info("设备 {} 正忙, 当前任务加入板卡队列等待, systemTaskId={}", deviceIp, systemTask.getId());
-            taskExecutorService.enqueue(systemTaskMessage, mobileDevice, ProjectAccountStatusEnum.QUEUE);
-            return;
+            // 先确认 DB 里是否真的有同设备任务在跑：旧版本失败可能留下 task/{ip} 占位或残留子日志，
+            // 若不清理，共享设备（无板卡队列）的新任务会被误判忙而永远排队/失败。
+            if (!taskExecutorService.isDeviceBusyInDb(deviceId, selfLogId)) {
+                log.warn("设备 {} 的一级占位无对应执行中任务，判定为残留占位并清理后继续, systemTaskId={}", deviceIp, systemTask.getId());
+                taskExecutorService.releaseOccupy(deviceIp);
+                if (!taskExecutorService.tryOccupy(deviceIp)) {
+                    taskExecutorService.enqueue(systemTaskMessage, mobileDevice, ProjectAccountStatusEnum.QUEUE);
+                    return;
+                }
+            } else {
+                log.info("设备 {} 正忙, 当前任务加入板卡队列等待, systemTaskId={}", deviceIp, systemTask.getId());
+                taskExecutorService.enqueue(systemTaskMessage, mobileDevice, ProjectAccountStatusEnum.QUEUE);
+                return;
+            }
         }
         try {
             // 5) 交给 TaskExecutorService 提交：AIBOX 设备先入板卡队列并由派发窗口按优先级出队，

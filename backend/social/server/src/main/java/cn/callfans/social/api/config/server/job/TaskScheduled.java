@@ -115,7 +115,7 @@ public class TaskScheduled {
 
         // 2) 扫 toDoTask* 的 key
         ScanOptions scanOptions = ScanOptions.scanOptions().match("toDoTask*").build();
-        Cursor<String> cursor = redisTemplate.scan(scanOptions);
+        try (Cursor<String> cursor = redisTemplate.scan(scanOptions)) {
 
         String key = "";
         SystemTaskMessageDTO taskMessage = null;
@@ -230,7 +230,8 @@ public class TaskScheduled {
                 if (occupiedIp != null) {
                     try { taskExecutorService.releaseOccupy(occupiedIp); } catch (Exception ignored) { }
                 }
-                if (popped && !submitted && currentMsg != null && StrUtil.isNotBlank(currentKey)) {
+                if (popped && !submitted && currentMsg != null && StrUtil.isNotBlank(currentKey)
+                        && !isMessageTerminal(currentMsg)) {
                     try {
                         redisTemplate.opsForList().leftPush(currentKey, currentMsg);
                         startedTasks = Math.max(0, startedTasks - 1);
@@ -239,6 +240,7 @@ public class TaskScheduled {
                     }
                 }
             }
+        }
         }
 
         // 7) 板卡队列主动唤醒：不能只靠"槽位释放事件"（事件丢失 / 进程重启后任务会一直排队）。
@@ -361,16 +363,11 @@ public class TaskScheduled {
      */
     @Scheduled(cron = "0 */2 * * * ?")
     public void cleanupStaleOccupiedKeys() {
-        // 活跃判定窗口：最近 10 分钟有 IN_EXECUTION 记录就视为真的在执行中
-        final int activeWindowMinutes = 10;
-        LocalDateTime windowStart = LocalDateTime.now().minusMinutes(activeWindowMinutes);
-
         ScanOptions scanOptions = ScanOptions.scanOptions()
                 .match(TaskExecutorService.TASK_KEY_PREFIX + "*").build();
-        Cursor<String> cursor = redisTemplate.scan(scanOptions);
-
         int cleaned = 0;
         int checked = 0;
+        try (Cursor<String> cursor = redisTemplate.scan(scanOptions)) {
         while (cursor.hasNext()) {
             String key = cursor.next();
             checked++;
@@ -381,13 +378,13 @@ public class TaskScheduled {
                 continue;
             }
             try {
-                // DB 查询: 近 10 分钟内 taskStatus=IN_EXECUTION 且 deviceIp 匹配的活跃记录
-                // deviceIp 早期可能拼了 ":5555"(ADB_PORT), 用 like 做子串匹配
+                // DB 查询: taskStatus=IN_EXECUTION 且 deviceIp 精确匹配的活跃记录（长任务超过 10 分钟也不能误清占位）。
+                // 旧实现用 create_time 近 10 分钟 + like 子串匹配：长任务占位被误删导致同设备并发，且 10.0.0.1 会误匹配 10.0.0.10。
                 long activeCount = systemTaskLogService.count(
                         new LambdaQueryWrapper<SystemTaskLog>()
                                 .eq(SystemTaskLog::getTaskStatus, TaskStatusEnum.IN_EXECUTION)
-                                .ge(SystemTaskLog::getCreateTime, windowStart)
-                                .like(SystemTaskLog::getDeviceIp, deviceIp));
+                                .and(w -> w.eq(SystemTaskLog::getDeviceIp, deviceIp)
+                                        .or().eq(SystemTaskLog::getDeviceIp, deviceIp + ":5555")));
                 if (activeCount > 0) {
                     continue; // 确有活跃执行记录，保留占位
                 }
@@ -412,9 +409,31 @@ public class TaskScheduled {
                 log.warn("对账清理占位键异常, deviceIp={}", deviceIp, e);
             }
         }
+        }
         if (cleaned > 0 || checked > 0) {
             log.info("对账清理占位键完成, checked={}, cleaned={}", checked, cleaned);
         }
+    }
+
+    /** 队列消息对应的任务/日志是否已落终态（终态任务不允许再回队重试，避免 RPA 失败后被无限重放）。 */
+    private boolean isMessageTerminal(SystemTaskMessageDTO msg) {
+        try {
+            if (msg == null) return false;
+            if (msg.getSystemTaskLog() != null && msg.getSystemTaskLog().getId() != null) {
+                SystemTaskLog cur = systemTaskLogService.getById(msg.getSystemTaskLog().getId());
+                if (cur != null && isTerminalStatus(cur.getTaskStatus())) return true;
+            }
+            if (msg.getSystemTask() != null && msg.getSystemTask().getId() != null) {
+                SystemTask cur = taskService.getById(msg.getSystemTask().getId());
+                if (cur != null && isTerminalStatus(cur.getTaskStatus())) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private static boolean isTerminalStatus(TaskStatusEnum st) {
+        return st == TaskStatusEnum.SUCCESS || st == TaskStatusEnum.FAIL
+                || st == TaskStatusEnum.CANCEL || st == TaskStatusEnum.TIMEOUT;
     }
 
     /**

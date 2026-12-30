@@ -99,6 +99,7 @@
       "device": "設備",
       "account": "帳號",
       "proxy": "代理"
-    }
+    },
+    "noData": "暫無資料"
   }
 }

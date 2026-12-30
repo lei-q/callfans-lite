@@ -30,6 +30,8 @@ public class LiteClusterHeartbeatJob {
     private final LiteClusterDeviceService devices;
     private final LiteClusterEventService events;
     private final LiteClusterRouteService routes;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LiteClusterNotify notify;
     private final int failThreshold;
     private final int timeoutSec;
     private final long roundTimeoutMs;
@@ -46,8 +48,8 @@ public class LiteClusterHeartbeatJob {
 
     public LiteClusterHeartbeatJob(LiteClusterPeerService peers, LiteClusterDeviceService devices,
                                    LiteClusterEventService events, LiteClusterRouteService routes,
-                                   @Value("${callfans.lite.cluster.heartbeat-fail-threshold:3}") int failThreshold,
-                                   @Value("${callfans.lite.cluster.heartbeat-timeout-ms:3000}") int timeoutMs) {
+                                   @Value("${callfans.lite.cluster.heartbeat-fail-threshold:4}") int failThreshold,
+                                   @Value("${callfans.lite.cluster.heartbeat-timeout-ms:6000}") int timeoutMs) {
         this.peers = peers;
         this.devices = devices;
         this.events = events;
@@ -85,6 +87,18 @@ public class LiteClusterHeartbeatJob {
         }
     }
 
+    /** 加入节点/恢复连接后立即探测并拉取一次设备快照，避免等下一次心跳（最多 10 秒）才看到共享设备。 */
+    public void syncNow(String nodeId) {
+        if (nodeId == null || nodeId.isBlank()) return;
+        LiteClusterPeerService.Peer p = peers.byNodeId(nodeId);
+        if (p == null || !"active".equals(p.status())) return;
+        // 手动同步/授权变更后强制拉一次快照，不受 60 秒周期限制
+        lastSnapshotAt.remove(nodeId);
+        Thread t = new Thread(() -> probe(p), "lite-cluster-sync-" + nodeId.substring(0, Math.min(8, nodeId.length())));
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void probe(LiteClusterPeerService.Peer p) {
         long start = System.currentTimeMillis();
         LiteClusterPeerService.HttpResult r;
@@ -116,9 +130,16 @@ public class LiteClusterHeartbeatJob {
             fails.remove(p.nodeId());
             boolean wasOnline = p.online();
             peers.markOnline(p.nodeId(), true, latency, version, hash);
+            if (j.hasNonNull("appVersion")) {
+                peers.markRemoteMeta(p.nodeId(), j.get("appVersion").asText(""));
+            }
             if (!wasOnline) {
                 log.info("集群节点恢复在线：{}（{}ms）", p.name(), latency);
                 try { events.recordLocalNodeState(p, true, "heartbeat_ok"); } catch (Exception ignored) { }
+                if (notify != null) notify.notify(cn.callfans.mobile.api.enums.NotifyScene.CLUSTER_NODE_ONLINE,
+                        "集群节点恢复在线：" + p.name(),
+                        "节点「" + p.name() + "」已恢复连接，共享设备可继续使用",
+                        java.util.Map.of("nodeId", p.nodeId(), "name", p.name()));
             }
             boolean changed = version != null && (p.remoteDeviceVersion() == null || !version.equals(p.remoteDeviceVersion()))
                     || !hash.equals(p.remoteDeviceHash() == null ? "" : p.remoteDeviceHash());
@@ -127,8 +148,8 @@ public class LiteClusterHeartbeatJob {
             long now = System.currentTimeMillis();
             boolean periodic = lastSnap == null || now - lastSnap > 60_000L;
             if (changed || !wasOnline || periodic) {
-                syncSnapshot(p);
-                lastSnapshotAt.put(p.nodeId(), now);
+                // 只有成功拉取并应用快照才记录时间；失败/503 时下一轮心跳立刻重试，避免 60 秒内一直不同步
+                if (syncSnapshot(p)) lastSnapshotAt.put(p.nodeId(), now);
             }
         } else {
             failed(p);
@@ -142,18 +163,26 @@ public class LiteClusterHeartbeatJob {
             peers.markOnline(p.nodeId(), false, null, null, null);
             try { routes.markOwnerOffline(p.nodeId()); } catch (Exception ignored) { }
             try { events.recordLocalNodeState(p, false, "heartbeat_timeout"); } catch (Exception ignored) { }
+            if (notify != null) notify.notify(cn.callfans.mobile.api.enums.NotifyScene.CLUSTER_NODE_OFFLINE,
+                    "集群节点离线：" + p.name(),
+                    "节点「" + p.name() + "」连续 " + n + " 次心跳失败，其共享设备暂时不可用",
+                    java.util.Map.of("nodeId", p.nodeId(), "name", p.name()));
         }
     }
 
-    private void syncSnapshot(LiteClusterPeerService.Peer p) {
+    private boolean syncSnapshot(LiteClusterPeerService.Peer p) {
         try {
             LiteClusterPeerService.HttpResult r = peers.call(p, "GET", "/team/cluster/devices", null, timeoutSec);
-            if (!r.ok()) return;
+            if (!r.ok()) return false;
             JsonNode j = JSON.readTree(r.body());
             JsonNode arr = j.path("devices");
-            if (arr.isArray()) events.reconcileSnapshot(p, arr);
+            if (!arr.isArray()) return false;
+            events.reconcileSnapshot(p, arr);
+            peers.markSynced(p.nodeId());
+            return true;
         } catch (Exception e) {
             log.debug("拉取节点 {} 设备快照失败：{}", p.name(), e.toString());
+            return false;
         }
     }
 

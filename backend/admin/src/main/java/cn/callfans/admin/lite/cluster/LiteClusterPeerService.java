@@ -97,6 +97,7 @@ public class LiteClusterPeerService {
         identity.ensure();
         if (server == null) throw new IllegalStateException("集群服务不可用");
         server.enable();
+        identity.setEnabled(true);
         LiteClusterCodec.NodeInfo self = selfInfo();
         long h = hours == null || hours <= 0 ? DEFAULT_INVITE_HOURS : Math.min(hours, MAX_INVITE_HOURS);
         long now = System.currentTimeMillis();
@@ -130,6 +131,7 @@ public class LiteClusterPeerService {
         if (used != 1) throw new IllegalArgumentException("邀请码已被使用，请让对方节点重新生成");
         String tokenReturned = LiteClusterCodec.randomToken();
         upsertPeer(joiner, tokenForPeer, tokenReturned, "operate", true);
+        identity.setEnabled(true);
         LiteClusterCodec.NodeInfo self = selfInfo();
         log.info("集群节点已注册：{}（{}），来自 {}", joiner.name(), joiner.nodeId(), joiner.urls());
         Map<String, Object> out = new LinkedHashMap<>();
@@ -149,6 +151,7 @@ public class LiteClusterPeerService {
         if (server == null) throw new IllegalStateException("集群服务不可用");
         try {
             server.enable();
+            identity.setEnabled(true);
         } catch (Exception e) {
             throw new IllegalStateException("无法开启本节点集群端口：" + e.getMessage(), e);
         }
@@ -204,6 +207,64 @@ public class LiteClusterPeerService {
             }
         }
         throw new IllegalStateException("连不上对端节点（" + (lastError == null ? "无可用地址" : lastError) + "）：请确认在同一局域网且对端 Lite 正在运行");
+    }
+
+    /** 发起端：手工地址 + 证书指纹 + 邀请码加入节点（无 CFC1 邀请串时使用）。 */
+    public Map<String, Object> joinManual(String url, String fingerprint, String code) {
+        identity.ensure();
+        String u = url == null ? "" : url.trim().replaceAll("/+$", "");
+        String fp = fingerprint == null ? "" : fingerprint.trim().toLowerCase(Locale.ROOT);
+        String c = code == null ? "" : code.trim();
+        if (!u.matches("^https?://[^/\\s]+$")) throw new IllegalArgumentException("节点地址格式应为 http(s)://主机:端口");
+        if (!fp.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("证书指纹应为 64 位十六进制 SHA-256");
+        if (c.isBlank()) throw new IllegalArgumentException("请填写邀请码");
+        if (server == null) throw new IllegalStateException("集群服务不可用");
+        try {
+            server.enable();
+            identity.setEnabled(true);
+        } catch (Exception e) {
+            throw new IllegalStateException("无法开启本节点集群端口：" + e.getMessage(), e);
+        }
+        LiteClusterCodec.NodeInfo self = selfInfo();
+        if (self.urls().isEmpty() || self.fingerprint().isBlank()) {
+            throw new IllegalStateException("本节点集群端口未开启，无法提供节点信息");
+        }
+        String tokenForPeer = LiteClusterCodec.randomToken();
+        ObjectNode req = JSON.createObjectNode();
+        req.put("code", c);
+        req.set("node", LiteClusterCodec.nodeJson(self));
+        req.put("tokenForPeer", tokenForPeer);
+        String body;
+        try { body = JSON.writeValueAsString(req); } catch (Exception e) { throw new IllegalStateException("无法生成加入请求"); }
+        HttpResult r;
+        try {
+            r = callUrl(u, fp, "POST", "/team/cluster/join", body, null, 8);
+        } catch (Exception e) {
+            throw new IllegalStateException("连不上对端节点：" + e.getClass().getSimpleName());
+        }
+        if (r.status() == 200) {
+            try {
+                JsonNode j = JSON.readTree(r.body());
+                String token = j.path("token").asText("");
+                LiteClusterCodec.NodeInfo peerInfo = LiteClusterCodec.nodeInfo(j.path("node"));
+                if (token.isEmpty() || peerInfo == null) throw new IllegalStateException("对端节点返回的数据不完整");
+                String permission = normalizePermission(j.path("permission").asText("operate"));
+                upsertPeerRaw(peerInfo.nodeId(), peerInfo.name(), u, fp, token, LiteClusterCodec.sha256(tokenForPeer),
+                        permission, true, List.of(u));
+                log.info("已手工加入集群节点「{}」（{}）", peerInfo.name(), u);
+                return view(byNodeId(peerInfo.nodeId()));
+            } catch (IllegalStateException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("解析对端节点响应失败");
+            }
+        }
+        if (r.status() >= 400 && r.status() < 500) {
+            String msg = null;
+            try { msg = JSON.readTree(r.body()).path("msg").asText(null); } catch (Exception ignored) { }
+            throw new IllegalArgumentException(msg == null || msg.isBlank() ? "对端节点拒绝了加入请求（邀请码可能无效或已过期）" : msg);
+        }
+        throw new IllegalStateException("对端返回 " + r.status() + "：" + (r.body() == null ? "" : r.body().trim()));
     }
 
     /** 服务端：对端退出/移除。 */
@@ -294,7 +355,41 @@ public class LiteClusterPeerService {
         m.put("lastSeenAt", p.lastSeenAt());
         m.put("latencyMs", p.latencyMs());
         m.put("joinedAt", p.joinedAt());
+        try {
+            Map<String, Object> meta = jdbc.queryForMap("SELECT remote_app_version, last_sync_at, device_scope_all FROM lite_cluster_peer WHERE node_id = ?", p.nodeId());
+            m.put("remoteAppVersion", meta.get("remote_app_version"));
+            m.put("lastSyncAt", meta.get("last_sync_at"));
+            Object scope = meta.get("device_scope_all");
+            m.put("deviceScopeAll", scope == null || ((Number) scope).intValue() != 0);
+            Integer cnt = jdbc.queryForObject("SELECT COUNT(*) FROM lite_cluster_device_ref WHERE node_id = ?", Integer.class, p.nodeId());
+            m.put("deviceCount", cnt == null ? 0 : cnt);
+        } catch (Exception ignored) {
+            m.put("remoteAppVersion", null);
+            m.put("lastSyncAt", null);
+            m.put("deviceScopeAll", true);
+            m.put("deviceCount", 0);
+        }
         return m;
+    }
+
+    /** 记录对端心跳上报的 App 版本（用于节点面板提示版本不一致）。 */
+    public void markRemoteMeta(String nodeId, String appVersion) {
+        if (nodeId == null || nodeId.isBlank()) return;
+        try {
+            if (appVersion != null && !appVersion.isBlank()) {
+                jdbc.update("UPDATE lite_cluster_peer SET remote_app_version = ?, updated_at = ? WHERE node_id = ?",
+                        trim(appVersion, 32), System.currentTimeMillis(), nodeId);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** 记录一次共享设备快照同步成功的时间。 */
+    public void markSynced(String nodeId) {
+        if (nodeId == null || nodeId.isBlank()) return;
+        try {
+            jdbc.update("UPDATE lite_cluster_peer SET last_sync_at = ?, updated_at = ? WHERE node_id = ?",
+                    System.currentTimeMillis(), System.currentTimeMillis(), nodeId);
+        } catch (Exception ignored) { }
     }
 
     public void updatePermission(String nodeId, String permission) {
@@ -316,7 +411,27 @@ public class LiteClusterPeerService {
 
     /** 直连绑定成功后保存对方节点（tokenOut=对方签发给本节点的令牌；tokenForPeer=本节点签发、对方调本节点用的令牌）。 */
     public void upsertFromBind(LiteClusterCodec.NodeInfo other, String tokenOut, String tokenForPeer) {
-        upsertPeer(other, tokenOut, tokenForPeer, "operate", true);
+        String permission = PERM_OPERATE;
+        try {
+            List<Map<String, Object>> existing = jdbc.queryForList(
+                    "SELECT permission, fingerprint FROM lite_cluster_peer WHERE node_id = ?", other.nodeId());
+            if (!existing.isEmpty()) {
+                String savedFp = existing.get(0).get("fingerprint") == null ? "" : String.valueOf(existing.get(0).get("fingerprint"));
+                String newFp = other.fingerprint() == null ? "" : other.fingerprint();
+                if (!savedFp.isBlank() && !newFp.isBlank() && !savedFp.equalsIgnoreCase(newFp)) {
+                    throw new IllegalArgumentException("节点证书指纹与已注册节点不一致");
+                }
+                Object savedPerm = existing.get(0).get("permission");
+                if (savedPerm != null && !String.valueOf(savedPerm).isBlank()) {
+                    permission = normalizePermission(String.valueOf(savedPerm));
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("读取已注册节点 {} 权限失败：{}", other.nodeId(), e.toString());
+        }
+        upsertPeer(other, tokenOut, tokenForPeer, permission, true);
     }
 
     private void upsertPeer(LiteClusterCodec.NodeInfo info, String tokenOut, String tokenForPeer, String permission, boolean online) {
@@ -368,6 +483,58 @@ public class LiteClusterPeerService {
     }
 
     /**
+     * 并发探测候选地址（单个请求 2 秒超时），等全部探测结束或达到总超时后，按候选顺序返回第一个可达地址。
+     * 不能按顺序逐个等待：前面的 Docker 网桥/VPN 虚拟网卡地址如果超时，会把总时间耗尽，
+     * 导致后面明明可达的局域网地址没机会被选中。
+     */
+    private String firstReachable(List<String> candidates, String fingerprint, String token, long maxWaitMs) {
+        if (candidates == null || candidates.isEmpty()) return null;
+        if (candidates.size() == 1) {
+            String only = candidates.get(0);
+            try {
+                int status = callUrl(only, fingerprint, "GET", "/team/cluster/heartbeat", null, token, 2).status();
+                return token == null ? (status > 0 ? only : null) : (status >= 200 && status < 300 ? only : null);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        List<CompletableFuture<Boolean>> probes = new ArrayList<>();
+        for (String url : candidates) {
+            probes.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    int status = callUrl(url, fingerprint, "GET", "/team/cluster/heartbeat", null, token, 2).status();
+                    return token == null ? status > 0 : (status >= 200 && status < 300);
+                } catch (Exception e) {
+                    log.debug("探测对端地址 {} 失败：{}", url, e.toString());
+                    return false;
+                }
+            }));
+        }
+        try {
+            CompletableFuture.allOf(probes.toArray(new CompletableFuture[0]))
+                    .get(Math.max(500L, maxWaitMs), TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            log.debug("等待对端地址探测完成超时/异常：{}", e.toString());
+        }
+        for (int i = 0; i < candidates.size(); i++) {
+            CompletableFuture<Boolean> f = probes.get(i);
+            if (f.isDone() && !f.isCompletedExceptionally() && !f.isCancelled()) {
+                if (Boolean.TRUE.equals(f.getNow(false))) return candidates.get(i);
+            }
+        }
+        for (CompletableFuture<Boolean> f : probes) f.cancel(true);
+        return null;
+    }
+
+    /** 排除回环地址（127.0.0.1 指向本机自己，永远不能代表对端节点）；只有全是回环时才保留。 */
+    static List<String> preferNonLoopback(List<String> candidates) {
+        List<String> out = new ArrayList<>();
+        if (candidates == null) return out;
+        for (String u : candidates) if (u != null && !u.isBlank() && !isLoopbackUrl(u)) out.add(u);
+        return out.isEmpty() ? new ArrayList<>(candidates == null ? List.of() : candidates) : out;
+    }
+
+    /**
      * 从候选地址里选一个本节点实际可达的。未带令牌探测 {@code /team/cluster/heartbeat}：
      * 只要能拿到 HTTP 响应（通常 401 节点身份无效）就说明 TCP、TLS 证书指纹和集群端口都正常。
      * 只有一个候选地址时直接返回，不发额外探测。
@@ -375,34 +542,32 @@ public class LiteClusterPeerService {
     String pickReachableUrl(List<String> candidates, String fingerprint) {
         if (candidates == null || candidates.isEmpty()) throw new IllegalArgumentException("对端节点没有提供可用地址");
         if (candidates.size() == 1) return candidates.get(0);
-        // 并发探测所有候选地址（单个请求 2 秒超时），按对端通告顺序选第一个有 HTTP 响应的
-        List<CompletableFuture<Boolean>> probes = new ArrayList<>();
-        for (String url : candidates) {
-            probes.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    return callUrl(url, fingerprint, "GET", "/team/cluster/heartbeat", null, null, 2).status() > 0;
-                } catch (Exception e) {
-                    log.debug("探测对端地址 {} 失败：{}", url, e.toString());
-                    return false;
-                }
-            }));
+        List<String> effective = preferNonLoopback(candidates);
+        String hit = firstReachable(effective, fingerprint, null, 3000L);
+        if (hit != null) {
+            int idx = candidates.indexOf(hit);
+            if (idx > 0) log.info("对端节点首个地址不可达，改用可达地址：{}", hit);
+            return hit;
         }
-        long deadline = System.currentTimeMillis() + 3000L;
-        for (int i = 0; i < candidates.size(); i++) {
-            try {
-                long remaining = Math.max(1L, deadline - System.currentTimeMillis());
-                if (System.currentTimeMillis() >= deadline) break;
-                if (Boolean.TRUE.equals(probes.get(i).get(remaining, TimeUnit.MILLISECONDS))) {
-                    String url = candidates.get(i);
-                    if (i > 0) log.info("对端节点首个地址不可达，改用可达地址：{}", url);
-                    return url;
-                }
-            } catch (Exception e) {
-                log.debug("探测对端地址 {} 超时或失败：{}", candidates.get(i), e.toString());
-            }
+        // 都探测失败时退回首选地址（优先非回环），保持后续心跳失败重试/告警行为
+        return effective.get(0);
+    }
+
+    /** 对端重新通告地址（发现广播/心跳）时把新地址补进候选列表，原主地址不变，失败时会被探测切换。 */
+    public void addCandidateUrl(String nodeId, String url) {
+        if (nodeId == null || url == null || url.isBlank()) return;
+        Peer p = byNodeId(nodeId);
+        if (p == null) return;
+        LinkedHashSet<String> urls = new LinkedHashSet<>(p.candidateUrls());
+        if (urls.contains(url)) return;
+        urls.add(url);
+        List<String> ordered = orderCandidateUrls(urls);
+        try {
+            jdbc.update("UPDATE lite_cluster_peer SET base_urls = ?, updated_at = ? WHERE node_id = ?",
+                    String.join("\n", ordered), System.currentTimeMillis(), nodeId);
+        } catch (Exception e) {
+            log.debug("更新节点候选地址失败：{}", e.toString());
         }
-        // 都探测失败时退回首选地址，保持后续心跳失败重试/告警行为
-        return candidates.get(0);
     }
 
     /**
@@ -416,38 +581,16 @@ public class LiteClusterPeerService {
         List<String> alternatives = new ArrayList<>();
         for (String url : candidates) if (!url.equals(p.baseUrl())) alternatives.add(url);
         if (alternatives.isEmpty()) return null;
-        // 并发探测其余候选地址（带令牌心跳），按顺序选第一个成功的
-        List<CompletableFuture<Boolean>> probes = new ArrayList<>();
-        for (String url : alternatives) {
-            probes.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    return callUrl(url, p.fingerprint(), "GET", "/team/cluster/heartbeat", null, p.tokenOut(), 2).ok();
-                } catch (Exception e) {
-                    log.debug("探测对端候选地址 {} 失败：{}", url, e.toString());
-                    return false;
-                }
-            }));
-        }
-        long deadline = System.currentTimeMillis() + 3500L;
-        for (int i = 0; i < alternatives.size(); i++) {
-            try {
-                long remaining = Math.max(1L, deadline - System.currentTimeMillis());
-                if (System.currentTimeMillis() >= deadline) break;
-                if (Boolean.TRUE.equals(probes.get(i).get(remaining, TimeUnit.MILLISECONDS))) {
-                    String url = alternatives.get(i);
-                    long now = System.currentTimeMillis();
-                    jdbc.update("UPDATE lite_cluster_peer SET base_url = ?, updated_at = ? WHERE node_id = ?", url, now, p.nodeId());
-                    try {
-                        jdbc.update("UPDATE lite_cluster_route SET owner_url = ?, updated_at = ? WHERE owner_node_id = ?", url, now, p.nodeId());
-                    } catch (Exception ignored) { }
-                    log.warn("集群节点 {} 原地址 {} 不可达，切换到候选地址 {}", p.name(), p.baseUrl(), url);
-                    return byNodeId(p.nodeId());
-                }
-            } catch (Exception e) {
-                log.debug("探测对端候选地址 {} 超时或失败：{}", alternatives.get(i), e.toString());
-            }
-        }
-        return null;
+        List<String> effective = preferNonLoopback(alternatives);
+        String hit = firstReachable(effective, p.fingerprint(), p.tokenOut(), 3000L);
+        if (hit == null) return null;
+        long now = System.currentTimeMillis();
+        jdbc.update("UPDATE lite_cluster_peer SET base_url = ?, updated_at = ? WHERE node_id = ?", hit, now, p.nodeId());
+        try {
+            jdbc.update("UPDATE lite_cluster_route SET owner_url = ?, updated_at = ? WHERE owner_node_id = ?", hit, now, p.nodeId());
+        } catch (Exception ignored) { }
+        log.warn("集群节点 {} 原地址 {} 不可达，切换到候选地址 {}", p.name(), p.baseUrl(), hit);
+        return byNodeId(p.nodeId());
     }
 
     static List<String> parseCandidateUrls(String stored, String baseUrl) {

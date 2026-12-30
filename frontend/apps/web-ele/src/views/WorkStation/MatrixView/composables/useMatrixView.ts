@@ -260,6 +260,8 @@ export function useMatrixView() {
     deviceNum?: number | string;
     connIp?: string;
     deviceStatus?: string;
+    shared?: boolean;
+    sharedOwnerNodeName?: string;
   }) {
     if (!row?.deviceId) return;
     const exists = scrcpyFloats.value.some((f) => f.deviceId === row.deviceId);
@@ -524,7 +526,7 @@ export function useMatrixView() {
 
     try {
       const res: any = await getWorkstationMatrixPageApi(
-        buildMatrixPageParams(filters, displayMode.value, {
+        buildMatrixPageParams(append ? appliedFilters : filters, displayMode.value, {
           current,
           size: MATRIX_PAGE_SIZE,
         }),
@@ -705,7 +707,7 @@ export function useMatrixView() {
     if (!trimmed) return false;
     await saveWorkstationMatrixViewPresetApi({
       name: trimmed,
-      query: buildMatrixPageParams(filters, displayMode.value, {
+      query: buildMatrixPageParams(appliedFilters, displayMode.value, {
         current: 1,
         size: MATRIX_PAGE_SIZE,
       }),
@@ -1639,6 +1641,11 @@ export function useMatrixView() {
       deviceId: d.id,
       deviceIp: d.deviceIp,
       deviceStatus: getDeviceRuntime(d),
+      shared: d.shared === true,
+      sharedOwnerNodeId: d.sharedOwnerNodeId,
+      sharedOwnerNodeName: d.sharedOwnerNodeName,
+      sharedOwnerOnline: d.sharedOwnerOnline,
+      readonly: d.readonly === true,
       check: true,
     }));
     scrcpyStore.checkDeviceList = list;
@@ -1779,6 +1786,13 @@ export function useMatrixView() {
       return;
     }
 
+    const targets = activeSelectedDevices.value;
+    // 共享设备只允许查看、执行任务、投屏控制，不允许在本机做开关机/重启/刷新/安装等设备管理操作
+    if (targets.some((d) => d.shared)) {
+      ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
+      return;
+    }
+
     if (key === 'installApp') {
       // 对齐投屏矩阵：所选含离线则拦截
       if (
@@ -1795,12 +1809,6 @@ export function useMatrixView() {
     }
 
     const quietCards = options?.quietCards === true;
-    const targets = activeSelectedDevices.value;
-    // 共享设备只允许查看、执行任务、投屏控制，不允许在本机做开关机/重启/刷新/安装等设备管理操作
-    if (targets.some((d) => d.shared)) {
-      ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
-      return;
-    }
     if (!quietCards) {
       operatingDeviceKeys.value = new Set(targets.map(deviceKey));
     }

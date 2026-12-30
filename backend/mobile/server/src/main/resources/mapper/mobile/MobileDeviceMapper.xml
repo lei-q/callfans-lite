@@ -105,6 +105,7 @@
         </choose>
         <where>
             1 = 1
+            AND COALESCE(a.asset_source, '') &lt;&gt; 'CLUSTER_SHARED'
             <if test="null !=  con.deviceIp and '' != con.deviceIp">
                 AND a.`device_ip`  LIKE CONCAT('%', #{con.deviceIp}, '%')
             </if>
@@ -152,6 +153,7 @@
         </choose>
         <where>
             a.deleted = 0
+            AND COALESCE(a.asset_source, '') &lt;&gt; 'CLUSTER_SHARED'
             <if test="null != con.deviceIp and '' != con.deviceIp">
                 AND a.device_ip LIKE CONCAT('%', #{con.deviceIp}, '%')
             </if>
@@ -555,6 +557,7 @@
         FROM mobile_device m inner join mobile_arm_server a on m.arm_id = a.id
         WHERE device_ip = #{deviceIp}
           AND m.deleted = 0
+          AND COALESCE(m.asset_source, '') &lt;&gt; 'CLUSTER_SHARED' 
     </select>
     <select id="selectMobileById" resultType="cn.callfans.mobile.api.service.device.dto.PageMobileDeviceDTO">
         SELECT m.*, a.arm_area, a.arm_name as chipName

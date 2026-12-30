@@ -66,7 +66,9 @@ public class LiteClusterWsHandler {
                     var q = UriComponentsBuilder.fromUri(req.getURI()).build().getQueryParams();
                     LiteClusterPeerService.Peer peer = peers.authenticate(q.getFirst("token"));
                     if (peer == null) return deny(resp);
-                    Long deviceId = devices.findLocalDeviceId(key);
+                    if (!devices.peerCanAccess(peer.nodeId(), key)) return deny(resp);
+                    // 必须校验共享开关：已关闭共享/未共享的设备不能再被对端拉流
+                    Long deviceId = devices.findSharedLocalDeviceId(key);
                     if (deviceId == null) return deny(resp);
                     int[] p = streams.consumeTicket(q.getFirst("ticket"), deviceId);
                     if (p == null) return deny(resp);
@@ -74,7 +76,9 @@ public class LiteClusterWsHandler {
                     attrs.put("size", p[0]);
                     attrs.put("fps", p[1]);
                     attrs.put("baseline", "1".equals(q.getFirst("baseline")));
-                    attrs.put("readonly", "1".equals(q.getFirst("readonly")) || !"operate".equalsIgnoreCase(peer.permission()));
+                    attrs.put("readonly", "1".equals(q.getFirst("readonly"))
+                            || !"operate".equalsIgnoreCase(peer.permission())
+                            || devices.isDeviceReadOnly(key));
                     return true;
                 } catch (Exception e) {
                     log.debug("集群投屏握手失败：{}", e.toString());

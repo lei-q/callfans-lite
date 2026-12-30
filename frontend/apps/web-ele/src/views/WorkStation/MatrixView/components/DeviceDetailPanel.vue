@@ -242,6 +242,9 @@ function syncScrcpy() {
     deviceType: (slot as any).deviceType || detailDevice?.deviceType,
     deviceIp: slot.deviceIp,
     deviceNum: slot.slotNumber,
+    shared: slot.shared === true,
+    sharedOwnerNodeName:
+      slot.sharedOwnerNodeName || deviceDetail.value?.sharedOwnerNodeName,
     check: true,
     ...(connIp
       ? { connIp, deviceStatus: runtime }
@@ -370,6 +373,9 @@ function handleFloatRequest() {
       (deviceDetail.value?.device as any)?.deviceType,
     deviceIp: slot.deviceIp,
     deviceNum: slot.slotNumber,
+    shared: slot.shared === true,
+    sharedOwnerNodeName:
+      slot.sharedOwnerNodeName || deviceDetail.value?.sharedOwnerNodeName,
     ...(connIp
       ? { connIp, deviceStatus: runtime }
       : runtime === 'OFFLINE'
@@ -476,7 +482,7 @@ defineExpose({ setScrcpyOp });
           <div class="device-title">
             <span class="title-text">
               {{ deviceDetail.chipName || selectedDevice.chipName }} - #{{
-                deviceDetail.device.conIdx
+                deviceDetail.device.conIdx || selectedDevice.slotNumber
               }}
             </span>
             <span class="title-right">

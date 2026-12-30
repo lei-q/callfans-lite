@@ -48,7 +48,7 @@ public class CloudPhoneLocalAdbGuard {
             return false;
         }
         // 真机走的是物理设备的 ADB，不存在「云机 adbd 只接一条传输」的问题
-        if (Boolean.TRUE.toString().equals(device.getIsRealPhone())) {
+        if (device.isRealPhoneFlag()) {
             return false;
         }
         if (!cloudDeviceRpaAddressResolver.isCloudArm(device.getArmId())) {

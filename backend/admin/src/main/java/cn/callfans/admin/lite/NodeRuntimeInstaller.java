@@ -105,14 +105,8 @@ public final class NodeRuntimeInstaller {
     }
 
     static boolean isNodeVersion(Path exe) {
-        try {
-            Process p = new ProcessBuilder(exe.toString(), "-v").redirectErrorStream(true).start();
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!p.waitFor(15, TimeUnit.SECONDS)) { p.destroyForcibly(); return false; }
-            return out.contains("v" + NODE_VERSION);
-        } catch (Exception e) {
-            return false;
-        }
+        LiteProcess.Result r = LiteProcess.run(15, Map.of(), exe.toString(), "-v");
+        return r != null && r.exitCode() == 0 && r.output().contains("v" + NODE_VERSION);
     }
 
     /**

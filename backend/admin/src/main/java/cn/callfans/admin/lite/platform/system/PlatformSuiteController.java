@@ -63,6 +63,8 @@ public class PlatformSuiteController {
 
     @PostMapping("/suite/update")
     public AjaxResult<?> update(@Validated @RequestBody SuiteUpdDTO dto) {
+        String reject = rejectSharedDevices(dto);
+        if (reject != null) return AjaxResult.error(reject);
         return suites.update(dto);
     }
 

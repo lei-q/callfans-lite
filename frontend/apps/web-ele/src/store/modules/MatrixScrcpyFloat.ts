@@ -1,3 +1,5 @@
+import { $t } from '@vben/locales';
+import { ElMessage } from 'element-plus';
 import { defineStore } from 'pinia';
 
 import { patchProjectionDeviceUpdate } from '#/api';
@@ -57,7 +59,12 @@ export const useMatrixScrcpyFloatStore = defineStore('MatrixScrcpyFloat', {
     },
     /** 浮窗批量下发（定位等） */
     async getDeviceUpdate(params: { data: Record<string, any> }) {
-      const deviceIds = this.resolveCheckedRows()
+      const checkedRows = this.resolveCheckedRows();
+      if (checkedRows.some((el: any) => el.shared)) {
+        ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
+        return Promise.resolve(null as any);
+      }
+      const deviceIds = checkedRows
         .map((el) => el.deviceId)
         .filter((id) => id !== undefined && id !== null);
       return patchProjectionDeviceUpdate(deviceIds, params?.data || {});

@@ -66,6 +66,12 @@ public enum NotifyScene {
     // ============ AIGC 绘画 → 任务域 ============
     AIGC_TASK_COMPLETED("aigc_task_completed", MessageType.USER, NotifyBusinessDomain.TASK, "完成"),
     AIGC_TASK_FAILED("aigc_task_failed", MessageType.USER, NotifyBusinessDomain.TASK, "失败"),
+
+    // ============ 集群共享 → 设备域 ============
+    CLUSTER_NODE_OFFLINE("cluster_node_offline", MessageType.USER, NotifyBusinessDomain.DEVICE, "节点离线"),
+    CLUSTER_NODE_ONLINE("cluster_node_online", MessageType.USER, NotifyBusinessDomain.DEVICE, "节点上线"),
+    CLUSTER_DEVICE_USED("cluster_device_used", MessageType.USER, NotifyBusinessDomain.DEVICE, "共享设备被执行任务"),
+    CLUSTER_PEER_REMOVED("cluster_peer_removed", MessageType.USER, NotifyBusinessDomain.DEVICE, "节点已移除"),
     ;
 
     /** 场景 code（用于日志/DB 字段，唯一标识一个场景） */

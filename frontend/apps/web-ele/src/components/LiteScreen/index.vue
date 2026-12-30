@@ -32,6 +32,8 @@ const props = withDefaults(
     widthSmall?: number | string;
     /** 挂载后在设备浏览器里自动打开这个地址一次（网络检测用） */
     autoUrl?: string;
+    /** 只读共享设备：只允许看投屏/截图，禁止输入控制 */
+    readonly?: boolean;
     /** 一挂载就打开大窗，且不显示小卡片（给账号页、调度中心等「点设备弹出大屏」的入口用） */
     startLarge?: boolean;
     /** 内嵌模式：大窗放进指定容器而不是 fixed 浮在页面右侧（矩阵总览详情栏用，避免遮挡设备卡片） */
@@ -55,10 +57,12 @@ const title = computed(() => {
 });
 // 本机 USB 真机的状态由后端实时同步，离线就不取画面；ARM 服务器上的设备状态是导入的快照（Lite 不再同步），不据此拦截，直接尝试连接
 const isLocalUsb = computed(() => String(props.device.chipCode || props.device._slot?.chipCode || '').toUpperCase() === 'USB');
+const isShared = computed(() => !!(props.device.shared || props.device._slot?.shared));
+const isReadonly = computed(() => !!(props.readonly || props.device.readonly || props.device._slot?.readonly));
 // 没绑定设备的账号设备 ID 是占位符 '-'：不能拿它去请求截图/投屏接口（会 400 并在后端刷 ERROR）
 const validId = computed(() => /^\d+$/.test(String(deviceId.value ?? '')));
 const online = computed(
-  () => validId.value && (!isLocalUsb.value || String(props.device.deviceStatus ?? 'ONLINE').toUpperCase() === 'ONLINE'),
+  () => validId.value && (!(isLocalUsb.value || isShared.value) || String(props.device.deviceStatus ?? 'ONLINE').toUpperCase() === 'ONLINE'),
 );
 
 /** 大窗：浮在页面右侧的独立面板（不再把小窗在列表里拉长）；屏幕区域按可用高度自适应 */
@@ -179,7 +183,26 @@ watch(large, async (v) => {
 }, { immediate: true });
 const overlayRef = ref<HTMLElement | null>(null);
 const uploadOpen = ref(false);
+function openUpload() {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
+  if (isShared.value) {
+    ElMessage.warning('共享设备仅支持查看、执行任务和投屏控制');
+    return;
+  }
+  uploadOpen.value = true;
+}
 async function cardPower(op: PowerOp) {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
+  if (isShared.value) {
+    ElMessage.warning('共享设备仅支持查看、执行任务和投屏控制');
+    return;
+  }
   await powerAction(deviceId.value, op, isLocalUsb.value, String(title.value));
 }
 /** 勾选设备：矩阵页的「执行任务」等批量操作读取 device.check（与云机卡片的勾选一致） */
@@ -274,6 +297,7 @@ let composing = false;
 function onCaptureKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') { large.value = false; return; }
   if (e.metaKey || e.ctrlKey) { onKeydown(e); return; } // Cmd/Ctrl+C、V 另有处理
+  if (isReadonly.value) return;
   if (composing || e.isComposing || e.key === 'Process') return; // 输入法组词中：交给输入法，提交后再发
   const k = EDIT_KEYS[e.key];
   if (k) {
@@ -287,6 +311,7 @@ let typeBuf = '';
 let typeBusy = false;
 /** 文字按顺序发送；发送期间新敲的字符先攒起来，一起发，保证顺序且不会一个字符一个请求 */
 async function flushTyped() {
+  if (isReadonly.value) { typeBuf = ''; return; }
   if (typeBusy) return;
   typeBusy = true;
   try {
@@ -307,6 +332,7 @@ function onCaptureInput(e: Event) {
   const t = el.value;
   el.value = '';
   if (!t) return;
+  if (isReadonly.value) return;
   typeBuf += t;
   void flushTyped();
 }
@@ -455,6 +481,10 @@ async function loop() {
 // ---- 操作 ----
 let queue: Promise<unknown> = Promise.resolve();
 function send(body: Record<string, any>) {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
   queue = queue.then(async () => {
     try {
       const r = await fetch(`${base()}/input`, {
@@ -502,6 +532,10 @@ function frameCoords(e: PointerEvent) {
 }
 
 function onDown(e: PointerEvent) {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
   if (large.value) setTimeout(focusCapture, 0); // 大窗：点击屏幕后键盘输入到设备（等本次点击事件处理完再聚焦，避免抢焦点）
   else rootRef.value?.focus({ preventScroll: true }); // 小窗：让 Cmd/Ctrl+C、V 快捷键生效
   if (streaming.value && client) {
@@ -560,12 +594,17 @@ function onCancel(e: PointerEvent) {
   down = null;
 }
 function onWheel(e: WheelEvent) {
+  if (isReadonly.value) return;
   if (!streaming.value || !client || !canvasRef.value) return;
   e.preventDefault();
   const r = canvasRef.value.getBoundingClientRect();
   client.sendScroll(((e.clientX - r.left) / r.width) * client.frameW, ((e.clientY - r.top) / r.height) * client.frameH, 0, -Math.max(-1, Math.min(1, e.deltaY / 100)));
 }
 const key = (k: string) => {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
   if (streaming.value && client && KEYCODES[k] !== undefined && client.sendKey(KEYCODES[k])) return;
   send({ type: 'key', key: k });
 };
@@ -594,6 +633,10 @@ async function copyFromDevice() {
 
 /** 把本机剪贴板里的文字放进手机剪贴板，并在手机当前输入框粘贴 */
 async function pasteToDevice(explicit?: string) {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
   try {
     const t = explicit ?? (await navigator.clipboard.readText());
     if (!t) return void ElMessage.info('本机剪贴板是空的');
@@ -620,6 +663,10 @@ function onKeydown(e: KeyboardEvent) {
 
 /** 文字输入：走剪贴板粘贴，支持中文、空格和任意字符；手机端剪贴板服务不可用时，纯英文数字再退回 adb input */
 async function sendText() {
+  if (isReadonly.value) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
   const t = text.value;
   if (!t) return;
   const j = await clipboardCall({ method: 'POST', body: JSON.stringify({ text: t, paste: true }) });
@@ -841,7 +888,7 @@ onBeforeUnmount(() => {
             <button type="button" title="把手机剪贴板里的文字复制到本机（Cmd/Ctrl+C）" @click="copyFromDevice">复制手机内容</button>
             <button type="button" title="把本机剪贴板里的文字粘贴到手机（Cmd/Ctrl+V）" @click="pasteToDevice()">粘贴到手机</button>
           </div>
-          <DeviceTools :device-id="deviceId" :local="isLocalUsb" :title="String(title)" @upload="uploadOpen = true" />
+          <DeviceTools :device-id="deviceId" :local="isLocalUsb" :shared="isShared" :readonly="isReadonly" :title="String(title)" @upload="openUpload" />
           <div class="lite-large__group">
             <span class="lite-large__label">手机观看</span>
             <button type="button" :disabled="shareBusy" @click="openShare">手机扫码观看</button>
@@ -850,8 +897,8 @@ onBeforeUnmount(() => {
           <p class="lite-large__tip">点击屏幕后，可直接用键盘输入（支持中文输入法）；退格、回车、方向键也会发给设备。</p>
           <form class="lite-large__group lite-large__text" @submit.prevent="sendText">
             <span class="lite-large__label">输入文字</span>
-            <textarea v-model="text" rows="3" maxlength="200" placeholder="支持中文，点选手机输入框后发送" @keydown.enter.exact.prevent="sendText" />
-            <button type="submit">发送到手机</button>
+            <textarea v-model="text" rows="3" maxlength="200" :disabled="isReadonly" placeholder="支持中文，点选手机输入框后发送" @keydown.enter.exact.prevent="sendText" />
+            <button type="submit" :disabled="isReadonly">发送到手机</button>
           </form>
         </aside>
       </div>

@@ -172,6 +172,9 @@ watch(
       deviceNum: f.deviceNum,
       connIp: f.connIp,
       deviceStatus: f.deviceStatus,
+      shared: f.shared === true,
+      sharedOwnerNodeName: f.sharedOwnerNodeName,
+      readonly: f.readonly === true,
       check: true,
     }));
     // 与投屏矩阵大屏一致：scrcpyRows + checkDeviceList，供安装/位置等走浮窗自己的 store
@@ -229,6 +232,9 @@ const floatDevices = computed(() =>
     deviceNum: f.deviceNum,
     connIp: f.connIp,
     deviceStatus: f.deviceStatus,
+    shared: f.shared === true,
+    sharedOwnerNodeName: f.sharedOwnerNodeName,
+    readonly: f.readonly === true,
     check: true,
   })),
 );

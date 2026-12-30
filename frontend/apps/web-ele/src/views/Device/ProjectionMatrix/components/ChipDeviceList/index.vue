@@ -386,9 +386,11 @@ function gridCells(
   return cells;
 }
 
-/** 设备格展示内容：conIdx（全局设备编号），不足两位补零 */
+/** 设备格展示内容：conIdx（全局设备编号），共享设备缺编号时用槽位号兜底，不足两位补零 */
 function slotText(slot: DeviceSlot): string {
-  const raw = slot.conIdx ?? '';
+  const conIdx = slot.conIdx !== null && slot.conIdx !== undefined ? String(slot.conIdx).trim() : '';
+  const slotNo = slot.slotNumber !== null && slot.slotNumber !== undefined ? String(slot.slotNumber).trim() : '';
+  const raw = conIdx !== '' ? conIdx : slotNo;
   const num = Number(raw);
   return raw !== '' && !Number.isNaN(num) && num < 10 ? `0${num}` : raw;
 }

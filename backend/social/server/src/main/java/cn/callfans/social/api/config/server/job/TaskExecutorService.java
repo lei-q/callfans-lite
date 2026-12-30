@@ -297,6 +297,10 @@ public class TaskExecutorService {
         RunProcessVo<AccountInfoVo> runProcess;
         try {
             runProcess = executeRpaWithBoardFallback(msg.getRunJobBody(), device);
+            if (runProcess != null && Boolean.FALSE.equals(runProcess.getSuccess())) {
+                String reason = runProcess.getMsg();
+                throw new IllegalStateException("RPA 未受理任务：" + (reason == null || reason.isBlank() ? "未知原因" : reason));
+            }
         } catch (Exception rpaEx) {
             log.error("RPA 执行异常, 同步落 FAIL 状态, deviceId={}, projectId={}",
                     device.getId(), msg.getSystemTask().getProjectId(), rpaEx);
@@ -310,6 +314,20 @@ public class TaskExecutorService {
             // 否则该占槽记录会一直残留（累计到容量上限后整块板卡无法准入）
             releaseBoardSlotOnDispatchFailure(device);
             throw rpaEx;
+        }
+
+        // 1.5) 任务在 RPA 受理期间可能已被用户取消（或回调/兜底已写终态）：不能再回写 IN_EXECUTION 复活终态任务
+        Long logIdForTerminal = null;
+        try {
+            if (msg.getSystemTaskLog() != null && msg.getSystemTaskLog().getId() != null) {
+                logIdForTerminal = Long.valueOf(msg.getSystemTaskLog().getId());
+            }
+        } catch (Exception ignored) { }
+        if (isLogTerminal(logIdForTerminal)) {
+            log.warn("任务在 RPA 受理期间已进入终态, 跳过 IN_EXECUTION 回写, logId={}, deviceId={}",
+                    logIdForTerminal, device.getId());
+            releaseOccupy(device.getDeviceIp());
+            return;
         }
 
         // 2) 回填 systemTask
@@ -449,7 +467,7 @@ public class TaskExecutorService {
         if (msg == null || device == null || device.getId() == null) {
             return;
         }
-        if (Boolean.TRUE.toString().equals(device.getIsRealPhone())) {
+        if (device.isRealPhoneFlag()) {
             return; // 真机按序列号执行，与 IP 无关
         }
         String oldIp = device.getDeviceIp();
@@ -601,6 +619,11 @@ public class TaskExecutorService {
         SystemTask st = msg.getSystemTask();
         if (st == null || st.getId() == null) {
             log.warn("enqueue: SystemTask 为空, 跳过入队, deviceIp={}", device != null ? device.getDeviceIp() : null);
+            return;
+        }
+        if (device == null || StrUtil.isBlank(device.getNodeIp())) {
+            // 共享设备/无板卡节点设备没有板卡队列可入，不能静默置 IN_QUEUE，否则任务会永远卡住或随后被判失败
+            markSlotAcquireFailed(msg, device, "设备未归属板卡节点，无法进入排队队列");
             return;
         }
         // 防御：SQLite 批量保存任务日志时曾出现实体 id 为空，导致 BoardQueueService 因 logId 为空跳过入队，
@@ -879,8 +902,23 @@ public class TaskExecutorService {
             if (StrUtil.isNotBlank(excludeLogId)) {
                 wrapper.ne(SystemTaskLog::getId, excludeLogId);
             }
-            Long count = systemTaskLogService.count(wrapper);
-            return count != null && count > 0;
+            List<SystemTaskLog> logs = systemTaskLogService.list(wrapper);
+            if (logs == null || logs.isEmpty()) return false;
+            for (SystemTaskLog l : logs) {
+                // 父任务已经终态但子日志残留 IN_EXECUTION（历史版本异步失败只改了父任务）：
+                // 它是脏数据，不能一直挡住同一设备的新任务；顺手收口为 FAIL。
+                try {
+                    SystemTask parent = l.getSystemTaskId() == null || taskService == null ? null : taskService.getById(l.getSystemTaskId());
+                    if (parent != null && isTerminalStatus(parent.getTaskStatus())) {
+                        l.setTaskStatus(TaskStatusEnum.FAIL);
+                        if (l.getFailReason() == null || l.getFailReason().isBlank()) l.setFailReason("父任务已结束，清理遗留执行中状态");
+                        systemTaskLogService.updateById(l);
+                        continue;
+                    }
+                } catch (Exception ignored) { }
+                return true;
+            }
+            return false;
         } catch (Exception e) {
             log.warn("isDeviceBusyInDb 查询异常, 按不忙放行, deviceId={}, excludeLogId={}",
                     deviceId, excludeLogId, e);
@@ -893,8 +931,27 @@ public class TaskExecutorService {
      */
     public long countRunningTasks() {
         ScanOptions scanOptions = ScanOptions.scanOptions().match(TASK_KEY_PREFIX + "*").build();
-        Cursor<String> cursor = redisTemplate.scan(scanOptions);
-        return cursor.stream().count();
+        try (Cursor<String> cursor = redisTemplate.scan(scanOptions)) {
+            long n = 0;
+            while (cursor.hasNext()) {
+                cursor.next();
+                n++;
+            }
+            return n;
+        }
+    }
+
+    /** 任务日志是否已落终态（SUCCESS/FAIL/CANCEL/TIMEOUT）。 */
+    public boolean isLogTerminal(Long logId) {
+        if (logId == null) return false;
+        try {
+            SystemTaskLog cur = systemTaskLogService.getById(logId);
+            if (cur == null) return false;
+            TaskStatusEnum st = cur.getTaskStatus();
+            return st != null && !isStillActiveStatus(st);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**
@@ -1053,6 +1110,24 @@ public class TaskExecutorService {
                                     String logTag, String scene, boolean updateDeviceRisk) {
         if (msg == null) {
             return;
+        }
+
+        // 0) 以 DB 最新状态为准刷新内存快照：避免并发回调/取消已把任务写进终态后又被这里的兜底覆盖回 FAIL
+        try {
+            if (msg.getSystemTask() != null && msg.getSystemTask().getId() != null) {
+                SystemTask dbTask = taskService.getById(msg.getSystemTask().getId());
+                if (dbTask != null && dbTask.getTaskStatus() != null) {
+                    msg.getSystemTask().setTaskStatus(dbTask.getTaskStatus());
+                }
+            }
+            if (msg.getSystemTaskLog() != null && msg.getSystemTaskLog().getId() != null) {
+                SystemTaskLog dbLog = systemTaskLogService.getById(msg.getSystemTaskLog().getId());
+                if (dbLog != null && dbLog.getTaskStatus() != null) {
+                    msg.getSystemTaskLog().setTaskStatus(dbLog.getTaskStatus());
+                }
+            }
+        } catch (Exception refreshEx) {
+            log.debug("{}: 刷新任务最新状态失败（按内存状态继续兜底）: {}", scene, refreshEx.toString());
         }
 
         // 1) SystemTask → FAIL
@@ -1257,8 +1332,16 @@ public class TaskExecutorService {
     }
 
     private void updateTaskLog(SystemTaskLog log, SystemTask st, MobileDevice device, TaskStatusEnum status) {
-        GetTasksVo rpaTasks = rpaClient.getTasks(st.getRpaJobId());
-        if (!Objects.isNull(rpaTasks) && !rpaTasks.getResults().isEmpty()) {
+        GetTasksVo rpaTasks = null;
+        if (StrUtil.isNotBlank(st.getRpaJobId())) {
+            try {
+                rpaTasks = rpaClient.getTasks(st.getRpaJobId());
+            } catch (Exception e) {
+                org.slf4j.LoggerFactory.getLogger(TaskExecutorService.class)
+                        .warn("回填 RPA 子任务信息失败（不影响已受理任务）, rpaJobId={}, err={}", st.getRpaJobId(), e.toString());
+            }
+        }
+        if (!Objects.isNull(rpaTasks) && rpaTasks.getResults() != null && !rpaTasks.getResults().isEmpty()) {
             Map<String, GetTasksVo.RpaTask> collect = rpaTasks.getResults().stream().collect(Collectors.toMap(GetTasksVo.RpaTask::getPhoneIp, Function.identity(), (o1, o2) -> o1));
             if (StrUtil.isNotBlank(log.getDeviceIp()) && log.getDeviceIp().contains(":5555")) {
                 log.setDeviceIp(log.getDeviceIp().replace(":5555", ""));

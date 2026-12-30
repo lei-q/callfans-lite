@@ -33,9 +33,21 @@ final class ClusterTestSupport {
             if (in == null) throw new IllegalStateException("V48__lite_cluster_peer_urls.sql 不在测试类路径上");
             runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
+        try (InputStream in = ClusterTestSupport.class.getResourceAsStream("/db/sqlite/V50__lite_cluster_peer_meta_share_expiry.sql")) {
+            if (in == null) throw new IllegalStateException("V50__lite_cluster_peer_meta_share_expiry.sql 不在测试类路径上");
+            runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (InputStream in = ClusterTestSupport.class.getResourceAsStream("/db/sqlite/V51__lite_cluster_acl_readonly.sql")) {
+            if (in == null) throw new IllegalStateException("V51__lite_cluster_acl_readonly.sql 不在测试类路径上");
+            runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        try (InputStream in = ClusterTestSupport.class.getResourceAsStream("/db/sqlite/V52__lite_cluster_ref_readonly.sql")) {
+            if (in == null) throw new IllegalStateException("V52__lite_cluster_ref_readonly.sql 不在测试类路径上");
+            runSql(jdbc, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
         jdbc.execute("CREATE TABLE IF NOT EXISTS mobile_device ("
-                + "id INTEGER PRIMARY KEY AUTOINCREMENT, device_code TEXT, device_name TEXT, device_aliases TEXT, device_mode TEXT, asset_source TEXT, device_status TEXT, "
-                + "device_ip TEXT, device_port INTEGER, model TEXT, model_name TEXT, brand TEXT, manufacturer TEXT, device_category TEXT, conn_ip TEXT, system_version TEXT, serial_number TEXT, is_real_phone TEXT, deleted INTEGER DEFAULT 0, "
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, device_code TEXT, con_idx INTEGER, device_name TEXT, device_aliases TEXT, device_mode TEXT, asset_source TEXT, device_status TEXT, "
+                + "device_ip TEXT, device_port TEXT, model TEXT, model_name TEXT, brand TEXT, manufacturer TEXT, device_category TEXT, conn_ip TEXT, system_version TEXT, serial_number TEXT, is_real_phone TEXT, deleted INTEGER DEFAULT 0, "
                 + "arm_id INTEGER, node_id INTEGER, node_ip TEXT, deployed INTEGER DEFAULT 1, is_lock TEXT DEFAULT '0', remark TEXT DEFAULT '', risk_status TEXT DEFAULT 'NONE', "
                 + "is_bind_account TEXT DEFAULT 'UNUSED', relation_status TEXT DEFAULT 'UNUSED', battery TEXT DEFAULT '100%', device_no TEXT, create_time TEXT, creator_id TEXT, update_time TEXT)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS mobile_arm_server (id INTEGER PRIMARY KEY, arm_name TEXT, arm_state TEXT, address TEXT, create_time TEXT, chip_code TEXT, node_user TEXT, node_passwd TEXT, arm_port TEXT, arm_area TEXT, creator_id TEXT, description TEXT, deleted INTEGER DEFAULT 0)");

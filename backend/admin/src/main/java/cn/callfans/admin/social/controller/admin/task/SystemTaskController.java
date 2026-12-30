@@ -235,6 +235,24 @@ public class SystemTaskController {
             latest.setTaskData(data);
             latest.setTaskStatus(cn.callfans.social.api.config.api.enums.TaskStatusEnum.FAIL);
             taskService.updateById(latest);
+            // 子任务日志还停在 BE_EXECUTED/IN_EXECUTION/IN_QUEUE 时会挡住同设备后续任务（isDeviceBusyInDb 判忙），
+            // 这里同步收口为 FAIL，避免下一次任务被误判“设备运行中”而进入无法消费的队列。
+            try {
+                List<SystemTaskLog> activeLogs = systemTaskLogService.list(
+                        Wrappers.lambdaQuery(SystemTaskLog.class)
+                                .eq(SystemTaskLog::getSystemTaskId, taskId)
+                                .in(SystemTaskLog::getTaskStatus,
+                                        cn.callfans.social.api.config.api.enums.TaskStatusEnum.BE_EXECUTED,
+                                        cn.callfans.social.api.config.api.enums.TaskStatusEnum.IN_EXECUTION,
+                                        cn.callfans.social.api.config.api.enums.TaskStatusEnum.IN_QUEUE));
+                for (SystemTaskLog l : activeLogs) {
+                    l.setTaskStatus(cn.callfans.social.api.config.api.enums.TaskStatusEnum.FAIL);
+                    if (l.getFailReason() == null || l.getFailReason().isBlank()) l.setFailReason(reason);
+                    systemTaskLogService.updateById(l);
+                }
+            } catch (Exception logEx) {
+                log.warn("异步 worker 失败同步子任务日志失败, taskId={}, err={}", taskId, logEx.getMessage());
+            }
             log.warn("异步 worker 失败已落库, taskId={}, status=FAIL, reason={}", taskId, reason);
         } catch (Exception e) {
             log.error("markSystemTaskFailed 二次失败, taskId={}", taskId, e);

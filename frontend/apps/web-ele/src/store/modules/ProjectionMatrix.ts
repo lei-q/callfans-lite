@@ -1,3 +1,5 @@
+import { $t } from '@vben/locales';
+import { ElMessage } from 'element-plus';
 import { defineStore } from 'pinia';
 
 import { takeMatrixHandoff } from '#/store/modules/AccountPromotionScrcpy';
@@ -165,6 +167,10 @@ export const useProjectionMatrixStore = defineStore('ProjectionMatrix', {
       const pageType = params?.pageType || 'default';
       const raw = params?.data || {};
       const checkedRows = this.resolveCheckedRows(pageType);
+      if (checkedRows.some((el) => el.shared)) {
+        ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
+        return Promise.resolve(null as any);
+      }
       const deviceIds = checkedRows
         .map((el) => el.deviceId)
         .filter((id) => id !== undefined && id !== null);
@@ -177,6 +183,10 @@ export const useProjectionMatrixStore = defineStore('ProjectionMatrix', {
       const pageType = params?.pageType || 'default';
       const data = params?.data || {};
       const checkedRows = this.resolveCheckedRows(pageType);
+      if (checkedRows.some((el) => el.shared)) {
+        ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
+        return Promise.resolve(null as any);
+      }
       const deviceNames = checkedRows.map((el) => el.deviceIp).filter(Boolean);
       return postProjectionDeviceOpenAppApi({
         ...data,

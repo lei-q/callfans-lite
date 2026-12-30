@@ -132,8 +132,20 @@ public class SlotDispatchListener {
                         logIdOf(msg), nodeIp, device.getDeviceIp(),
                         boardQueueService.describeInflight(nodeIp), e);
                 taskExecutorService.releaseOccupy(deviceIp);
+                if (device.getDeviceIp() != null && !device.getDeviceIp().equals(deviceIp)) {
+                    taskExecutorService.releaseOccupy(device.getDeviceIp());
+                }
                 boardQueueService.clearInflight(nodeIp, device.getDeviceIp());
-                boardQueueService.requeueTail(nodeIp, msg);
+                if (!deviceIp.equals(device.getDeviceIp())) {
+                    boardQueueService.clearInflight(nodeIp, deviceIp);
+                }
+                Long failLogId = logIdOf(msg);
+                if (taskExecutorService.isLogTerminal(failLogId)) {
+                    // execute 已在内部把任务落 FAIL（同步失败兜底），不能把终态任务再放回队列重放
+                    boardQueueService.clearMeta(failLogId);
+                } else {
+                    boardQueueService.requeueTail(nodeIp, msg);
+                }
             }
         }
     }

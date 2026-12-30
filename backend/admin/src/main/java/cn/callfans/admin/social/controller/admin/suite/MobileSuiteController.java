@@ -46,6 +46,17 @@ public class MobileSuiteController {
     @Resource
     private IMobileSuiteOrgService mobileSuiteOrgService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterDeviceService liteClusterDevices;
+
+    private String rejectSharedMobiles(SuiteUpdDTO dto) {
+        if (liteClusterDevices == null || dto == null || dto.getMobiles() == null) return null;
+        java.util.List<String> ids = dto.getMobiles().stream()
+                .map(SuiteUpdDTO.SuiteMobile::getDeviceId).filter(java.util.Objects::nonNull).toList();
+        java.util.List<String> shared = liteClusterDevices.sharedIdsAmong(ids);
+        return shared.isEmpty() ? null : "共享设备不支持在本机分组：" + String.join(",", shared);
+    }
+
     /**
      * 获取设备分组列表
      *
@@ -85,12 +96,17 @@ public class MobileSuiteController {
     @PostMapping("/device/add")
     public AjaxResult addDevice(@Validated @RequestBody SuiteUpdDTO suiteUpdDTO) {
         log.info("更新分组信息");
+        String sharedReject = rejectSharedMobiles(suiteUpdDTO);
+        if (sharedReject != null) return AjaxResult.error(sharedReject);
         MobileSuite mobileSuite = mobileSuiteService.getOne(Wrappers.<MobileSuite>lambdaQuery().eq(MobileSuite::getSuiteName, suiteUpdDTO.getSuiteName()));
         if (mobileSuite != null && !mobileSuite.getId().toString().equals(suiteUpdDTO.getSuiteId()))
             return AjaxResult.error("分组名称重复");
         if (StringUtils.isNotBlank(suiteUpdDTO.getSuiteId())) {
             log.info("更新设备分组信息：{}", JSON.toJSONString(suiteUpdDTO));
             MobileSuite suiteCon = mobileSuiteService.getById(suiteUpdDTO.getSuiteId());
+            if (suiteCon == null) {
+                return AjaxResult.error("设备分组不存在");
+            }
             if (SuiteTypeEnum.PRODUCT.equals(suiteCon.getSuiteType()) && !SecurityUtils.getLoginUser().isAdmin()) {
                 return AjaxResult.error("系统分组设备不可手动更改");
             }
@@ -128,6 +144,8 @@ public class MobileSuiteController {
     @PostMapping("/update")
     public AjaxResult<String> update(@Validated @RequestBody SuiteUpdDTO suiteUpdDTO) {
         log.info("更新分组信息");
+        String sharedReject = rejectSharedMobiles(suiteUpdDTO);
+        if (sharedReject != null) return AjaxResult.error(sharedReject);
         MobileSuite mobileSuite = mobileSuiteService.getOne(Wrappers.<MobileSuite>lambdaQuery().eq(MobileSuite::getSuiteName, suiteUpdDTO.getSuiteName()));
         if (mobileSuite != null && !mobileSuite.getId().toString().equals(suiteUpdDTO.getSuiteId()))
             return AjaxResult.error("分组名称重复");
@@ -136,6 +154,9 @@ public class MobileSuiteController {
         if (StringUtils.isNotBlank(suiteUpdDTO.getSuiteId())) {
             log.info("更新设备分组信息：{}", JSON.toJSONString(suiteUpdDTO));
             MobileSuite suiteCon = mobileSuiteService.getById(suiteUpdDTO.getSuiteId());
+            if (suiteCon == null) {
+                return AjaxResult.error("设备分组不存在");
+            }
             if (SuiteTypeEnum.PRODUCT.equals(suiteCon.getSuiteType()) && !SecurityUtils.getLoginUser().isAdmin()) {
                 return AjaxResult.error("系统分组设备不可手动更改");
             }

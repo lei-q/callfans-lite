@@ -31,6 +31,7 @@ public class ClusterWsBridge {
 
     private final LiteClusterPeerService peers;
     private final Map<String, Bridge> bridges = new ConcurrentHashMap<>();
+    private final Map<String, String> bridgeNodes = new ConcurrentHashMap<>();
 
     public ClusterWsBridge(LiteClusterPeerService peers) {
         this.peers = peers;
@@ -62,6 +63,7 @@ public class ClusterWsBridge {
                        boolean baseline, boolean readonly) {
         Bridge bridge = new Bridge(browserSession, rt.localDeviceId());
         Bridge old = bridges.put(browserSession.getId(), bridge);
+        bridgeNodes.put(browserSession.getId(), rt.nodeId());
         if (old != null) closeQuietly(old);
         URI uri;
         try {
@@ -158,8 +160,22 @@ public class ClusterWsBridge {
     }
 
     public void detach(String sessionId) {
+        bridgeNodes.remove(sessionId);
         Bridge b = bridges.remove(sessionId);
         if (b != null) closeQuietly(b);
+    }
+
+    /** 节点被移除/吊销时，立即断开所有指向该节点的远端投屏会话。 */
+    public void closeByNode(String nodeId, String reason) {
+        if (nodeId == null) return;
+        for (var it = bridges.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!nodeId.equals(bridgeNodes.get(e.getKey()))) continue;
+            bridgeNodes.remove(e.getKey());
+            it.remove();
+            closeBrowser(e.getValue(), reason);
+            closeQuietly(e.getValue());
+        }
     }
 
     private void closeBrowser(Bridge b, String reason) {

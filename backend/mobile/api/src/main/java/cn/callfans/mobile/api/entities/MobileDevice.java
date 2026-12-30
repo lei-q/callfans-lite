@@ -177,6 +177,17 @@ public class MobileDevice extends BaseProfile {
     private String isRealPhone;
 
     /**
+     * 是否真机（兼容历史数据两种写法：Lite 写 "1"，平台/MySQL 侧写 "true"）。
+     * 任务派发（SystemTaskServiceImpl）与幂等路径以前只认 "true"，导致 Lite 真机/共享设备被判成普通设备、
+     * phones_run 退化成 ip:5555，集群任务无法路由到共享设备归属节点。
+     */
+    public boolean isRealPhoneFlag() {
+        if (isRealPhone == null) return false;
+        String v = isRealPhone.trim();
+        return "1".equals(v) || "true".equalsIgnoreCase(v);
+    }
+
+    /**
      * aiBox 视频端口
      */
     private String wsPort;

@@ -122,7 +122,11 @@ function toDeviceSlot(slot: any, chip: any, index: number): DeviceSlot {
   return {
     ...deviceRest,
     chipId,
-    slotNumber: slot.slotNumber ?? device.conIdx ?? index,
+    slotNumber:
+      slot.slotNumber ??
+      (device.conIdx !== null && device.conIdx !== undefined && device.conIdx !== ''
+        ? device.conIdx
+        : index),
     projectIds: [],
     chipName: chip.chipName,
     chipCode: chip.chipCode,

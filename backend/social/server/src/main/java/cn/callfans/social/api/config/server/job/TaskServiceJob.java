@@ -383,6 +383,10 @@ public class TaskServiceJob {
      * 扫描链路写 FAIL 后立即发布终态事件，保证 N3 不依赖兜底任务。
      */
     private void publishTaskFailed(SystemTaskLog taskLog) {
+        publishTaskTerminal(taskLog, RunProcessVo.State.FAILED);
+    }
+
+    private void publishTaskTerminal(SystemTaskLog taskLog, String state) {
         try {
             SystemTask systemTask = taskService.getById(taskLog.getSystemTaskId());
             if (systemTask == null) return;
@@ -393,9 +397,9 @@ public class TaskServiceJob {
             Long endTime = time.atZone(ZoneId.systemDefault()).toEpochSecond();
             syncTaskStatusListenProvider.getObject().listenSyncPostTaskStatusEvent(
                     new LoopTaskStatusEvent(new TaskStatusEventSource(
-                            systemTask, taskLog, userId, endTime, RunProcessVo.State.FAILED)));
+                            systemTask, taskLog, userId, endTime, state)));
         } catch (Exception e) {
-            logger.error("扫描任务失败终态发事件异常, logId={}", taskLog.getId(), e);
+            logger.error("扫描任务终态发事件异常, logId={}, state={}", taskLog.getId(), state, e);
         }
     }
 
@@ -429,7 +433,9 @@ public class TaskServiceJob {
                             if (collect.get(log.getDeviceIp()) != null) {
                                 GetTasksVo.RpaTask rpaTask = collect.get(log.getDeviceIp());
                                 if (Objects.nonNull(rpaTask.getFinishTime()) && rpaTask.getFinishTime() > 0) {
-                                    log.setStartTime(LocalDateTime.ofInstant(Instant.ofEpochSecond(rpaTask.getStartTime()), ZoneId.systemDefault()));
+                                    if (Objects.nonNull(rpaTask.getStartTime()) && rpaTask.getStartTime() > 0) {
+                                        log.setStartTime(LocalDateTime.ofInstant(Instant.ofEpochSecond(rpaTask.getStartTime()), ZoneId.systemDefault()));
+                                    }
                                 }
                                 logger.info("rpa结束时间：{}", rpaTask.getFinishTime());
                                 if (Objects.nonNull(rpaTask.getFinishTime()) && rpaTask.getFinishTime() > 0) {
@@ -461,7 +467,10 @@ public class TaskServiceJob {
                             finishSchedules.add(task);
                         });
                         systemTaskLogService.updateBatchById(list);
-                        // 扫描到失败终态时立即发事件，不能等通知兜底任务
+                        // 扫描到终态时立即发事件（成功/失败都要推进父任务终态；集群任务没有本机回调时靠这里收口）
+                        list.stream()
+                                .filter(log -> TaskStatusEnum.SUCCESS.equals(log.getTaskStatus()))
+                                .forEach(log -> publishTaskTerminal(log, RunProcessVo.State.SUCCESSFUL));
                         list.stream()
                                 .filter(log -> TaskStatusEnum.FAIL.equals(log.getTaskStatus()))
                                 .forEach(this::publishTaskFailed);

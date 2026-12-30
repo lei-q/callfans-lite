@@ -49,6 +49,8 @@ class LiteClusterApiTest {
         when(events.deviceHash()).thenReturn("hash-123");
         when(devices.deviceCount()).thenReturn(2);
         when(routes.existsInfo("USB-1")).thenReturn(Map.of("code", 200, "exists", true, "status", "ONLINE", "connectionType", "usb", "deviceName", "Pixel"));
+        lenient().when(devices.peerCanAccess(anyString(), anyString())).thenReturn(true);
+        lenient().when(devices.isDeviceReadOnly(anyString())).thenReturn(false);
 
         LiteClusterController controller = new LiteClusterController(identity, peers, routes, devices, events, server);
         ISysUserService userService = mock(ISysUserService.class);

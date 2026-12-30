@@ -216,11 +216,33 @@ function sliderChangeFn(e: number, item: any) {
   });
 }
 
+function selectedContainsShared() {
+  return checkDeviceList.value.some(
+    (el: any) =>
+      (el.check ||
+        (el.deviceId != null &&
+          projectionStore.largeDeviceIds.has(el.deviceId))) &&
+      el.shared === true,
+  );
+}
+
+function blockSharedOp() {
+  if (!selectedContainsShared()) return false;
+  ElMessage.warning($t('matrixView.message.sharedDeviceOpNotAllowed'));
+  return true;
+}
+
+function rotateScreenFn() {
+  if (blockSharedOp()) return;
+  emit('rotateScreen');
+}
+
 function openApp(row: any) {
   if (!(checkedIds.value && checkedIds.value.length > 0)) {
     ElMessage.warning($t('projectionMatrix.btnOptions.pleaseSelectDevice'));
     return;
   }
+  if (blockSharedOp()) return;
   const isExecute = checkDeviceList.value
     .filter(
       (item: any) =>
@@ -248,6 +270,7 @@ async function handleMenuClick(name: string) {
     ElMessage.warning($t('projectionMatrix.btnOptions.pleaseSelectDevice'));
     return;
   }
+  if (blockSharedOp()) return;
   if (name === 'POWER_ON' && powerBatchStore.isLocked) {
     ElMessage.warning($t('powerBatch.operationInProgress'));
     return;
@@ -526,6 +549,7 @@ function customizeForm(name: string) {
 }
 
 function scrcpyCustomizeFn(name: string, params: Record<string, any> = {}) {
+  if (blockSharedOp()) return;
   emit('setScropt', {
     ...params,
     operation: volumeKey[name] || name,
@@ -598,6 +622,7 @@ async function refreshFn(e: any) {
     ElMessage.warning($t('projectionMatrix.btnOptions.pleaseSelectDevice'));
     return;
   }
+  if (blockSharedOp()) return;
   const isExecute = checkDeviceList.value
     .filter(
       (item: any) =>
@@ -654,7 +679,7 @@ async function refreshFn(e: any) {
                 </div>
                 <template #dropdown>
                   <el-dropdown-menu>
-                    <el-dropdown-item @click.stop="emit('rotateScreen')">
+                    <el-dropdown-item @click.stop="rotateScreenFn">
                       <span>{{
                         $t('projectionMatrix.btnOptions.deviceRotation')
                       }}</span>

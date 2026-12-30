@@ -99,6 +99,7 @@
       "device": "设备",
       "account": "账号",
       "proxy": "代理"
-    }
+    },
+    "noData": "暂无数据"
   }
 }

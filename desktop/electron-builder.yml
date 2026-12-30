@@ -71,3 +71,7 @@ appImage:
 deb:
   packageName: callfans-lite
   artifactName: CallFans-Lite-${version}-linux-x64.deb
+  # gzip 比 xz 体积大约 15%，但解压速度快一个数量级，Linux 升级安装明显更快
+  compression: gz
+  # 使用精简后的安装后置脚本，避免重复重建系统 mime/desktop 数据库
+  afterInstall: build/after-install.sh

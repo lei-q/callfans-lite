@@ -34,10 +34,15 @@ class ClusterDeviceRouterTest {
         assertEquals("usb", t.connectionType());
         assertEquals("node-a-0001", t.peer().nodeId());
 
-        // 本机 adb 已持有：按本机处理（不走集群）
+        // 本机 adb 已持有该序列号（WiFi 直连场景）：仍必须识别为远端引用并走归属节点，不能绕过 ACL/只读校验
+        when(routes.resolveOwner("LOCAL-USB")).thenReturn(new LiteClusterRouteService.Resolution(false, "LOCAL-USB", peerA.nodeId(),
+                peerA.name(), peerA.baseUrl(), peerA.fingerprint(), "usb", "Local", "ONLINE", "node-d-0004,node-a-0001", peerA));
         devices.upsertRef("node-a-0001", "LOCAL-USB", 8L, "Local", "usb", "ONLINE");
         long localRef = devices.refByNodeAndKey("node-a-0001", "LOCAL-USB").id();
-        assertNull(router.resolve(localRef));
+        ClusterDeviceRouter.RemoteTarget localOwnedRemote = router.resolve(localRef);
+        assertNotNull(localOwnedRemote);
+        assertTrue(localOwnedRemote.resolvable());
+        assertEquals("node-a-0001", localOwnedRemote.peer().nodeId());
 
         // 本机原生离线设备：交给原有逻辑报离线
         ClusterTestSupport.localDevice(jdbc, "NATIVE-OFF", "Native Offline", "LOCAL_USB", "OFFLINE");
@@ -49,17 +54,34 @@ class ClusterDeviceRouterTest {
         Long cloudId = jdbc.queryForObject("SELECT id FROM mobile_device WHERE device_code='cloud-1'", Long.class);
         assertNull(router.resolve(cloudId));
 
-        // busy / 已关闭共享：归属节点返回状态后，Router 标记 busy；exists=false 视为不可达
-        when(routes.remoteStatus(eq(peerA), eq("USB-1"), anyBoolean()))
-                .thenReturn(new cn.callfans.admin.lite.cluster.LiteClusterDeviceService.RemoteStatus(true, true, true, "ONLINE", "usb", "Pixel 8"));
-        ClusterDeviceRouter.RemoteTarget busy = router.resolve(refId);
+        // USB/ARM 共享设备直接代理，不做同步 exists 探测（避免对端忙/超时导致“不可达”）
+        verify(routes, never()).remoteStatus(eq(peerA), eq("USB-1"), anyBoolean());
+        assertFalse(t.busy());
+        assertFalse(t.missing());
+
+        // WiFi 共享设备才探测 busy / 是否仍共享
+        when(routes.resolveOwner("WIFI-1")).thenReturn(new LiteClusterRouteService.Resolution(false, "WIFI-1", peerA.nodeId(),
+                peerA.name(), peerA.baseUrl(), peerA.fingerprint(), "wifi", "WiFi 手机", "ONLINE", "node-d-0004,node-a-0001", peerA));
+        devices.upsertRef("node-a-0001", "WIFI-1", 9L, "WiFi 手机", "wifi", "ONLINE");
+        long wifiRef = devices.refByNodeAndKey("node-a-0001", "WIFI-1").id();
+        when(routes.remoteStatus(eq(peerA), eq("WIFI-1"), anyBoolean()))
+                .thenReturn(new cn.callfans.admin.lite.cluster.LiteClusterDeviceService.RemoteStatus(true, true, true, "ONLINE", "wifi", "WiFi 手机"));
+        ClusterDeviceRouter.RemoteTarget busy = router.resolve(wifiRef);
         assertNotNull(busy);
+        assertTrue(busy.resolvable());
         assertTrue(busy.busy(), "归属节点报告忙碌时业务层应禁止 WiFi 直连（走中继）");
-        when(routes.remoteStatus(eq(peerA), eq("USB-1"), anyBoolean()))
-                .thenReturn(new cn.callfans.admin.lite.cluster.LiteClusterDeviceService.RemoteStatus(false, false, false, "OFFLINE", "usb", "Pixel 8"));
-        ClusterDeviceRouter.RemoteTarget gone = router.resolve(refId);
+        assertFalse(busy.missing());
+        when(routes.remoteStatus(eq(peerA), eq("WIFI-1"), anyBoolean()))
+                .thenReturn(new cn.callfans.admin.lite.cluster.LiteClusterDeviceService.RemoteStatus(false, false, false, "OFFLINE", "wifi", "WiFi 手机"));
+        ClusterDeviceRouter.RemoteTarget gone = router.resolve(wifiRef);
         assertNotNull(gone);
-        assertFalse(gone.resolvable(), "设备未共享/不存在时返回不可达，代理过滤器给 502");
+        assertTrue(gone.resolvable(), "仍能解析到归属节点，由代理过滤器返回明确的“已结束共享”提示");
+        assertTrue(gone.missing());
+        // 探测失败（null）不能当成设备不存在
+        when(routes.remoteStatus(eq(peerA), eq("WIFI-1"), anyBoolean())).thenReturn(null);
+        ClusterDeviceRouter.RemoteTarget unknown = router.resolve(wifiRef);
+        assertTrue(unknown.resolvable());
+        assertFalse(unknown.missing());
     }
 
     @Test
@@ -74,7 +96,9 @@ class ClusterDeviceRouterTest {
 
         assertTrue(ClusterDeviceRouter.allowsWifiDirect("/screen"));
         assertTrue(ClusterDeviceRouter.allowsWifiDirect("/stream-ticket"));
-        assertTrue(ClusterDeviceRouter.allowsWifiDirect("/input"));
+        // 控制/剪贴板必须走归属节点代理，确保只读共享与节点权限校验生效
+        assertFalse(ClusterDeviceRouter.allowsWifiDirect("/input"));
+        assertFalse(ClusterDeviceRouter.allowsWifiDirect("/clipboard"));
         assertFalse(ClusterDeviceRouter.allowsWifiDirect("/files/upload"));
         assertFalse(ClusterDeviceRouter.allowsWifiDirect("/apk"));
 

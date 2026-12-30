@@ -202,6 +202,27 @@ class SystemTaskServiceImplCloudAdbTest {
     }
 
     @Test
+    @DisplayName("集群共享设备：is_real_phone='1' 也按真机处理，phones_run 下发共享 key，不做本地 adb connect")
+    void shouldUseSharedSerialKeyForClusterSharedDevice() {
+        MobileDevice device = new MobileDevice();
+        device.setId(1000000000000L);
+        device.setArmId(9L);
+        device.setIsRealPhone("1");
+        device.setAssetSource("CLUSTER_SHARED");
+        device.setSerialNumber("arm-7cddd595-2077602031437783043");
+        device.setDeviceIp("172.25.59.4");
+        when(mobileDeviceService.getById(DEVICE_ID)).thenReturn(device);
+        when(localAdbGuard.localAdbForbidden(any())).thenReturn(false);
+
+        try (MockedStatic<ExecLocal> execLocal = mockStatic(ExecLocal.class)) {
+            RunJobBody body = service.createRunJobBody(DEVICE_ID, form(MobileTaskCategory.YH),
+                    new TaskDTO(), new SystemTask());
+            assertEquals(List.of("arm-7cddd595-2077602031437783043"), body.getPhones_run());
+            execLocal.verify(() -> ExecLocal.execCommand(any(AdbCmd.class)), never());
+        }
+    }
+
+    @Test
     @DisplayName("云机 FT 任务：素材推进云平台，不再本地 adb push / 广播")
     void shouldPushMaterialViaCloudApiForCloudPhone() {
         arrangeCloudPhone();

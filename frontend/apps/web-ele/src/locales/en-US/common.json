@@ -99,6 +99,7 @@
       "device": "Device",
       "account": "Account",
       "proxy": "Proxy"
-    }
+    },
+    "noData": "No data"
   }
 }

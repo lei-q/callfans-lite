@@ -32,6 +32,10 @@ const props = defineProps<{
   deviceId: number | string;
   /** 本机 USB / 局域网真机：没有 AIBOX 节点，电源与定位不可用 */
   local?: boolean;
+  /** 集群共享设备：只读 + 投屏控制，不允许本机管理操作（电源/定位等） */
+  shared?: boolean;
+  /** 单设备只读共享：只允许查看投屏/截图 */
+  readonly?: boolean;
   title?: string;
 }>();
 const emit = defineEmits<{
@@ -48,7 +52,18 @@ async function guard(
   label: string,
   fn: () => Promise<{ code: number; msg: string }>,
   ok?: string,
+  opts?: { allowView?: boolean },
 ) {
+  if (!opts?.allowView) {
+    if (props.readonly) {
+      ElMessage.warning('该共享设备为只读，只能查看投屏');
+      return;
+    }
+    if (props.shared) {
+      ElMessage.warning('共享设备仅支持查看、执行任务和投屏控制');
+      return;
+    }
+  }
   if (busy.value) return;
   busy.value = true;
   emit('busy', true);
@@ -70,6 +85,14 @@ const act = (label: string, op: string, extra: Record<string, unknown> = {}) =>
 
 // ---- 电源（逻辑在 power.ts，小窗卡片的电源菜单共用）
 async function power(op: PowerOp) {
+  if (props.readonly) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
+  if (props.shared) {
+    ElMessage.warning('共享设备仅支持查看、执行任务和投屏控制');
+    return;
+  }
   if (busy.value) return;
   busy.value = true;
   emit('busy', true);
@@ -90,7 +113,7 @@ async function shotToComputer() {
       name.replaceAll(/[\\/:*?"<>|\s]+/g, '_'),
     );
     return { code: 200, msg: '截图已保存到下载目录' };
-  });
+  }, undefined, { allowView: true });
 }
 
 // ---- 分辨率
@@ -106,6 +129,14 @@ async function applySize() {
 const locDlg = ref(false);
 const loc = ref({ alt: '0', lat: '', lon: '' });
 async function applyLoc() {
+  if (props.readonly) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
+  if (props.shared) {
+    ElMessage.warning('共享设备仅支持查看、执行任务和投屏控制');
+    return;
+  }
   const alt = Number(loc.value.alt || 0);
   const lat = Number(loc.value.lat);
   const lon = Number(loc.value.lon);
@@ -293,6 +324,14 @@ async function onApk(ev: Event) {
 }
 
 async function installFromLib(item: ApkLibItem) {
+  if (props.readonly) {
+    ElMessage.warning('该共享设备为只读，只能查看投屏');
+    return;
+  }
+  if (props.shared) {
+    ElMessage.warning('共享设备仅支持查看、执行任务和投屏控制');
+    return;
+  }
   if (busy.value) return;
   busy.value = true;
   installingId.value = item.id;

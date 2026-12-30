@@ -184,4 +184,39 @@ class ClusterJobRouterTest {
         assertEquals("Timeout", ClusterJobRouter.aggregateState(List.of("Canceled", "Timeout")));
         assertEquals("Successful", ClusterJobRouter.aggregateState(List.of("Successful", "Successful")));
     }
+
+    @Test
+    void sharedArmTaskAddressIsRewrittenToRefKeyAndCarriesParentCallbackId() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterPeerService peers = mock(LiteClusterPeerService.class);
+        LiteClusterRouteService routes = mock(LiteClusterRouteService.class);
+        LiteClusterDeviceService devices = new LiteClusterDeviceService(jdbc, peers, identity(jdbc, peers));
+        devices.setAdbForTest(ClusterTestSupport.adb(Set.of()));
+        long armId = 2077602031437783043L;
+        String armKey = "arm-node-a-0-" + armId;
+        devices.upsertRef("node-a-0001", armKey, armId, "aibox-59", "arm", "ONLINE",
+                "172.25.59.4", 5555, "AIBOX", "AIBOX", "12");
+        LiteClusterPeerService.Peer peerA = peer("node-a-0001", "jingao-mac", "https://172.25.59.1:13202", 'a');
+        when(peers.byNodeId("node-a-0001")).thenReturn(peerA);
+        when(routes.resolveOwner(armKey)).thenReturn(new LiteClusterRouteService.Resolution(false, armKey,
+                peerA.nodeId(), peerA.name(), peerA.baseUrl(), peerA.fingerprint(), "arm", "aibox-59", "ONLINE", "node-d-0004,node-a-0001", peerA));
+        java.util.concurrent.atomic.AtomicReference<String> captured = new java.util.concurrent.atomic.AtomicReference<>();
+        when(peers.callWithHeader(eq(peerA), eq("POST"), eq("/team/cluster/rpa/jobs/run"), anyString(), anyMap(), anyInt()))
+                .thenAnswer(inv -> {
+                    captured.set(inv.getArgument(3));
+                    return new LiteClusterPeerService.HttpResult(200, "{\"success\":true,\"job_id\":\"owner-arm-job\",\"msg\":\"\"}");
+                });
+
+        ClusterJobRouter router = new ClusterJobRouter(jdbc, peers, routes, devices);
+        // 任务调度给共享 ARM 设备传的是 deviceIp:5555
+        Map<String, Object> resp = router.tryRun(JSON.valueToTree(Map.of(
+                "job_name", "shared-arm-job", "process_id", "pid", "phones_run", List.of("172.25.59.4:5555"))));
+        assertNotNull(resp);
+        assertEquals(true, resp.get("success"), String.valueOf(resp));
+        String sent = captured.get();
+        assertNotNull(sent);
+        com.fasterxml.jackson.databind.JsonNode req = JSON.readTree(sent);
+        assertEquals(armKey, req.path("phones_run").get(0).asText(), "ip:5555 要换成共享引用 arm-key，归属节点才能校验共享并翻译执行地址");
+        assertEquals(String.valueOf(resp.get("job_id")), req.path("clusterParentJobId").asText());
+    }
 }

@@ -73,12 +73,16 @@ async function submitFn() {
       operation: 'LOCATION',
     };
     if (props.pageType === 'ProjectionMatrix') {
-      await projectionStore.getDeviceUpdate({
+      const result: any = await projectionStore.getDeviceUpdate({
         data: params,
         pageType: 'default',
       });
+      if (result === null) return;
     } else if (props.pageType === 'matrixFloat') {
-      await matrixFloatStore.getDeviceUpdate({ data: params });
+      const result: any = await matrixFloatStore.getDeviceUpdate({
+        data: params,
+      });
+      if (result === null) return;
     } else {
       await promotionStore.getDeviceUpdate({ data: params });
     }

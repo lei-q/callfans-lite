@@ -515,14 +515,18 @@ public class MatrixController {
             try { did = Long.parseLong(id.trim()); } catch (Exception e) { did = -1; }
             if (did > 0 && clusterDevices.isSharedDeviceId(did)) {
                 sharedInfo = clusterDevices.sharedInfoByIds(java.util.List.of(did)).get(did);
-                if (sharedInfo != null && sharedInfo.ownerOnline()) {
+                if (sharedInfo != null) {
+                    // 不要求心跳 online 标记为 true：心跳偶尔超时/抖动时只要能连上 active 节点就实时取详情
                     com.fasterxml.jackson.databind.JsonNode remote = fetchRemoteSharedDetail(did, sharedInfo);
-                    if (remote != null && remote.isObject()) {
+                    if (remote != null && remote.isObject() && remote.path("device").isObject()) {
                         com.fasterxml.jackson.databind.node.ObjectNode obj =
                                 (com.fasterxml.jackson.databind.node.ObjectNode) remote;
-                        if (obj.path("device").isObject()) {
-                            ((com.fasterxml.jackson.databind.node.ObjectNode) obj.get("device")).put("id", id);
-                        }
+                        com.fasterxml.jackson.databind.node.ObjectNode devNode =
+                                (com.fasterxml.jackson.databind.node.ObjectNode) obj.get("device");
+                        devNode.put("id", id);
+                        // 共享设备编号统一使用本机影子行的分组编号（与矩阵卡片/投屏矩阵一致），不用归属节点的原始编号
+                        Integer displayNo = clusterDevices.sharedDeviceConIdx(did);
+                        if (displayNo != null) devNode.put("conIdx", String.valueOf(displayNo));
                         obj.put("shared", true);
                         obj.put("sharedOwnerNodeId", sharedInfo.nodeId());
                         obj.put("sharedOwnerNodeName", sharedInfo.ownerNodeName());
@@ -555,7 +559,8 @@ public class MatrixController {
             long sharedDeviceId, cn.callfans.admin.lite.cluster.LiteClusterDeviceService.SharedInfo info) {
         try {
             cn.callfans.admin.lite.cluster.LiteClusterPeerService.Peer peer = clusterPeers.byNodeId(info.nodeId());
-            if (peer == null || !peer.online() || !"active".equals(peer.status())) return null;
+            if (peer == null || !"active".equals(peer.status())) return null;
+            if (peer.baseUrl() == null || peer.baseUrl().isBlank()) return null;
             String keyEnc = java.net.URLEncoder.encode(info.deviceKey(), java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20");
             java.net.URI uri = java.net.URI.create(peer.baseUrl() + "/team/cluster/device/" + keyEnc + "/detail");
             java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder(uri)

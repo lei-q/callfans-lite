@@ -88,6 +88,10 @@ public class LiteClusterRouteService {
             return new Resolution(true, deviceKey, identity.nodeId(), identity.name(), "", "", d == null ? "usb" : d.connectionType(),
                     d == null ? deviceKey : d.name(), d == null ? "ONLINE" : d.status(), identity.nodeId(), null);
         }
+        // 共享引用已经明确记录了归属节点：只要该节点仍是 active peer，直接走它，不依赖会过期/查链/二次校验的路由缓存。
+        // 否则缓存过期、查链超时或 exists 探测稍慢都会把明明在线的共享设备误判成“归属节点不可达”。
+        Resolution direct = directRefResolution(deviceKey);
+        if (direct != null) return direct;
         Resolution cached = cached(deviceKey);
         if (cached != null) return cached;
         Long neg = negativeCache.get(deviceKey);
@@ -107,12 +111,37 @@ public class LiteClusterRouteService {
         }
     }
 
+    /** 从 lite_cluster_device_ref 直接解析归属节点；找不到 active peer 返回 null。 */
+    private Resolution directRefResolution(String key) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT node_id, connection_type, name, status FROM lite_cluster_device_ref WHERE device_key = ? ORDER BY last_seen_at DESC LIMIT 1", key);
+            if (rows.isEmpty()) return null;
+            Map<String, Object> r = rows.get(0);
+            String nodeId = String.valueOf(r.get("node_id")).trim();
+            LiteClusterPeerService.Peer p = peers.byNodeId(nodeId);
+            if (p == null || !"active".equals(p.status())) return null;
+            String url = p.baseUrl();
+            if ((url == null || url.isBlank()) && !p.candidateUrls().isEmpty()) url = p.candidateUrls().get(0);
+            if (url == null || url.isBlank() || p.fingerprint() == null || p.fingerprint().isBlank()) return null;
+            return new Resolution(false, key, p.nodeId(), p.name(), url, p.fingerprint(),
+                    r.get("connection_type") == null ? "usb" : String.valueOf(r.get("connection_type")),
+                    r.get("name") == null ? key : String.valueOf(r.get("name")),
+                    r.get("status") == null ? "ONLINE" : String.valueOf(r.get("status")),
+                    identity.nodeId() + "," + p.nodeId(), p);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private Resolution cached(String key) {
         RouteRow r = route(key);
         if (r == null || r.expiresAt() <= System.currentTimeMillis()) return null;
         LiteClusterPeerService.Peer p = peers.byNodeId(r.ownerNodeId());
-        if (p == null || !"active".equals(p.status()) || !p.online()) return null;
-        if (!exists(p, key, true)) {
+        // 节点心跳偶发离线不等于服务不可用：只要 peer 仍是 active 就可尝试直连，真正的失败由实际请求返回
+        if (p == null || !"active".equals(p.status())) return null;
+        LiteClusterDeviceService.RemoteStatus st = remoteStatus(p, key, true);
+        if (st != null && !st.exists()) {
             deleteRoute(key);
             return null;
         }
@@ -214,8 +243,19 @@ public class LiteClusterRouteService {
         String key = req == null ? "" : req.path("deviceKey").asText("").trim();
         if (key.isEmpty() || key.length() > 128) return lookupError("缺少 deviceKey");
         LiteClusterCodec.NodeInfo origin = LiteClusterCodec.nodeInfo(req.path("origin"));
-        if (origin == null) origin = new LiteClusterCodec.NodeInfo(caller.nodeId(), caller.name(),
-                caller.candidateUrls().isEmpty() ? List.of(caller.baseUrl()) : caller.candidateUrls(), caller.fingerprint());
+        if (origin == null) {
+            List<String> urls = caller.candidateUrls();
+            if (urls == null || urls.isEmpty()) {
+                String base = caller.baseUrl();
+                urls = base == null || base.isBlank() ? List.of() : List.of(base);
+            }
+            origin = new LiteClusterCodec.NodeInfo(caller.nodeId(), caller.name(), urls,
+                    caller.fingerprint() == null ? "" : caller.fingerprint());
+        } else if (!origin.nodeId().equals(caller.nodeId())
+                && !LiteClusterPeerService.PERM_OPERATE.equalsIgnoreCase(caller.permission())) {
+            // 只读节点不能代替其它节点发起查链/签发票据，避免伪造 origin 骗取绑定票据
+            return lookupError("该节点无权限转发查询");
+        }
         List<String> visited = new ArrayList<>();
         for (JsonNode x : req.path("visited")) visited.add(x.asText());
         int ttl = req.hasNonNull("ttl") ? req.get("ttl").asInt() : Math.max(0, maxHops - 1);
@@ -234,7 +274,7 @@ public class LiteClusterRouteService {
             }
         }
 
-        if (devices.claimableLocally(key)) {
+        if (devices.claimableLocally(key) && (origin == null || devices.peerCanAccess(origin.nodeId(), key))) {
             LiteClusterDeviceService.LocalDevice d = devices.localDeviceByKey(key);
             String ticket = issueTicket(origin.nodeId(), key);
             Map<String, Object> out = new LinkedHashMap<>();
@@ -403,14 +443,16 @@ public class LiteClusterRouteService {
         int used = jdbc.update("UPDATE lite_cluster_bind_ticket SET used_at = ? WHERE id = ? AND used_at IS NULL", now, id);
         if (used != 1) throw new IllegalArgumentException("绑定票据已被使用");
         String tokenReturned = LiteClusterCodec.randomToken();
-        if (!devices.claimableLocally(key)) throw new IllegalArgumentException("设备不存在或未开启集群共享");
+        if (!devices.claimableLocally(key) || !devices.peerCanAccess(joiner.nodeId(), key))
+            throw new IllegalArgumentException("设备不存在、未开启集群共享或该节点无权访问");
         peers.upsertFromBind(joiner, tokenForPeer, tokenReturned);
         log.info("节点 {} 已与设备 {} 完成双向注册", joiner.nodeId(), key);
+        LiteClusterPeerService.Peer registered = peers.byNodeId(joiner.nodeId());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("code", 200);
         out.put("node", LiteClusterCodec.nodeJson(peers.selfInfo()));
         out.put("token", tokenReturned);
-        out.put("permission", "operate");
+        out.put("permission", registered == null ? LiteClusterPeerService.PERM_OPERATE : registered.permission());
         return out;
     }
 
@@ -506,7 +548,9 @@ public class LiteClusterRouteService {
             for (RouteRow r : rows) {
                 LiteClusterPeerService.Peer p = peers.byNodeId(r.ownerNodeId());
                 if (p == null || !p.online()) continue;
-                if (exists(p, r.deviceKey(), false)) {
+                LiteClusterDeviceService.RemoteStatus st = remoteStatus(p, r.deviceKey(), false);
+                if (st == null) continue;   // 探测失败：保留路由，不误删
+                if (st.exists()) {
                     long now = System.currentTimeMillis();
                     jdbc.update("UPDATE lite_cluster_route SET status='active', verified_at=?, updated_at=?, expires_at=? WHERE device_key=?",
                             now, now, now + routeTtlMs, r.deviceKey());
@@ -521,11 +565,17 @@ public class LiteClusterRouteService {
 
     // ------------------------------------------------------------------ exists 校验
 
-    /** 归属校验：对端是否仍有该设备且共享开启（结果短期缓存，供路由校验和 busy 判断）。 */
+    /** 归属校验：对端是否仍有该设备且共享开启。探测失败返回 true（未知不阻断投屏，交给实际代理请求判断）。 */
     public boolean exists(LiteClusterPeerService.Peer peer, String key, boolean useCache) {
-        return remoteStatus(peer, key, useCache).exists();
+        LiteClusterDeviceService.RemoteStatus st = remoteStatus(peer, key, useCache);
+        return st == null || st.exists();
     }
 
+    /**
+     * 探测归属节点上的设备状态。
+     * <p>返回 null 表示探测失败（超时/网络/鉴权），调用方不能把它当成“设备不存在/未共享”；
+     * 只有对端明确返回 exists=false 才返回 missing()。
+     */
     public LiteClusterDeviceService.RemoteStatus remoteStatus(LiteClusterPeerService.Peer peer, String key, boolean useCache) {
         String ck = peer.nodeId() + "|" + key;
         long now = System.currentTimeMillis();
@@ -533,20 +583,21 @@ public class LiteClusterRouteService {
             CachedExists c = existsCache.get(ck);
             if (c != null && now - c.at() < EXISTS_CACHE_MS) return c.status();
         }
-        LiteClusterPeerService.HttpResult r = peers.call(peer, "GET", "/team/cluster/device/" + enc(key) + "/exists", null, 2);
-        LiteClusterDeviceService.RemoteStatus status = LiteClusterDeviceService.RemoteStatus.missing();
-        if (r.ok()) {
-            try {
-                JsonNode j = JSON.readTree(r.body());
-                boolean exists = j.path("exists").asBoolean(false);
-                boolean shared = j.has("shared") ? j.path("shared").asBoolean(exists) : exists;
-                boolean busy = j.path("busy").asBoolean(false);
-                status = new LiteClusterDeviceService.RemoteStatus(exists, shared, busy, j.path("status").asText(exists ? "ONLINE" : "OFFLINE"),
-                        j.path("connectionType").asText("usb"), j.path("deviceName").asText(null));
-            } catch (Exception ignored) { }
+        LiteClusterPeerService.HttpResult r = peers.call(peer, "GET", "/team/cluster/device/" + enc(key) + "/exists", null, 3);
+        if (!r.ok()) return null;
+        try {
+            JsonNode j = JSON.readTree(r.body());
+            boolean exists = j.path("exists").asBoolean(false);
+            boolean shared = j.has("shared") ? j.path("shared").asBoolean(exists) : exists;
+            boolean busy = j.path("busy").asBoolean(false);
+            LiteClusterDeviceService.RemoteStatus status = new LiteClusterDeviceService.RemoteStatus(exists, shared, busy,
+                    j.path("status").asText(exists ? "ONLINE" : "OFFLINE"),
+                    j.path("connectionType").asText("usb"), j.path("deviceName").asText(null));
+            existsCache.put(ck, new CachedExists(status, now));
+            return status;
+        } catch (Exception e) {
+            return null;
         }
-        if (r.ok()) existsCache.put(ck, new CachedExists(status, now));
-        return status;
     }
 
     public Map<String, Object> existsInfo(String key) {

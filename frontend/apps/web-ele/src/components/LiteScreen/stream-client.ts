@@ -48,6 +48,8 @@ export class LiteStreamClient {
   private ws: null | WebSocket = null;
   private decoder: null | VideoDecoder = null;
   private config: null | Uint8Array = null;
+  private configGen = 0;
+  private configuring = false;
   private gotKey = false;
   private pending: null | VideoFrame = null;
   private raf = 0;
@@ -89,6 +91,8 @@ export class LiteStreamClient {
 
   stop(): void {
     this.stopped = true;
+    this.configGen += 1;
+    this.configuring = false;
     const ws = this.ws;
     this.ws = null;
     try { ws?.close(1000); } catch { /* 已关闭 */ }
@@ -111,7 +115,8 @@ export class LiteStreamClient {
     const payload = buf.subarray(9);
     if (type === 0) {
       // 配置没变（设备每次重启编码都会重发一遍）就别动解码器：重置解码器 + 请求关键帧会让设备端再重发配置，形成自我循环，帧率被压到个位数
-      const same = !!this.config && this.decoder?.state === 'configured' && sameBytes(this.config, payload);
+      const same = !!this.config && sameBytes(this.config, payload)
+        && (this.configuring || this.decoder?.state === 'configured');
       this.config = payload.slice();
       if (!same) this.configure();
       return;
@@ -136,20 +141,107 @@ export class LiteStreamClient {
 
   private configure(): void {
     if (!this.config) return;
-    const codec = avcCodecString(this.config);
+    const config = this.config.slice();
+    const codec = avcCodecString(config);
     if (!codec) return this.fail('无法识别视频编码参数');
-    this.teardownDecoder();
+    const gen = ++this.configGen;
+    this.configuring = true;
     this.gotKey = false;
-    const decoder = new VideoDecoder({
-      output: (frame) => this.onFrame(frame),
-      error: (err) => this.fail(`解码失败：${err.message}`),
-    });
-    try {
-      decoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware', avc: { format: 'annexb' } } as VideoDecoderConfig);
-    } catch (error: any) {
-      return this.fail(`不支持的视频格式：${error?.message || codec}`);
+    this.teardownDecoder();
+    void this.configureAsync(codec, gen);
+  }
+
+  /**
+   * 逐级探测可用的 VideoDecoder 配置：先硬件解码，不行再退回 no-preference / 纯软件解码，
+   * 并且必须先 isConfigSupported() 再 configure()（否则部分 Linux/Windows Chromium 会直接报
+   * “Unsupported configuration. Check isConfigSupported() prior to calling configure()”）。
+   */
+  private async configureAsync(codec: string, gen: number): Promise<void> {
+    const base = { codec, optimizeForLatency: true, avc: { format: 'annexb' as const } };
+    const candidates: VideoDecoderConfig[] = [
+      { ...base, hardwareAcceleration: 'prefer-hardware' },
+      { ...base, hardwareAcceleration: 'no-preference' },
+      { ...base, hardwareAcceleration: 'prefer-software' },
+      base,
+    ];
+    for (const candidate of candidates) {
+      if (gen !== this.configGen || this.stopped) return;
+      let supported = true;
+      try {
+        if (typeof VideoDecoder.isConfigSupported === 'function') {
+          const support = await VideoDecoder.isConfigSupported(candidate);
+          supported = support.supported === true;
+        }
+      } catch {
+        supported = false;
+      }
+      if (!supported || gen !== this.configGen || this.stopped) continue;
+      const decoder = await this.tryConfigure(candidate, gen);
+      if (gen !== this.configGen || this.stopped) {
+        try { decoder?.close(); } catch { /* 已关闭 */ }
+        return;
+      }
+      if (decoder) {
+        this.configuring = false;
+        this.decoder = decoder;
+        // 异步探测期间到达的关键帧可能已被丢弃，配置完成后主动要一帧关键帧让画面尽快出来
+        this.requestKeyFrame();
+        return;
+      }
     }
-    this.decoder = decoder; // 关键帧由后端在新观看者接入时请求，这里不再请求
+    if (gen !== this.configGen || this.stopped) return;
+    this.configuring = false;
+    this.fail(`当前环境不支持该视频编码（${codec}）`);
+  }
+
+  /** 尝试配置某个候选；配置阶段同步抛错或异步 error 回调都视为该候选不可用，交给下一种配置。 */
+  private tryConfigure(candidate: VideoDecoderConfig, gen: number): Promise<null | VideoDecoder> {
+    return new Promise((resolve) => {
+      let settled = false;
+      let decoder: null | VideoDecoder = null;
+      const finish = (value: null | VideoDecoder) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      try {
+        decoder = new VideoDecoder({
+          output: (frame) => {
+            if (gen === this.configGen) this.onFrame(frame);
+            else frame.close();
+          },
+          error: (err) => {
+            if (gen !== this.configGen) {
+              finish(null);
+              return;
+            }
+            if (!settled) {
+              // 还在探测配置阶段：该候选不可用，换下一种（硬件/软件）配置
+              try { decoder?.close(); } catch { /* 已关闭 */ }
+              finish(null);
+              return;
+            }
+            this.configuring = false;
+            this.fail(`解码失败：${err.message}`);
+          },
+        });
+        decoder.configure(candidate);
+      } catch {
+        try { decoder?.close(); } catch { /* 已关闭 */ }
+        finish(null);
+        return;
+      }
+      // 部分平台硬件解码器 configure 不抛错，稍后通过 error 回调报 Unsupported configuration；留出探测窗口
+      setTimeout(() => {
+        if (settled) return;
+        if (gen !== this.configGen || this.stopped || decoder?.state !== 'configured') {
+          try { decoder?.close(); } catch { /* 已关闭 */ }
+          finish(null);
+          return;
+        }
+        finish(decoder);
+      }, 160);
+    });
   }
 
   private onFrame(frame: VideoFrame): void {

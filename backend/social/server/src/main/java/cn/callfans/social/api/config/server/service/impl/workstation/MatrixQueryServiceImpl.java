@@ -1602,6 +1602,11 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
         if (adbAliveMap != null && phoneId != null && adbAliveMap.containsKey(phoneId)) {
             return Boolean.TRUE.equals(adbAliveMap.get(phoneId));
         }
+        // Lite 本机真机（USB/LAN）没有 conn_ip，adb 在线状态已由 LiteAdbDeviceService 同步到 device_status
+        String src = d.getAssetSource() == null ? "" : d.getAssetSource().trim();
+        if ("LOCAL_USB".equalsIgnoreCase(src) || "LOCAL_LAN".equalsIgnoreCase(src)) {
+            return "ONLINE".equalsIgnoreCase(d.getDeviceStatus());
+        }
         return d.getConnIp() != null && !d.getConnIp().isBlank();
     }
 
@@ -2011,10 +2016,16 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             List<SlotVO> slots = new ArrayList<>(devList.size());
             // 同一节点下所有设备的芯片类型一致,循环外算一次
             String deviceChipCode = chipCodeOf(server);
-            for (MobileDevice d : devList) {
+            for (int i = 0; i < devList.size(); i++) {
+                MobileDevice d = devList.get(i);
                 SlotVO slot = new SlotVO();
                 slot.setChipId(str(node.getId()));
-                slot.setDevice(buildDeviceVo(d, deviceChipCode));
+                DeviceVO dv = buildDeviceVo(d, deviceChipCode);
+                // 集群共享设备影子行可能来自旧版本同步（con_idx 为空）：按分组内顺序兜底编号，避免矩阵/投屏矩阵格子空白
+                if (isClusterShared(d) && (dv.getConIdx() == null || dv.getConIdx().isBlank())) {
+                    dv.setConIdx(String.valueOf(i + 1));
+                }
+                slot.setDevice(dv);
                 slots.add(slot);
             }
 
@@ -2925,18 +2936,20 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
         );
 
         Map<Long, List<SystemTask>> grouped = new HashMap<>();
+        // 按「设备 + 任务」去重：同一任务在多台设备执行时，主表 SystemTask.deviceId 只保留最后一台，
+        // 不能因为主表已出现就跳过其它设备日志行，否则这些设备会漏掉当天任务/失败计数。
         Set<String> seenTaskIds = new HashSet<>();
         for (SystemTask t : rows) {
             Long devId = parseLongOrNull(t.getDeviceId());
             if (devId == null) continue;
             grouped.computeIfAbsent(devId, k -> new ArrayList<>()).add(t);
-            if (t.getId() != null) seenTaskIds.add(t.getId());
+            if (t.getId() != null) seenTaskIds.add(devId + ":" + t.getId());
         }
         for (SystemTaskLog lg : logRows) {
             String sysTaskId = lg.getSystemTaskId();
-            if (sysTaskId != null && seenTaskIds.contains(sysTaskId)) continue;
             Long devId = parseLongOrNull(lg.getDeviceId());
             if (devId == null) continue;
+            if (sysTaskId != null && seenTaskIds.contains(devId + ":" + sysTaskId)) continue;
             TaskStatusEnum st = lg.getTaskStatus();
             if (st == null) continue;
             // 只补 IN_EXECUTION / SUCCESS / FAIL 三态(与 mergeDeviceResults 一致,
@@ -2949,7 +2962,7 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             virtual.setDeviceId(lg.getDeviceId());
             virtual.setTaskStatus(st);
             grouped.computeIfAbsent(devId, k -> new ArrayList<>()).add(virtual);
-            if (sysTaskId != null) seenTaskIds.add(sysTaskId);
+            if (sysTaskId != null) seenTaskIds.add(devId + ":" + sysTaskId);
         }
         return grouped;
     }
@@ -3045,8 +3058,8 @@ public class MatrixQueryServiceImpl implements IMatrixQueryService {
             TaskStatusEnum st = t.getTaskStatus();
             if (st == null) continue;
             if (st == TaskStatusEnum.CANCEL || st == TaskStatusEnum.TIMEOUT) continue;
-            // 有实质运行,以最近一次状态为准(列表本身按 desc 排序,首条即最新)
-            TaskStatusEnum latest = taskRuns.get(0).getTaskStatus();
+            // 有实质运行,以最近一次「实质运行」状态为准（不能取 taskRuns 首条，首条可能是更新的 CANCEL/TIMEOUT）
+            TaskStatusEnum latest = st;
             if (latest == TaskStatusEnum.IN_EXECUTION) return TaskStatusEnum.IN_EXECUTION;
             if (latest == TaskStatusEnum.SUCCESS) return TaskStatusEnum.SUCCESS;
             if (latest == TaskStatusEnum.FAIL) return TaskStatusEnum.FAIL;
@@ -3568,6 +3581,12 @@ private String probeTarget(MobileDevice d, Set<Long> cloudArmIds) {
     }
     String ip = d.getDeviceIp();
     if (ip == null || ip.isBlank()) return null;
+    String src = d.getAssetSource() == null ? "" : d.getAssetSource().trim();
+    // Lite 真机 LOCAL_USB 的 device_ip 存的是 adb 序列号（不是 IP），无法做 host:port 探测；
+    // LOCAL_LAN 的 device_ip 已经带了 ip:port，不能再追加 :5555。
+    if ("LOCAL_USB".equalsIgnoreCase(src)) return null;
+    if (ip.contains(":")) return ip;
+    if ("LOCAL_LAN".equalsIgnoreCase(src)) return ip + ":5555";
     return ip + ":5555";
 }
 
@@ -3580,7 +3599,19 @@ private String probeTarget(MobileDevice d, Set<Long> cloudArmIds) {
  */
 private void scheduleAsyncAdbProbe(List<MobileDevice> devices) {
     if (devices == null || devices.isEmpty()) return;
-    if (!ADB_PROBE_CACHE.isEmpty()) return; // 已有 cache, 不触发
+    // 清理过期条目后，只要还有设备没有新鲜探测结果就补探（旧逻辑只要 cache 非空就永远不再刷新）
+    long now = System.currentTimeMillis();
+    ADB_PROBE_CACHE.entrySet().removeIf(e -> !e.getValue().isFresh());
+    Set<Long> cloudArmIds = loadCloudArmIds(devices);
+    boolean needProbe = false;
+    for (MobileDevice d : devices) {
+        if (d == null || cloudArmIds.contains(d.getArmId()) || isClusterShared(d)) continue;
+        String target = probeTarget(d, cloudArmIds);
+        if (target == null) continue;
+        CachedAdbStatus c = ADB_PROBE_CACHE.get(target);
+        if (c == null || !c.isFresh()) { needProbe = true; break; }
+    }
+    if (!needProbe) return;
     if (!ADB_PROBE_SCHEDULED.compareAndSet(false, true)) return; // 已在跑, 不重复触发
     CompletableFuture.runAsync(() -> {
         try {
@@ -3665,18 +3696,25 @@ private static boolean probeAdbAlive(String target) {
                 new CachedAdbStatus(false, System.currentTimeMillis() + ADB_PROBE_CACHE_TTL_MS));
         return alive;
     }
-    // 2. adb connect (1.5s 超时,失败/异常一律判 dead)
+    // 2. adb connect (1.5s 超时；adb 可执行文件不在 PATH 时退化为「TCP 端口通即视为在线」)
     try {
-        Process p = Runtime.getRuntime().exec("adb connect " + host + ":" + port);
+        Process p = new ProcessBuilder("adb", "connect", host + ":" + port)
+                .redirectErrorStream(true).start();
         boolean finished = p.waitFor(ADB_PROBE_CONNECT_TIMEOUT_S, TimeUnit.SECONDS);
         if (!finished) {
             p.destroyForcibly();
             alive = false;
         } else {
-            alive = p.exitValue() == 0;
+            String output = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String lower = output.toLowerCase();
+            boolean connected = lower.contains("connected to") || lower.contains("already connected");
+            boolean failed = lower.contains("failed") || lower.contains("unable") || lower.contains("cannot")
+                    || lower.contains("refused") || lower.contains("offline");
+            alive = connected && !failed;
         }
     } catch (Exception e) {
-        alive = false;
+        // adb 命令不可用（如 Lite 内置 adb 未在 PATH）时，TCP 探测通过已说明设备 adb 端口可达
+        alive = true;
     }
     ADB_PROBE_CACHE.put(target,
             new CachedAdbStatus(alive, System.currentTimeMillis() + ADB_PROBE_CACHE_TTL_MS));
@@ -3829,7 +3867,12 @@ private static boolean probeAdbAlive(String target) {
 
         DeviceDetailVO.DeviceSnapshotVO snap = new DeviceDetailVO.DeviceSnapshotVO();
         snap.setId(str(deviceId));
-        snap.setConIdx(device.getConIdx() == null ? null : String.valueOf(device.getConIdx()));
+        String detailConIdx = device.getConIdx() == null ? null : String.valueOf(device.getConIdx());
+        if ((detailConIdx == null || detailConIdx.isBlank()) && sharedDevice) {
+            Integer fallback = computeSlotNumber(nodeDevices, device);
+            if (fallback != null) detailConIdx = String.valueOf(fallback);
+        }
+        snap.setConIdx(detailConIdx);
         snap.setDeviceIp(device.getDeviceIp());
         snap.setAndroidVersion(device.getSystemVersion());
         // 品牌(原 Android 厂商/品牌):mobile_device.brand

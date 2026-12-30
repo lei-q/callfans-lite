@@ -13,7 +13,7 @@ import java.util.Map;
 public class ClusterDeviceRouter {
     public record RemoteTarget(long localDeviceId, String deviceKey, String connectionType,
                                LiteClusterPeerService.Peer peer, LiteClusterRouteService.Resolution resolution,
-                               boolean busy) {
+                               boolean busy, boolean missing) {
         public boolean resolvable() { return peer != null; }
     }
 
@@ -36,9 +36,11 @@ public class ClusterDeviceRouter {
                 Map<String, Object> r = rows.get(0);
                 String src = String.valueOf(r.get("asset_source"));
                 if ("CLUSTER_SHARED".equalsIgnoreCase(src)) {
-                    // 共享设备影子行（id = 引用 id）：路由仍按 lite_cluster_device_ref 代理到归属节点
+                    // 共享设备影子行（id = 引用 id）：路由仍按 lite_cluster_device_ref 代理到归属节点。
+                    // 注意不能用 ownsLocal 判断：WiFi 直连成功后本机 adb 也会持有该设备序列号，
+                    // 若此时判成本机就会绕过归属节点的只读/权限校验。
                     LiteClusterDeviceService.RefDevice ref = devices.refById(deviceId);
-                    if (ref == null || devices.ownsLocal(ref.deviceKey())) return null;
+                    if (ref == null || devices.isSelfNode(ref.nodeId())) return null;
                     return remote(deviceId, ref.deviceKey(), ref.connectionType() == null ? "usb" : ref.connectionType());
                 }
                 if (!"1".equals(String.valueOf(r.get("is_real_phone"))) || (!"LOCAL_USB".equals(src) && !"LOCAL_LAN".equals(src))) {
@@ -50,7 +52,7 @@ public class ClusterDeviceRouter {
             }
             LiteClusterDeviceService.RefDevice ref = devices.refById(deviceId);
             if (ref == null) return null;
-            if (devices.ownsLocal(ref.deviceKey())) return null;
+            if (devices.isSelfNode(ref.nodeId())) return null;
             return remote(deviceId, ref.deviceKey(), ref.connectionType() == null ? "usb" : ref.connectionType());
         } catch (Exception e) {
             return null;
@@ -60,19 +62,24 @@ public class ClusterDeviceRouter {
     private RemoteTarget remote(long deviceId, String key, String type) {
         LiteClusterRouteService.Resolution res = routes.resolveOwner(key);
         LiteClusterPeerService.Peer peer = res == null || res.local() ? null : res.peer();
-        if (peer == null) return new RemoteTarget(deviceId, key, type, null, res, false);
-        LiteClusterDeviceService.RemoteStatus st;
-        try { st = routes.remoteStatus(peer, key, true); } catch (Exception e) { st = null; }
-        if (st != null && !st.exists()) {
-            // 归属节点已明确说不存在/未共享：不代理
-            return new RemoteTarget(deviceId, key, type, null, res, false);
+        if (peer == null) return new RemoteTarget(deviceId, key, type, null, res, false, false);
+        // 只有 WiFi 直连需要 busy 状态（决定能否本机直连）。USB/ARM 设备直接代理，
+        // 不再每次打开画面都同步探测 /exists：探测超时、对端忙或 exists 判断异常都会让共享设备“不可用”。
+        LiteClusterDeviceService.RemoteStatus st = null;
+        if ("wifi".equalsIgnoreCase(type)) {
+            try { st = routes.remoteStatus(peer, key, true); } catch (Exception e) { st = null; }
         }
-        return new RemoteTarget(deviceId, key, type, peer, res, st != null && st.busy());
+        boolean missing = st != null && !st.exists();
+        return new RemoteTarget(deviceId, key, type, peer, res, st != null && st.busy(), missing);
     }
 
-    /** WiFi 直连只接管投屏/控制类接口；文件/安装等工具操作仍回归属节点。 */
+    /**
+     * WiFi 直连只接管「只看画面」类接口（投屏/截图/取流票据）。
+     * 控制/剪贴板/文件/安装等写操作一律回归属节点，由归属节点统一校验只读共享、节点权限与设备范围，
+     * 否则直连成功后本机 adb 会绕过归属节点 ACL。
+     */
     public static boolean allowsWifiDirect(String suffix) {
         if (suffix == null) return false;
-        return "/screen".equals(suffix) || "/input".equals(suffix) || "/clipboard".equals(suffix) || "/stream-ticket".equals(suffix);
+        return "/screen".equals(suffix) || "/stream-ticket".equals(suffix);
     }
 }

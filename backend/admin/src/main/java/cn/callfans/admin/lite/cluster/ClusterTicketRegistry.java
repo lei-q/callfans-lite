@@ -37,6 +37,12 @@ public class ClusterTicketRegistry {
         return tickets.remove(ticket, rt) ? rt : null;
     }
 
+    /** 节点被移除/吊销时，清掉该节点尚未消费的远端投屏票据。 */
+    public void removeByNode(String nodeId) {
+        if (nodeId == null) return;
+        tickets.values().removeIf(t -> nodeId.equals(t.nodeId()));
+    }
+
     private void cleanup() {
         long now = System.currentTimeMillis();
         tickets.values().removeIf(t -> t.expiresAt() < now);

@@ -44,27 +44,37 @@ public final class AdbRuntimeInstaller {
         HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build();
         byte[][] zips = new byte[SOURCES.length][];
         String[] sums = new String[SOURCES.length];
+        java.util.List<java.util.concurrent.CompletableFuture<HttpResponse<byte[]>>> futures = new java.util.ArrayList<>();
+        for (int i = 0; i < SOURCES.length; i++) {
+            String url = String.format(SOURCES[i], plat);
+            futures.add(http.sendAsync(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(120)).GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray()));
+        }
         for (int i = 0; i < SOURCES.length; i++) {
             String url = String.format(SOURCES[i], plat);
             try {
-                HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(3)).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+                HttpResponse<byte[]> r = futures.get(i).get(125, java.util.concurrent.TimeUnit.SECONDS);
                 if (r.statusCode() != 200) throw new IOException("HTTP " + r.statusCode());
-                zips[i] = r.body();
-                sums[i] = sha256(r.body());
-                log.info("已下载 " + url + "（" + r.body().length / 1024 + " KB，sha256=" + sums[i] + "）");
-            } catch (IOException e) {
-                log.warn("下载失败：" + url + "：" + e.getMessage());
+                byte[] body = r.body();
+                if (body == null || body.length < 1024) throw new IOException("响应内容异常");
+                zips[i] = body;
+                sums[i] = sha256(body);
+                log.info("已下载 " + url + "（" + body.length / 1024 + " KB，sha256=" + sums[i] + "）");
+            } catch (Exception e) {
+                String msg = e.getCause() == null ? e.getMessage() : e.getCause().getClass().getSimpleName() + ": " + e.getCause().getMessage();
+                log.warn("下载失败：" + url + "：" + msg);
+                futures.get(i).cancel(true);
             }
         }
-        int ok = 0; byte[] chosen = null; String chosenSum = null;
+        int ok = 0; byte[] chosen = null; String chosenSum = null; String chosenUrl = null;
         for (int i = 0; i < SOURCES.length; i++) {
             if (zips[i] == null) continue;
             ok++;
-            if (chosen == null) { chosen = zips[i]; chosenSum = sums[i]; }
+            if (chosen == null) { chosen = zips[i]; chosenSum = sums[i]; chosenUrl = String.format(SOURCES[i], plat); }
             else if (!chosenSum.equals(sums[i])) throw new IOException("两个下载源的 sha256 不一致，拒绝安装（可能被篡改或镜像未同步）");
         }
-        if (chosen == null) throw new IOException("所有下载源都失败");
-        if (ok < 2) throw new IOException("只有一个下载源可用，无法交叉校验，拒绝安装");
+        if (chosen == null) throw new IOException("所有下载源都失败（腾讯云镜像与 dl.google.com 均不可达）");
+        if (ok < 2) log.warn("只有一个下载源可用（" + chosenUrl + "），跳过双源 sha256 交叉校验");
         return extract(chosen, dir, "windows".equals(plat));
     }
 

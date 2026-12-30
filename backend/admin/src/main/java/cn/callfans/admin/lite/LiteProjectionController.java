@@ -36,6 +36,8 @@ public class LiteProjectionController {
     private final ObjectProvider<LiteDeviceScreenService> screen;
     private final ObjectProvider<LiteAdbDeviceService> adb;
     private final Path home;
+    @Autowired(required = false)
+    private cn.callfans.admin.lite.cluster.LiteClusterDeviceService clusterDevices;
 
     @Autowired
     public LiteProjectionController(ObjectProvider<LiteStreamService> streams,
@@ -85,8 +87,14 @@ public class LiteProjectionController {
         Map<String, Object> device = new LinkedHashMap<>();
         Long deviceId = parseLong(deviceIdParam);
         LiteDeviceScreenService scr = screen.getIfAvailable();
-        if (deviceId != null && deviceId > 0) {
-            device.put("deviceId", deviceId);
+        if (deviceId != null && deviceId > 0 && isSharedClusterDevice(deviceId)) {
+            // 集群共享设备的投屏由归属节点执行，本机 adb 检查/恢复都不适用
+            device.put("deviceId", String.valueOf(deviceId));
+            device.put("shared", true);
+            device.put("available", true);
+            device.put("note", "集群共享设备由归属节点提供投屏，本机不执行 adb 检查");
+        } else if (deviceId != null && deviceId > 0) {
+            device.put("deviceId", String.valueOf(deviceId));
             if (scr == null) {
                 device.put("available", false);
                 device.put("error", "本机投屏服务未启用");
@@ -130,6 +138,17 @@ public class LiteProjectionController {
         Map<String, Object> out = new LinkedHashMap<>();
         Long deviceId = parseLong(str(body.get("deviceId")));
         String serial = str(body.get("serial")).trim();
+        if (deviceId != null && deviceId > 0 && isSharedClusterDevice(deviceId)) {
+            Map<String, Object> sharedOut = new LinkedHashMap<>();
+            sharedOut.put("success", false);
+            sharedOut.put("actions", List.of("共享设备不在本机执行 adb 操作，未重启本机 adb"));
+            sharedOut.put("streamsClosed", 0);
+            sharedOut.put("adbRestarted", false);
+            sharedOut.put("deviceId", String.valueOf(deviceId));
+            sharedOut.put("failureReason", "该设备是集群共享设备，投屏由归属节点提供");
+            sharedOut.put("message", "投屏恢复未完全成功：该设备是集群共享设备，投屏由归属节点提供；请确认归属节点在线或由归属节点重新打开投屏");
+            return sharedOut;
+        }
         String failureReason = "";
         boolean deviceOk = true;
         int streamsClosed = 0;
@@ -238,7 +257,7 @@ public class LiteProjectionController {
         out.put("actions", actions);
         out.put("streamsClosed", streamsClosed);
         out.put("adbRestarted", adbRestarted);
-        if (deviceId != null) out.put("deviceId", deviceId);
+        if (deviceId != null) out.put("deviceId", String.valueOf(deviceId));
         if (!serial.isBlank()) out.put("serial", serial);
         if (screenshotOk != null) out.put("screenshotOk", screenshotOk);
         out.put("failureReason", failureReason);
@@ -246,6 +265,10 @@ public class LiteProjectionController {
                 ? "投屏环境已重置，请让用户重新打开投屏/放大窗口确认实时画面"
                 : "投屏恢复未完全成功：" + failureReason);
         return out;
+    }
+
+    private boolean isSharedClusterDevice(long deviceId) {
+        try { return clusterDevices != null && clusterDevices.isSharedDeviceId(deviceId); } catch (Exception e) { return false; }
     }
 
     private String recentProjectionLogs() {

@@ -79,9 +79,22 @@ public class LiteClusterDeviceController {
         int seg = suffix.indexOf('/', 1);
         String head = seg < 0 ? suffix.substring(1) : suffix.substring(1, seg);
         if (!ALLOWED_HEADS.contains(head)) { writeJson(resp, 403, "不支持的设备操作"); return; }
+        if (!devices.peerCanAccess(peer.nodeId(), key)) {
+            if (!isRead(req.getMethod()) && audit != null) audit.recordPeer(peer, "device." + req.getMethod(), key + suffix, "拒绝：未授权设备");
+            writeJson(resp, 403, "该节点未被授权访问此设备");
+            return;
+        }
         if (!LiteClusterPeerService.methodAllowed(peer.permission(), req.getMethod(), suffix)) {
             if (!isRead(req.getMethod()) && audit != null) audit.recordPeer(peer, "device." + req.getMethod(), key + suffix, "拒绝：只读");
             writeJson(resp, 403, "该节点是只读权限，不能执行这个操作");
+            return;
+        }
+        boolean readOnlyDevice = devices.isDeviceReadOnly(key);
+        boolean mutatingCall = !isRead(req.getMethod());
+        boolean viewTicket = "POST".equalsIgnoreCase(req.getMethod()) && "/stream-ticket".equals(suffix);
+        if (readOnlyDevice && mutatingCall && !viewTicket) {
+            if (audit != null) audit.recordPeer(peer, "device." + req.getMethod(), key + suffix, "拒绝：设备只读");
+            writeJson(resp, 403, "该共享设备为只读，只能查看投屏，不能执行控制或任务");
             return;
         }
         Long localId = devices.findSharedLocalDeviceId(key);

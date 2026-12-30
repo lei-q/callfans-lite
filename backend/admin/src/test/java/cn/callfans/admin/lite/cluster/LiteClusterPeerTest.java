@@ -172,6 +172,31 @@ class LiteClusterPeerTest {
     }
 
     @Test
+    void pickReachableUrlWaitsForSlowFirstCandidateAndIgnoresLoopback() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterIdentity idA = new LiteClusterIdentity(jdbc, "node-a", "node-a-id-0001");
+        LiteClusterServer srvA = ClusterTestSupport.server("https://172.25.1.214:13202", ClusterTestSupport.fp('a'));
+        LiteClusterPeerService peersA = spy(new LiteClusterPeerService(jdbc, idA, srvA));
+        doAnswer(invocation -> {
+            String url = invocation.getArgument(0);
+            if (url.contains("127.0.0.1")) return new LiteClusterPeerService.HttpResult(401, "{\"code\":401}");
+            if (url.contains("172.25.9.51")) {
+                Thread.sleep(1200);
+                return new LiteClusterPeerService.HttpResult(401, "{\"code\":401}");
+            }
+            return new LiteClusterPeerService.HttpResult(0, "ConnectException");
+        }).when(peersA).callUrl(anyString(), anyString(), eq("GET"), eq("/team/cluster/heartbeat"), isNull(), isNull(), anyInt());
+
+        String picked = peersA.pickReachableUrl(
+                List.of("https://172.19.0.1:13202", "https://172.20.0.1:13202", "https://172.25.9.51:13202", "https://127.0.0.1:13202"),
+                ClusterTestSupport.fp('b'));
+        assertEquals("https://172.25.9.51:13202", picked, "前两个地址失败/超时后仍能选中后面的可达地址");
+        assertEquals(List.of("https://172.19.0.1:13202", "https://172.25.9.51:13202"),
+                LiteClusterPeerService.preferNonLoopback(List.of("https://127.0.0.1:13202", "https://172.19.0.1:13202", "https://172.25.9.51:13202")),
+                "有非回环地址时剔除 127.0.0.1");
+    }
+
+    @Test
     void switchToReachableFailsOverAndPersistsNewBaseUrl() throws Exception {
         JdbcTemplate jdbc = ClusterTestSupport.db();
         LiteClusterIdentity id = new LiteClusterIdentity(jdbc, "node-b", "node-b-id-0002");
@@ -196,5 +221,15 @@ class LiteClusterPeerTest {
         assertEquals("https://172.25.1.214:13202", switched.baseUrl());
         assertEquals("https://172.25.1.214:13202", peers.byNodeId("node-a").baseUrl(), "切换后的地址要落库");
         assertEquals(2, switched.candidateUrls().size());
+    }
+
+    @Test
+    void manualJoinValidatesUrlFingerprintAndCode() throws Exception {
+        JdbcTemplate jdbc = ClusterTestSupport.db();
+        LiteClusterIdentity id = new LiteClusterIdentity(jdbc, "node", "node-self-0001");
+        LiteClusterPeerService peers = new LiteClusterPeerService(jdbc, id, null);
+        assertThrows(IllegalArgumentException.class, () -> peers.joinManual("ftp://x", ClusterTestSupport.fp('a'), "CODE2345"));
+        assertThrows(IllegalArgumentException.class, () -> peers.joinManual("https://1.2.3.4:13202", "bad-fp", "CODE2345"));
+        assertThrows(IllegalArgumentException.class, () -> peers.joinManual("https://1.2.3.4:13202", ClusterTestSupport.fp('a'), " "));
     }
 }
