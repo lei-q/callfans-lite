@@ -116,7 +116,7 @@ jobs:
       matrix:
         include:
           - { id: win-x64,   family: win, runner: windows-latest }
-          - { id: win-arm64, family: win, runner: windows-11-arm }
+          - { id: win-arm64, family: win, runner: windows-11-arm, cache_ver: v3 }
           - { id: mac-arm64, family: mac, runner: macos-26 }
           - { id: mac-x64,   family: mac, runner: macos-15-intel }
           - { id: linux-x64, family: linux, runner: ubuntu-22.04 }
@@ -150,7 +150,7 @@ jobs:
           path: |
             sma_autoui/dist
             ${{ github.workspace }}/.uiauto-build-cache
-          key: uiauto-wheel-${{ matrix.id }}-1.5.0-${{ steps.rev.outputs.commit }}-v2
+          key: uiauto-wheel-${{ matrix.id }}-1.5.0-${{ steps.rev.outputs.commit }}-${{ matrix.cache_ver || 'v2' }}
           restore-keys: |
             uiauto-wheel-${{ matrix.id }}-1.5.0-
 
@@ -191,11 +191,28 @@ jobs:
           cd sma_autoui
           # 清掉可能存在的旧 build/dist，避免旧的 .py（如旧 artifact.py）混进新 wheel
           rm -rf build dist
-          # 同一 uiauto 提交有缓存就跳过编译；并发提高到 8 减少 Nuitka 单模块编译等待
-          if [ "${{ matrix.family }}" = "win" ]; then
-            python tools/desktop/build/step_framework.py --jobs 8 --compiler msvc
-          else
-            python tools/desktop/build/step_framework.py --jobs 8
+          # 同一 uiauto 提交有缓存就跳过编译；并发提高到 8 减少 Nuitka 单模块编译等待。
+          # Windows ARM64 runner 并发编译时偶发 Nuitka/Scons 子进程创建失败（如 wecom/__init__.py），
+          # 先降并发重试；仍失败则保留 __init__.py 源码（其余模块照常编译）再试一次。
+          compile_wheel() {
+            local jobs="$1"; shift
+            rm -rf build dist
+            if [ "${{ matrix.family }}" = "win" ]; then
+              python tools/desktop/build/step_framework.py --jobs "$jobs" --compiler msvc "$@"
+            else
+              python tools/desktop/build/step_framework.py --jobs "$jobs" "$@"
+            fi
+          }
+          first_jobs=8
+          if [ "${{ matrix.id }}" = "win-arm64" ]; then first_jobs=4; fi
+          if ! compile_wheel "$first_jobs"; then
+            echo "首次编译失败，降低并发重试…"
+            sleep 5
+            if ! compile_wheel 2; then
+              echo "降并发重试仍失败，改为保留 __init__.py 源码重试…"
+              sleep 5
+              compile_wheel 2 --keep-init
+            fi
           fi
 
       - name: 检查生成的 wheel

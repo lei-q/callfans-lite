@@ -122,8 +122,95 @@ def _compat():
             setattr(common, n, v)
 
 
+def _compat_retry_lock():
+    """兼容新版发布脚本的 ``driver.step(..., no_retry_after=True)``。
+
+    不可逆步骤（提交/发布）成功后应禁止 TaskRunner 整体重试，避免重复发布。
+    新版 sma-autoui 原生支持该参数；旧版 1.5.0 加固轮子的 Driver.step 不认它，
+    会直接抛 TypeError。旧库下这里补上同名参数，并在步骤成功后打标记，
+    任务后续失败时把异常标成不可重试，效果与新库一致。
+    """
+    try:
+        import inspect
+        from sma_autoui.driver import Driver
+    except Exception:
+        return
+    try:
+        if "no_retry_after" in inspect.signature(Driver.step).parameters:
+            return
+    except Exception:
+        return
+    orig_step = Driver.step
+
+    class _LockedStep:
+        def __init__(self, cm, driver):
+            self._cm = cm
+            self._driver = driver
+
+        def __enter__(self):
+            return self._cm.__enter__()
+
+        def __exit__(self, exc_type, exc, tb):
+            result = self._cm.__exit__(exc_type, exc, tb)
+            if exc_type is None:
+                try:
+                    self._driver._lite_no_retry_after = True
+                except Exception:
+                    pass
+            return result
+
+    def step(self, zh_step_name, en_step_name=None, no_retry_after=False):
+        cm = orig_step(self, zh_step_name, en_step_name)
+        if not no_retry_after:
+            return cm
+        print("[lite] 兼容旧框架：步骤『%s』成功后禁止整体重试" % zh_step_name, flush=True)
+        return _LockedStep(cm, self)
+
+    try:
+        Driver.step = step
+    except Exception:
+        return
+    try:
+        from sma_autoui.engine.runner import TaskRunner
+        if getattr(TaskRunner.run, "_lite_retry_lock_wrapped", False):
+            return
+        orig_run = TaskRunner.run
+
+        def run(self, task_func, *args, **kwargs):
+            driver = getattr(self, "driver", None)
+            if driver is not None:
+                try:
+                    driver._lite_no_retry_after = False
+                except Exception:
+                    pass
+
+            def wrapped_task():
+                try:
+                    return task_func()
+                except BaseException as exc:
+                    if getattr(driver, "_lite_no_retry_after", False):
+                        try:
+                            setattr(exc, "retryable", False)
+                        except Exception:
+                            pass
+                    raise
+
+            try:
+                import functools
+                wrapped_task = functools.wraps(task_func)(wrapped_task)
+            except Exception:
+                pass
+            return orig_run(self, wrapped_task, *args, **kwargs)
+
+        run._lite_retry_lock_wrapped = True
+        TaskRunner.run = run
+    except Exception:
+        pass
+
+
 _apply()
 _compat()
+_compat_retry_lock()
 if len(sys.argv) < 2:
     sys.exit("用法: lite_run.py <脚本.py> [参数…]")
 script = sys.argv[1]
