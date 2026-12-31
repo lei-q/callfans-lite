@@ -49,6 +49,7 @@ import static cn.callfans.social.api.config.api.utils.RedisKeyUtils.PLAN_SCHEDUL
 import static com.fhs.common.constant.Constant.SUCCESS_CODE;
 import cn.callfans.social.api.config.server.event.task.LoopTaskStatusEvent;
 import cn.callfans.social.api.config.server.event.task.SyncTaskStatusListen;
+import cn.callfans.social.api.config.server.event.task.TaskParentStatusResolver;
 import cn.callfans.social.api.config.server.event.task.TaskStatusEventSource;
 import cn.callfans.social.api.config.server.forest.RpaClient;
 import cn.callfans.social.api.config.server.forest.vo.rpa.GetTasksVo;
@@ -457,16 +458,20 @@ public class TaskServiceJob {
                                     if (StrUtil.isNotBlank(rpaTask.getRemark())) {
                                         log.setFailReason(rpaTask.getRemark().trim());
                                     }
-                                    task.setTaskStatus(TaskStatusEnum.FAIL);
                                 } else if (RunProcessVo.State.CANCELED.equals(rpaTask.getState())) {
                                     logger.info(rpaTask.getPhoneIp() + " 任务被取消");
                                     log.setTaskStatus(TaskStatusEnum.CANCEL);
-                                    task.setTaskStatus(TaskStatusEnum.FAIL);
                                 }
                             }
                             finishSchedules.add(task);
                         });
                         systemTaskLogService.updateBatchById(list);
+                        // 按该任务全部子任务状态聚合父任务状态：仍有子任务在跑时不能提前置 FAIL
+                        List<SystemTaskLog> allLogs = systemTaskLogService.list(Wrappers.lambdaQuery(SystemTaskLog.class)
+                                .eq(SystemTaskLog::getSystemTaskId, task.getId()));
+                        TaskStatusEnum aggregated = TaskParentStatusResolver.resolve(
+                                allLogs.stream().map(SystemTaskLog::getTaskStatus).toList());
+                        if (aggregated != null) task.setTaskStatus(aggregated);
                         // 扫描到终态时立即发事件（成功/失败都要推进父任务终态；集群任务没有本机回调时靠这里收口）
                         list.stream()
                                 .filter(log -> TaskStatusEnum.SUCCESS.equals(log.getTaskStatus()))

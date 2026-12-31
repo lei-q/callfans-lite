@@ -1291,21 +1291,11 @@ public class SyncTaskStatusListen {
                 .map(SystemTaskLog::getTaskStatus)
                 .toList();
 
-        TaskStatusEnum[] priorityOrder = {
-                TaskStatusEnum.FAIL,
-                TaskStatusEnum.TIMEOUT,
-                TaskStatusEnum.IN_EXECUTION,
-                TaskStatusEnum.IN_QUEUE,
-                TaskStatusEnum.BE_EXECUTED,
-                TaskStatusEnum.SUCCESS,
-                TaskStatusEnum.CANCEL
-        };
-
-        for (TaskStatusEnum status : priorityOrder) {
-            if (taskStatusEnums.contains(status)) {
-                task.setTaskStatus(status);
-                break;
-            }
+        // 聚合所有子任务状态：存在执行中/排队中的子任务时父任务必须保持非终态，
+        // 避免一个子任务失败就把父任务提前置为 FAIL，而其他子任务仍在执行。
+        TaskStatusEnum resolved = TaskParentStatusResolver.resolve(taskStatusEnums);
+        if (resolved != null) {
+            task.setTaskStatus(resolved);
         }
 
         taskRepository.updateById(task);

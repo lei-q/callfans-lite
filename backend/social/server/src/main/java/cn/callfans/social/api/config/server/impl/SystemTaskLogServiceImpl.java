@@ -880,28 +880,14 @@ public class SystemTaskLogServiceImpl extends ServiceImpl<SystemTaskLogMapper, S
     }
 
     /**
-     * 计算 SystemTask 主记录取消后的状态 —— 复用原 priorityOrder 语义：
-     * FAIL > IN_EXECUTION > IN_QUEUE > BE_EXECUTED > SUCCESS > CANCEL。
-     * 取消后大部分日志已被改为 CANCEL，所以结果通常是 SUCCESS（如有）或 CANCEL（兜底）。
+     * 计算 SystemTask 主记录取消后的状态：仍有子任务未结束时保持活跃状态（IN_EXECUTION > BE_EXECUTED > IN_QUEUE），
+     * 全部终态后按 FAIL > TIMEOUT > SUCCESS > CANCEL 收敛；无日志时兜底 CANCEL。
      */
-    private static final TaskStatusEnum[] MAIN_STATUS_PRIORITY = {
-            TaskStatusEnum.FAIL,
-            TaskStatusEnum.IN_EXECUTION,
-            TaskStatusEnum.IN_QUEUE,
-            TaskStatusEnum.BE_EXECUTED,
-            TaskStatusEnum.SUCCESS,
-            TaskStatusEnum.CANCEL
-    };
-
     private static TaskStatusEnum computeMainStatusAfterCancel(List<SystemTaskLog> systemTaskLogs) {
         List<TaskStatusEnum> statuses = systemTaskLogs.stream()
                 .map(SystemTaskLog::getTaskStatus).toList();
-        for (TaskStatusEnum status : MAIN_STATUS_PRIORITY) {
-            if (statuses.contains(status)) {
-                return status;
-            }
-        }
-        return TaskStatusEnum.CANCEL;
+        TaskStatusEnum resolved = cn.callfans.social.api.config.server.event.task.TaskParentStatusResolver.resolve(statuses);
+        return resolved == null ? TaskStatusEnum.CANCEL : resolved;
     }
 
     /**
