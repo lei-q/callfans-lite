@@ -146,9 +146,36 @@ fi
 codesign --verify --deep --strict "$APP" && echo "签名校验通过"
 
 echo "== 5/5 生成 dmg"
-mkdir -p "$OUT/dmg-stage"; cp -R "$APP" "$OUT/dmg-stage/"; ln -s /Applications "$OUT/dmg-stage/Applications"
-hdiutil create -volname "CallFans Lite" -srcfolder "$OUT/dmg-stage" -ov -format ULMO "$DMG" >/dev/null
-rm -rf "$OUT/dmg-stage"
+# 在系统临时目录构造源目录与临时镜像，避免工作区被 Spotlight/杀毒或上次挂载占用时
+# hdiutil create 报 "Resource busy"；失败时短暂等待重试，成功后再原子替换到目标路径。
+DMG_WORK="$(mktemp -d "${TMPDIR:-/tmp}/callfans-dmg.XXXXXX")"
+cleanup_dmg_work() { rm -rf "$DMG_WORK"; }
+trap cleanup_dmg_work EXIT
+mkdir -p "$DMG_WORK/stage"
+cp -R "$APP" "$DMG_WORK/stage/"
+ln -s /Applications "$DMG_WORK/stage/Applications"
+TMP_DMG="$DMG_WORK/out.dmg"
+dmg_ok=0
+for attempt in 1 2 3 4 5; do
+  rm -f "$TMP_DMG"
+  if hdiutil create -volname "CallFans Lite $VERSION" -srcfolder "$DMG_WORK/stage" -ov -format ULMO "$TMP_DMG" >/dev/null; then
+    dmg_ok=1
+    break
+  fi
+  echo "hdiutil create 失败（第 $attempt 次），清理残留后重试…"
+  # 清理同名残留卷（若上次中断留下已挂载的卷）
+  for dev in $(hdiutil info 2>/dev/null | awk -v vol="CallFans Lite" '$0 ~ /\/Volumes\// {print $0}' | grep -F "/Volumes/$vol" | awk '{print $1}'); do
+    hdiutil detach "$dev" -force >/dev/null 2>&1 || true
+  done
+  sleep $((attempt * 2))
+done
+if [ "$dmg_ok" != "1" ]; then
+  echo "生成 dmg 失败：hdiutil create 多次重试仍失败（Resource busy）"
+  exit 1
+fi
+mv -f "$TMP_DMG" "$DMG"
+cleanup_dmg_work
+trap - EXIT
 if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$MAC_SIGN_IDENTITY" "$DMG"
   if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
